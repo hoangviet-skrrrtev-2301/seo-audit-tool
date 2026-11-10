@@ -1,0 +1,16 @@
+# Khoá bí mật – KHÔNG BAO GIỜ đưa lên GitHub
+.env
+*.json.key
+service-account*.json
+
+# Dữ liệu và báo cáo (mỗi máy tự có)
+du-lieu/
+bao-cao/
+
+# Môi trường Python
+.venv/
+__pycache__/
+*.pyc
+
+# Lighthouse (cai bang CAI-DAT.bat)
+node_modules/

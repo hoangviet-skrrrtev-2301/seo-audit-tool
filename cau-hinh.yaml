@@ -1,0 +1,109 @@
+# =====================================================================
+#  MẪU CẤU HÌNH CÔNG CỤ THEO DÕI SEO (BẢN TRUNG TÍNH CHO DỰ ÁN MỚI)
+#  Bạn có thể thiết lập Website mới trực tiếp trên Giao diện (nút ➕ Thêm web
+#  hoặc mục ⚙️ Cài đặt) mà không cần sửa tay file này.
+#  Nếu muốn sửa bằng Notepad / VS Code: thụt lề bằng DẤU CÁCH (không dùng Tab).
+# =====================================================================
+
+# ---------- Website được quét ----------
+# Khi mới tải về, base để trống ("") – mở MO-CONG-CU-SEO.bat để điền tên miền dự án đầu tiên.
+sites:
+  live:
+    ten: "Website chính (Live)"
+    base: ""
+    verify_ssl: true
+  local:
+    ten: "Bản thử nghiệm (Local / Staging)"
+    base: ""
+    verify_ssl: false     # bản local thường dùng chứng chỉ tự ký
+
+# ---------- Cách quét (giữ nhẹ cho server) ----------
+quet:
+  user_agent: "Mozilla/5.0 (compatible; SEOMonitorBot/1.0)"
+  nghi_giua_2_lan_tai_giay: 0.5   # nghỉ giữa 2 lần tải → tối đa ~2 trang/giây
+  thoi_gian_cho_toi_da_giay: 20
+  so_trang_toi_da: 500
+  tim_them_theo_link_noi_bo: true # ngoài sitemap, đi theo link nội bộ để tìm trang lạ
+  kiem_tra_anh: true              # kiểm tra từng ảnh: lỗi 404, dung lượng
+  anh_qua_nang_kb: 300            # ảnh lớn hơn mức này → cảnh báo
+  kiem_tra_tai_nguyen: true       # file CSS / JS của site: lỗi 404, dung lượng, còn http://
+  kiem_tra_link_ngoai: true       # link ra ngoài: chỉ báo 404/410 hoặc tên miền không tồn tại
+  bo_qua_duong_dan:               # không quét các đường dẫn bắt đầu bằng
+    - "/wp-admin"
+    - "/wp-login.php"
+    - "/wp-json"
+    - "/wp-content"
+    - "/feed"
+    - "/comments/feed"
+    - "/xmlrpc.php"
+    - "/author/"
+    - "/cdn-cgi/"
+
+# ---------- Trang chính ưu tiên (quét nhanh & đo tốc độ CWV hằng tuần) ----------
+trang_chinh:
+  - "/"
+
+# ---------- Trang cố ý noindex (không báo lỗi chưa index) ----------
+trang_co_y_noindex: []
+
+# ---------- URL cũ phải chuyển hướng 301 đúng đích ----------
+chuyen_huong_bat_buoc: []
+  # - {tu: "/duong-dan-cu/", den: "/duong-dan-moi/"}
+
+# ---------- Quy tắc nội dung riêng của dự án ----------
+# cum_tu    : biểu thức tìm (regex, không phân biệt hoa thường)
+# pham_vi   : nơi tìm – noi_dung (chữ khách thấy), title, meta (description + og),
+#             schema (JSON-LD), llms (file /llms.txt)
+# chi_url   : chỉ áp dụng cho URL khớp regex này (bỏ trống = mọi trang)
+# tru_url   : bỏ qua URL khớp regex này
+# muc_do    : loi | canh_bao | thong_tin
+quy_tac_noi_dung: []
+
+# ---------- Schema JSON-LD ----------
+schema:
+  ten_mong_doi: {}
+    # Organization: "Tên Công Ty"
+    # SoftwareApplication: "Tên Sản Phẩm"
+
+# ---------- Core Web Vitals (PageSpeed / Lighthouse) ----------
+cwv:
+  nguon: tu_dong
+  thiet_bi: [mobile, desktop]
+  chrome: "C:/Program Files/Google/Chrome/Application/chrome.exe"
+  do_toan_bo_hang_thang: true
+  trang:
+    - "/"
+
+# ---------- Ngưỡng kiểm tra On-page & Kỹ thuật ----------
+nguong:
+  title_dai_toi_da: 60        # chỉ GHI NHẬN, không tự đề xuất đổi title
+  title_ngan_toi_thieu: 30
+  meta_dai_toi_da: 160
+  meta_ngan_toi_thieu: 70
+  css_nang_kb: 150
+  js_nang_kb: 300
+  do_sau_toi_da: 3            # trang cách trang chủ quá số lần nhấp này → ghi nhận
+  en_ngan_toi_thieu: 0.6      # bản EN có số từ dưới 60% bản VI → cảnh báo (VI ↔ EN)
+  gan_trung: 0.6              # 2 trang giống nhau từ 60% nội dung chính → cảnh báo nội dung gần trùng
+  so_tu_it: 300               # trang blog ít hơn số từ này → ghi nhận "nội dung mỏng"
+
+# ---------- Search Console + GA4 ----------
+google:
+  so_ngay: 28                     # kỳ mặc định, so với 28 ngày liền trước
+  luot_hien_thi_toi_thieu: 20     # từ khoá / trang ít lượt hiển thị hơn → bỏ qua
+  gsc_site_url: ""                # điền trên giao diện (VD: https://ten-mien.com/ hoặc sc-domain:ten-mien.com)
+  ga4_property_id: ""             # điền trên giao diện (dãy số Property ID của GA4)
+  su_kien_chinh_ga4: "cta_click"  # tên sự kiện chuyển đổi chính trong GA4 (VD: cta_click, purchase, generate_lead)
+  tu_khoa_thuong_hieu: ''         # regex từ khoá thương hiệu (VD: 'tencongty|ten\s*cong\s*ty')
+  nguon_ai: 'chatgpt|openai|perplexity|gemini|bard|copilot|claude|deepseek|you\.com|meta\.ai|grok|mistral'
+  bo_qua_chua_hien_thi: '/(chinh-sach|policies|lien-he|contact|chu-de|topics|knowledge|kien-thuc)/'
+  kiem_index: sitemap
+
+# ---------- Lưu trữ bản quét cũ ----------
+luu_tru:
+  giu_moi_ban_ngay: 30
+  sau_do: tuan
+
+# ---------- Cặp trang VI ↔ EN (khi trang không có hreflang) ----------
+cap_vi_en:
+  "/": "/en/"

@@ -1,0 +1,192 @@
+# =====================================================================
+#  CẤU HÌNH CÔNG CỤ SEO hdrmerge.com
+#  File này anh/chị tự sửa được bằng Notepad / VS Code.
+#  Dòng bắt đầu bằng # là ghi chú, công cụ bỏ qua.
+#  Thụt lề bằng DẤU CÁCH (không dùng Tab).
+# =====================================================================
+
+# ---------- Website được quét ----------
+# "live" = site thật, "local" = bản thử trên máy (ứng dụng Local phải đang chạy)
+sites:
+  live:
+    ten: "hdrmerge.com (site thật)"
+    base: "https://hdrmerge.com"
+    verify_ssl: true
+  local:
+    ten: "Bản local (hdrmerge-local-seo)"
+    base: "https://hdrmerge-local-seo"
+    verify_ssl: false     # bản local dùng chứng chỉ tự ký
+
+# ---------- Cách quét (giữ nhẹ cho server) ----------
+quet:
+  user_agent: "Mozilla/5.0 (compatible; HDRMergeSEOTool/1.0; +https://hdrmerge.com/)"
+  nghi_giua_2_lan_tai_giay: 0.5   # nghỉ giữa 2 lần tải → tối đa ~2 trang/giây
+  thoi_gian_cho_toi_da_giay: 20
+  so_trang_toi_da: 400
+  tim_them_theo_link_noi_bo: true # ngoài sitemap, đi theo link nội bộ để tìm trang lạ
+  kiem_tra_anh: true              # kiểm tra từng ảnh: lỗi 404, dung lượng
+  anh_qua_nang_kb: 300            # ảnh lớn hơn mức này → cảnh báo
+  kiem_tra_tai_nguyen: true       # file CSS / JS của site: lỗi 404, dung lượng, còn http://
+  kiem_tra_link_ngoai: true       # link ra ngoài: chỉ báo 404/410 hoặc tên miền không tồn tại (403/429 = mạng xã hội chặn bot)
+  bo_qua_duong_dan:               # không quét các đường dẫn bắt đầu bằng
+    - "/wp-admin"
+    - "/wp-login.php"
+    - "/wp-json"
+    - "/wp-content"
+    - "/feed"
+    - "/comments/feed"
+    - "/xmlrpc.php"
+    - "/author/"
+    - "/cdn-cgi/"         # link email Cloudflare tự mã hoá – trình duyệt thật vẫn bấm được
+
+# ---------- Trang chính (quét nhanh "sau upload", sau này đo CWV) ----------
+trang_chinh:
+  - "/"
+  - "/en/"
+  - "/san-pham/"
+  - "/en/products/"
+  - "/san-pham/chinh-mau-noi-that/"
+  - "/en/products/edit-interior-colors/"
+  - "/san-pham/hdr-ket-hop-chinh-mau/"
+  - "/en/products/hybrid-hdr-color-edit/"
+  - "/san-pham/thay-troi-hang-loat/"
+  - "/en/products/sky-replacement/"
+  - "/bang-gia/"
+  - "/en/pricing/"
+  - "/lien-he/"
+  - "/en/contact/"
+  - "/ve-chung-toi/"
+  - "/en/about-us/"
+  - "/cau-hoi-thuong-gap/"
+  - "/en/faq/"
+  - "/blog/"
+  - "/en/blog/"
+trang_co_y_noindex:
+  - "/lp-color-mode/"
+  - "/cap-nhat-tinh-nang/"
+  - "/en/product-updates/"
+  - "/affiliate/"
+  - "/tai-nguyen/"
+  - "/en/resources/"
+
+# ---------- URL cũ phải chuyển hướng 301 đúng đích ----------
+chuyen_huong_bat_buoc:
+  - {tu: "/san-pham/sua-anh-ai/", den: "/san-pham/thay-troi-hang-loat/"}
+  - {tu: "/en/products/ai-image-edit/", den: "/en/products/sky-replacement/"}
+  - {tu: "/san-pham/ghep-anh-hdr/", den: "/san-pham/hdr-ket-hop-chinh-mau/"}
+  - {tu: "/en/products/hdr-merging/", den: "/en/products/hybrid-hdr-color-edit/"}
+
+# ---------- Quy tắc nội dung riêng của hdrmerge.com ----------
+# cum_tu    : biểu thức tìm (regex, không phân biệt hoa thường)
+# pham_vi   : nơi tìm – noi_dung (chữ khách thấy), title, meta (description + og),
+#             schema (JSON-LD), llms (file /llms.txt)
+# chi_url   : chỉ áp dụng cho URL khớp regex này (bỏ trống = mọi trang)
+# tru_url   : bỏ qua URL khớp regex này
+# muc_do    : loi | canh_bao | thong_tin
+quy_tac_noi_dung:
+  - ten: "Còn nhắc Merge HDR Brackets (đã bỏ từ 04/11)"
+    cum_tu: "merge hdr brackets"
+    pham_vi: [noi_dung, title, meta, schema, llms]
+    tru_url: "/(cap-nhat-tinh-nang|en/product-updates)/"
+    muc_do: canh_bao
+  - ten: "Còn cách gọi 4 Mode cũ (nay chỉ còn 3 Mode)"
+    cum_tu: "\\bmode\\s*0?4\\b|\\b4\\s+chế độ\\b|\\b4\\s+(ai\\s+)?modes\\b"
+    pham_vi: [noi_dung, title, meta, schema, llms]
+    tru_url: "/(cap-nhat-tinh-nang|en/product-updates)/"
+    muc_do: canh_bao
+  - ten: "Con số \"1 triệu tỷ\" không được nằm trong schema / meta / llms.txt"
+    cum_tu: "triệu\\s+tỷ|million\\s+billion"
+    pham_vi: [meta, schema, llms]
+    muc_do: loi
+  - ten: "Blog không viết \"1 triệu tỷ\" (blog dùng \"hàng tỷ thao tác\")"
+    cum_tu: "triệu\\s+tỷ|million\\s+billion"
+    pham_vi: [noi_dung]
+    chi_url: "/blog/.+|/en/blog/.+"
+    muc_do: canh_bao
+  - ten: "Cách nói cũ: \"1 tỷ thao tác\" / \"hàng triệu thao tác\""
+    cum_tu: "\\b1\\s+tỷ\\s+thao tác|hàng\\s+triệu\\s+thao tác|millions\\s+of\\s+editing"
+    pham_vi: [noi_dung, title, meta, schema, llms]
+    muc_do: canh_bao
+  - ten: "Cụm từ đã bỏ: \"không làm nát ảnh\" / \"hướng đến việc giữ nguyên\""
+    cum_tu: "không làm nát ảnh|hướng đến (việc )?giữ nguyên|huấn luyện chuyên biệt"
+    pham_vi: [noi_dung, meta, schema, llms]
+    muc_do: canh_bao
+
+# ---------- Schema ----------
+# Không báo thiếu FAQPage / điểm đánh giá: đã chốt không cần FAQ schema (Google chỉ hiện cho
+# trang chính phủ/y tế) và không thêm đánh giá khi chưa có đánh giá thật.
+schema:
+  ten_mong_doi:                 # name trong schema phải đúng tên thương hiệu
+    Organization: "HDR Merge"
+    SoftwareApplication: "HDR Merge Tools"
+
+# ---------- Core Web Vitals ----------
+cwv:
+  # nguon: tu_dong = có PAGESPEED_API_KEY trong .env thì dùng PageSpeed của Google (có thêm dữ liệu người dùng thật),
+  #        chưa có key thì đo bằng Lighthouse ngay trên máy này (chỉ số đo thử nghiệm)
+  #        pagespeed | lighthouse = ép dùng một nguồn
+  nguon: tu_dong
+  thiet_bi: [mobile, desktop]
+  chrome: "C:/Program Files/Google/Chrome/Application/chrome.exe"
+  # lịch tự động: trang dưới đây đo MỖI TUẦN; lần chạy đầu mỗi tháng đo TOÀN BỘ trang index được (~30–60 phút, chạy ẩn)
+  do_toan_bo_hang_thang: true
+  trang:                        # mỗi trang × mỗi thiết bị ≈ 15–30 giây
+    - "/"
+    - "/en/"
+    - "/san-pham/"
+    - "/en/products/"
+    - "/san-pham/chinh-mau-noi-that/"
+    - "/en/products/edit-interior-colors/"
+    - "/san-pham/hdr-ket-hop-chinh-mau/"
+    - "/en/products/hybrid-hdr-color-edit/"
+    - "/san-pham/thay-troi-hang-loat/"
+    - "/en/products/sky-replacement/"
+    - "/bang-gia/"
+    - "/en/pricing/"
+    - "/lien-he/"
+    - "/en/contact/"
+    - "/ve-chung-toi/"
+    - "/en/about-us/"
+    - "/cau-hoi-thuong-gap/"
+    - "/en/faq/"
+    - "/blog/"
+    - "/en/blog/"
+nguong:
+  title_dai_toi_da: 60        # chỉ GHI NHẬN, không đề xuất đổi title
+  title_ngan_toi_thieu: 30
+  meta_dai_toi_da: 160
+  meta_ngan_toi_thieu: 70
+  css_nang_kb: 150            # file CSS nặng hơn → ghi nhận
+  js_nang_kb: 300             # file JS nặng hơn → ghi nhận
+  do_sau_toi_da: 3            # trang cách trang chủ quá số lần nhấp này → ghi nhận (trang chính: cảnh báo)
+  en_ngan_toi_thieu: 0.6       # bản EN có số từ dưới 60% bản VI → cảnh báo (VI ↔ EN)
+  gan_trung: 0.6              # 2 trang giống nhau từ 60% nội dung chính → cảnh báo nội dung gần trùng
+  so_tu_it: 300               # trang blog ít hơn số từ này → ghi nhận "nội dung mỏng"
+
+# ---------- Search Console + GA4 ----------
+# Khoá kết nối nằm trong file .env (xem hướng dẫn trong mục "📈 Search Console & GA4").
+google:
+  so_ngay: 28                     # kỳ mặc định, so với 28 ngày liền trước
+  luot_hien_thi_toi_thieu: 20     # từ khoá / trang ít lượt hiển thị hơn → bỏ qua (số nhỏ dễ báo nhầm)
+  # từ khoá thương hiệu: không tính "tranh từ khoá" và "CTR thấp" (người tìm tên hay bấm sang trang đăng nhập tool)
+  # "hdr merge" đứng một mình là thuật ngữ nhiếp ảnh chung (HDR merge trong Lightroom) → không tính là thương hiệu
+  tu_khoa_thuong_hieu: 'hdrmerge|hdr\s*merge\s*tools?|colormode'
+  # nguồn giới thiệu tính là "công cụ AI" trong GA4 (số liệu cho checklist GEO hằng tháng)
+  nguon_ai: 'chatgpt|openai|perplexity|gemini|bard|copilot|claude|deepseek|you\.com|meta\.ai|grok|mistral'
+  # trang ít ai tìm → không báo "chưa có lượt hiển thị" (bài đăng trong 14 ngày cuối kỳ cũng tự bỏ qua)
+  bo_qua_chua_hien_thi: '/(chinh-sach|policies|lien-he|contact|chu-de|topics|knowledge|kien-thuc)/'
+  # trang_chinh = trang chính + trang cố ý noindex · sitemap = thêm mọi URL trong sitemap (~60 URL/tuần, Google cho 2.000/ngày)
+  kiem_index: sitemap
+
+# ---------- Lưu trữ bản quét cũ ----------
+# Mỗi lần quét toàn site ≈ 1 MB. Lịch tự động dọn sau mỗi lần chạy (Lịch sử → "Dọn theo quy tắc" để xem trước).
+# Luôn giữ: bản có ghi chú, 2 bản mới nhất mỗi kiểu quét.
+luu_tru:
+  giu_moi_ban_ngay: 30    # trong 30 ngày gần nhất: giữ mọi bản (sáng tự quét + chiều tự quét đều giữ)
+  sau_do: tuan            # cũ hơn: tuan = mỗi tuần giữ 1 bản (bản cuối tuần) · thang = mỗi tháng 1 bản · tat_ca = không xoá
+
+# ---------- Cặp trang VI ↔ EN (khi trang không có hreflang) ----------
+# Công cụ ghép theo hreflang trước; trang không có hreflang thì dùng bảng có sẵn (/, /san-pham/, /bang-gia/, /blog/,
+# /lien-he/, /ve-chung-toi/, /cau-hoi-thuong-gap/, /chinh-sach/…) + các cặp thêm ở đây.
+cap_vi_en:
+  # "/duong-dan-vi/": "/en/english-path/"

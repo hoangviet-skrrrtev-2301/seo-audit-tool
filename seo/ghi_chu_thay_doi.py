@@ -1,0 +1,41 @@
+"""Ghi chú + trạng thái cho từng thay đổi giữa 2 lần quét (mục 🔄 So sánh 2 lần quét).
+
+Một thay đổi được nhận diện bằng (URL, loại thay đổi, giá trị sau) – nên ghi chú vẫn giữ khi so lại 2 bản khác
+có cùng thay đổi đó (vd. Tổng quan so bản mới nhất với bản trước).
+"""
+import hashlib
+from datetime import datetime
+
+from . import store
+
+TRANG_THAI = ["", "✅ Đã biết – sửa chủ động", "⚠️ Cần xử lý", "👀 Đang theo dõi", "🛠 Đã xử lý"]
+
+SCHEMA = """CREATE TABLE IF NOT EXISTS ghi_chu_thay_doi (
+    khoa TEXT PRIMARY KEY, url TEXT, loai TEXT, trang_thai TEXT, ghi_chu TEXT, ngay TEXT);"""
+
+
+def _con():
+    con = store.connect()
+    con.executescript(SCHEMA)
+    return con
+
+
+def khoa(change):
+    raw = f"{change['url']}|{change['loai']}|{change.get('sau', '')}"
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def load():
+    with _con() as con:
+        return {r["khoa"]: dict(r) for r in con.execute("SELECT * FROM ghi_chu_thay_doi")}
+
+
+def save(change, trang_thai, ghi_chu):
+    k = khoa(change)
+    trang_thai, ghi_chu = (trang_thai or "").strip(), (ghi_chu or "").strip()
+    with _con() as con:
+        if not trang_thai and not ghi_chu:
+            con.execute("DELETE FROM ghi_chu_thay_doi WHERE khoa = ?", (k,))
+            return
+        con.execute("INSERT OR REPLACE INTO ghi_chu_thay_doi VALUES (?,?,?,?,?,?)",
+                    (k, change["url"], change["loai"], trang_thai, ghi_chu, datetime.now().isoformat(timespec="seconds")))

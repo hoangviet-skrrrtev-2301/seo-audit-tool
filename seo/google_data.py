@@ -1,0 +1,443 @@
+"""Search Console + GA4: lấy dữ liệu theo kỳ, so kỳ trước, phân tích thành việc cần làm.
+
+Hàm analyze() / index_issues() chỉ xử lý dữ liệu (không gọi mạng) → kiểm thử được bằng dữ liệu giả lập.
+"""
+import calendar
+import re
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from urllib.parse import urlparse
+
+from . import google_api as g
+from .checks import CANH_BAO, LOI, THONG_TIN
+
+# CTR trung bình theo vị trí (top 10, kết quả web thường) – chỉ dùng để phát hiện CTR thấp bất thường
+CTR_MONG_DOI = {1: .28, 2: .15, 3: .11, 4: .08, 5: .065, 6: .05, 7: .04, 8: .035, 9: .03, 10: .025}
+
+MAC_DINH = {
+    "so_ngay": 28,
+    "luot_hien_thi_toi_thieu": 20,
+    # "hdr merge" đứng một mình là thuật ngữ nhiếp ảnh chung (HDR merge trong Lightroom) → KHÔNG tính là thương hiệu
+    "tu_khoa_thuong_hieu": r"hdrmerge|hdr\s*merge\s*tools?|colormode",
+    "nguon_ai": r"chatgpt|openai|perplexity|gemini|bard|copilot|claude|deepseek|you\.com|meta\.ai|grok|mistral",
+    "kiem_index": "trang_chinh",
+    "su_kien_chinh": "cta_click",          # sự kiện chính GA4 (có từ 03/11/2026) – chỉ số chính nhóm URL theo trang bấm
+    # trang ít ai tìm (chính sách, liên hệ, chuyên mục) → không báo "chưa có lượt hiển thị"
+    "bo_qua_chua_hien_thi": r"/(chinh-sach|policies|lien-he|contact|chu-de|topics|knowledge|kien-thuc)/",
+}
+
+
+def gcfg(cfg):
+    out = dict(MAC_DINH)
+    out.update(cfg.get("google") or {})
+    return out
+
+
+# ---------------------------------------------------------------- kỳ báo cáo
+def periods(days=28, month=None, today=None):
+    """Trả ((từ, đến), (từ, đến) kỳ trước). Search Console trễ ~2–3 ngày → kết thúc ở hôm nay − 3."""
+    if month:
+        y, m = map(int, month.split("-"))
+        cur = (date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1]))
+        py, pm = (y, m - 1) if m > 1 else (y - 1, 12)
+        prev = (date(py, pm, 1), date(py, pm, calendar.monthrange(py, pm)[1]))
+        return cur, prev
+    end = (today or date.today()) - timedelta(days=3)
+    cur = (end - timedelta(days=days - 1), end)
+    prev = (cur[0] - timedelta(days=days), cur[0] - timedelta(days=1))
+    return cur, prev
+
+
+# ---------------------------------------------------------------- lấy dữ liệu
+def fetch(cfg, days=None, month=None, progress=None):
+    """Lấy dữ liệu Search Console (+ GA4 nếu có) cho kỳ hiện tại và kỳ trước. Không chạm vào server website."""
+    gc = gcfg(cfg)
+    base = cfg["sites"]["live"]["base"].rstrip("/")
+    host = urlparse(base).netloc
+    s = g.settings()
+    sess = g.session(s)
+    cur, prev = periods(days or gc["so_ngay"], month)
+    # Thuộc tính kiểu Miền (sc-domain:) gồm cả colormode.hdrmerge.com → lọc chỉ trang hdrmerge.com.
+    # Kiểu Tiền tố URL đã đúng phạm vi → không lọc, để số tổng khớp giao diện Search Console.
+    page_re = "^" + re.escape(base) + "/" if s["gsc_site"].startswith("sc-domain:") else None
+    steps = [
+        ("cur", "tong", []), ("cur", "ngay", ["date"]), ("cur", "trang", ["page"]), ("cur", "tu_khoa", ["query"]),
+        ("cur", "tu_khoa_trang", ["query", "page"]), ("cur", "thiet_bi", ["device"]),
+        ("prev", "tong", []), ("prev", "ngay", ["date"]), ("prev", "trang", ["page"]), ("prev", "tu_khoa", ["query"]),
+    ]
+    data = {"gsc_site": s["gsc_site"], "ga4_property": s["ga4_property"], "base": base,
+            "ky": [str(cur[0]), str(cur[1])], "ky_truoc": [str(prev[0]), str(prev[1])],
+            "kieu": f"tháng {month}" if month else f"{(cur[1] - cur[0]).days + 1} ngày",
+            "gsc": {"cur": {}, "prev": {}}, "ga4": None}
+    total = len(steps) + 6
+    for i, (k, name, dims) in enumerate(steps):
+        if progress:
+            progress(i, total, f"Search Console: {name} ({'kỳ này' if k == 'cur' else 'kỳ trước'})")
+        span = cur if k == "cur" else prev
+        data["gsc"][k][name] = g.gsc_query(sess, s, span[0], span[1], dims, page_regex=page_re)
+
+    if s["ga4_property"]:
+        try:
+            ga = {"cur": {}, "prev": {}}
+            host_f = ("hostName", "exact", host)
+            organic = ("sessionDefaultChannelGroup", "exact", "Organic Search")
+            ai = ("sessionSource", "regex", f".*({gc['nguon_ai']}).*")
+            reports = [
+                ("kenh", ["sessionDefaultChannelGroup"], ["sessions", "totalUsers", "engagedSessions", "keyEvents"], [host_f]),
+                ("trang_dich_organic", ["landingPage"], ["sessions", "engagedSessions", "engagementRate", "keyEvents"],
+                 [host_f, organic]),
+                ("ai", ["sessionSource", "landingPage"], ["sessions", "engagedSessions", "keyEvents"], [host_f, ai]),
+            ]
+            j = len(steps)
+            for k, span in (("cur", cur), ("prev", prev)):
+                for name, dims, mets, flt in reports:
+                    j += 1
+                    if progress:
+                        progress(j, total, f"GA4: {name} ({'kỳ này' if k == 'cur' else 'kỳ trước'})")
+                    ga[k][name] = g.ga4_report(sess, s, span[0], span[1], dims, mets, filters=flt,
+                                               order_metric="sessions")
+            data["ga4"] = ga
+        except g.GoogleError as e:
+            data["ga4"] = {"loi": str(e)}
+    if progress:
+        progress(total, total, "Xong")
+    return data
+
+
+def inspect_pages(cfg, paths=None, progress=None):
+    """Kiểm tra index thật (URL Inspection) – mặc định các trang chính + trang cố ý noindex."""
+    gc = gcfg(cfg)
+    base = cfg["sites"]["live"]["base"].rstrip("/")
+    if paths is None:
+        paths = list(cfg["trang_chinh"])
+        if gc["kiem_index"] == "sitemap":
+            from . import store
+            runs = [r for r in store.list_runs("live", limit=20) if r["mode"] == "full"]
+            if runs:
+                run = store.get_run(runs[0]["id"])
+                paths += [urlparse(u).path for u in run["meta"].get("sitemap_urls") or []]
+        paths += cfg["trang_co_y_noindex"]
+        paths = list(dict.fromkeys(paths))
+    s = g.settings()
+    sess = g.session(s)
+    results = []
+    for i, p in enumerate(paths):
+        if progress:
+            progress(i, len(paths), f"Kiểm tra index: {p}")
+        try:
+            r = g.gsc_inspect(sess, s, base + p, lang="en" if p.startswith("/en/") else "vi")
+        except g.GoogleError as e:
+            r = {"loi": str(e)}
+        results.append({"path": p, **r})
+    if progress:
+        progress(len(paths), len(paths), "Xong")
+    return {"base": base, "results": results}
+
+
+# ---------------------------------------------------------------- tiện ích
+def _path(url, base):
+    u = (url or "").split("#")[0]
+    return (u[len(base):] or "/") if u.startswith(base) else u
+
+
+def _agg(rows, keyfn):
+    """Gộp dòng theo khoá (vd. bỏ #fragment) – vị trí lấy trung bình theo lượt hiển thị."""
+    out = {}
+    for r in rows:
+        k = keyfn(r)
+        a = out.setdefault(k, {"clicks": 0, "impressions": 0, "_pos": 0.0})
+        a["clicks"] += r["clicks"]
+        a["impressions"] += r["impressions"]
+        a["_pos"] += r["position"] * r["impressions"]
+    for a in out.values():
+        imp = a["impressions"]
+        a["ctr"] = a["clicks"] / imp if imp else 0
+        a["position"] = a.pop("_pos") / imp if imp else 0
+    return out
+
+
+def _pct(new, old):
+    return (new - old) / old if old else None
+
+
+def _fmt_pct(x):
+    return "" if x is None else f"{x * 100:+.0f}%"
+
+
+def _lang(path):
+    return "en" if path.startswith("/en/") else "vi"
+
+
+def _date_published(rec):
+    """Ngày đăng (YYYY-MM-DD) từ schema BlogPosting / Article / WebPage của trang, không có → None."""
+    stack = list(rec.get("schema") or [])
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, dict):
+            if node.get("datePublished") and str(node.get("@type")) in ("BlogPosting", "Article", "NewsArticle"):
+                return str(node["datePublished"])[:10]
+            stack.extend(v for v in node.values() if isinstance(v, (list, dict)))
+    return None
+
+
+def totals(rows):
+    if not rows:
+        return {"clicks": 0, "impressions": 0, "ctr": 0, "position": 0}
+    r = rows[0]
+    return {k: r[k] for k in ("clicks", "impressions", "ctr", "position")}
+
+
+# ---------------------------------------------------------------- phân tích
+def analyze(data, cfg, crawl_run=None):
+    """dữ liệu đã lấy → {tong, bang: {tên: list dict}, issues}. crawl_run = lần quét toàn bộ gần nhất (tuỳ chọn)."""
+    gc = gcfg(cfg)
+    base = data["base"]
+    min_imp = gc["luot_hien_thi_toi_thieu"]
+    brand = re.compile(gc["tu_khoa_thuong_hieu"], re.I)
+    main_pages = set(cfg["trang_chinh"])
+    noindex_pages = set(cfg["trang_co_y_noindex"])
+    old_urls = {r["tu"]: r["den"] for r in cfg["chuyen_huong_bat_buoc"]}
+    issues = []
+
+    def add(url, muc_do, nhom, ma, mo_ta, chi_tiet=""):
+        issues.append({"url": url, "muc_do": muc_do, "nhom": nhom, "ma": ma, "mo_ta": mo_ta, "chi_tiet": chi_tiet})
+
+    cur, prev = data["gsc"]["cur"], data["gsc"]["prev"]
+    t_cur, t_prev = totals(cur.get("tong")), totals(prev.get("tong"))
+    tong = {"cur": t_cur, "prev": t_prev, "co_ky_truoc": bool(t_prev["impressions"])}
+
+    # --- trang
+    p_cur = _agg(cur.get("trang", []), lambda r: _path(r["page"], base))
+    p_prev = _agg(prev.get("trang", []), lambda r: _path(r["page"], base))
+    pages = []
+    for p in sorted(set(p_cur) | set(p_prev), key=lambda p: -p_cur.get(p, {}).get("clicks", 0)):
+        a, b = p_cur.get(p, {}), p_prev.get(p, {})
+        pages.append({"path": p, "clicks": a.get("clicks", 0), "clicks_truoc": b.get("clicks", 0),
+                      "impressions": a.get("impressions", 0), "impressions_truoc": b.get("impressions", 0),
+                      "ctr": a.get("ctr", 0), "position": a.get("position"), "position_truoc": b.get("position")})
+    for r in pages:
+        p = r["path"]
+        c, c0 = r["clicks"], r["clicks_truoc"]
+        if c0 >= 10 and c <= c0 * 0.7:
+            nang = p in main_pages and c0 >= 20 and c <= c0 * 0.5
+            add(p, LOI if nang else CANH_BAO, "Lưu lượng", "gsc-trang-giam",
+                f"Lượt nhấp từ Google giảm {_fmt_pct(_pct(c, c0))} ({c0} → {c})",
+                f"Hiển thị {r['impressions_truoc']} → {r['impressions']} · vị trí TB "
+                f"{(r['position_truoc'] or 0):.1f} → {(r['position'] or 0):.1f}. "
+                "Xem tab Từ khoá của trang này để biết từ khoá nào mất; đối chiếu mục 🔄 So sánh 2 lần quét (title/meta/noindex có đổi không).")
+        if p in old_urls and r["impressions"] > 0:
+            add(p, THONG_TIN, "Index", "gsc-url-cu",
+                f"URL cũ vẫn có {r['impressions']} lượt hiển thị (đã 301 → {old_urls[p]})",
+                "Bình thường trong vài tuần sau khi đổi URL; Google sẽ thay bằng URL mới. Kéo dài > 2 tháng → kiểm tra 301.")
+        if p in noindex_pages and r["impressions"] > 0:
+            add(p, THONG_TIN, "Index", "gsc-noindex-hien",
+                f"Trang cố ý noindex vẫn có {r['impressions']} lượt hiển thị",
+                "Google chưa thu thập lại trang sau khi đặt noindex – sẽ tự rơi khỏi kết quả. Nếu kéo dài, xem phần Index.")
+
+    # --- từ khoá × trang
+    qp = defaultdict(dict)
+    for r in cur.get("tu_khoa_trang", []):
+        p = _path(r["page"], base)
+        d = qp[r["query"]].setdefault(p, {"clicks": 0, "impressions": 0, "_pos": 0.0})
+        d["clicks"] += r["clicks"]
+        d["impressions"] += r["impressions"]
+        d["_pos"] += r["position"] * r["impressions"]
+    for q in qp.values():
+        for d in q.values():
+            d["position"] = d.pop("_pos") / d["impressions"] if d["impressions"] else 0
+
+    q_cur = _agg(cur.get("tu_khoa", []), lambda r: r["query"])
+    q_prev = _agg(prev.get("tu_khoa", []), lambda r: r["query"])
+    keywords = []
+    for q in sorted(set(q_cur) | set(q_prev), key=lambda q: -q_cur.get(q, {}).get("impressions", 0)):
+        a, b = q_cur.get(q, {}), q_prev.get(q, {})
+        top, td = max(qp.get(q, {}).items(), key=lambda kv: kv[1]["impressions"], default=(None, {}))
+        keywords.append({"tu_khoa": q, "thuong_hieu": bool(brand.search(q)), "trang_chinh": top or "",
+                         # vị trí của trang nhận nhiều hiển thị nhất (vị trí TB gộp bị các trang phụ xếp thấp kéo xuống)
+                         "vi_tri_trang": td.get("position"), "hien_thi_trang": td.get("impressions", 0),
+                         "clicks": a.get("clicks", 0), "clicks_truoc": b.get("clicks", 0),
+                         "impressions": a.get("impressions", 0), "impressions_truoc": b.get("impressions", 0),
+                         "ctr": a.get("ctr", 0), "position": a.get("position"), "position_truoc": b.get("position")})
+
+    # Cơ hội: trang chính của từ khoá ở vị trí 8–20 → gần trang 1 (gom theo trang đích; bỏ từ khoá thương hiệu)
+    def pos_of(k):
+        return k["vi_tri_trang"] or k["position"]
+
+    co_hoi = [k for k in keywords if not k["thuong_hieu"] and pos_of(k) and 8 <= pos_of(k) <= 20
+              and (k["hien_thi_trang"] or k["impressions"]) >= min_imp]
+    by_page = defaultdict(list)
+    for k in co_hoi:
+        by_page[k["trang_chinh"]].append(k)
+    for p, ks in sorted(by_page.items(), key=lambda kv: -sum(k["impressions"] for k in kv[1])):
+        ks.sort(key=lambda k: -k["impressions"])
+        add(p or "(chưa rõ trang)", THONG_TIN, "Cơ hội", "gsc-co-hoi-top10",
+            f"{len(ks)} từ khoá ở vị trí 8–20 – đẩy lên trang 1 ({sum(k['impressions'] for k in ks)} lượt hiển thị)",
+            "\n".join(f"• {k['tu_khoa']} – vị trí {pos_of(k):.1f}, {k['hien_thi_trang'] or k['impressions']} hiển thị"
+                      for k in ks[:10])
+            + "\nViệc nên làm: bổ sung đoạn trả lời đúng ý từ khoá (H2 + đoạn ngắn), thêm link nội bộ từ bài liên quan "
+              "về trang này với chữ neo gần từ khoá.")
+
+    # CTR thấp: so lượt nhấp thực tế với lượt nhấp kỳ vọng theo vị trí (chỉ từ khoá trong top 10)
+    ctr_rows = []
+    for p in {p for q in qp.values() for p in q}:
+        exp, act, imp, qs = 0.0, 0, 0, []
+        for q, pages_q in qp.items():
+            d = pages_q.get(p)
+            # bỏ từ khoá thương hiệu: người tìm "hdr merge" hay bấm sang trang đăng nhập tool (không tính ở đây)
+            if not d or not d["position"] or d["position"] > 10.5 or brand.search(q):
+                continue
+            e = d["impressions"] * CTR_MONG_DOI[min(max(round(d["position"]), 1), 10)]
+            exp += e
+            act += d["clicks"]
+            imp += d["impressions"]
+            qs.append((q, d))
+        if imp >= min_imp and exp >= 3 and act < exp * 0.5:
+            qs.sort(key=lambda x: -x[1]["impressions"])
+            ctr_rows.append({"path": p, "impressions": imp, "clicks": act, "ky_vong": round(exp, 1),
+                             "tu_khoa": ", ".join(q for q, _ in qs[:5])})
+            add(p, CANH_BAO, "CTR", "gsc-ctr-thap",
+                f"CTR thấp: {act} lượt nhấp / {imp} hiển thị trong top 10 (vị trí này thường được ~{exp:.0f})",
+                "\n".join(f"• {q} – vị trí {d['position']:.1f}, {d['impressions']} hiển thị, {d['clicks']} nhấp"
+                          for q, d in qs[:8])
+                + "\nViệc nên làm: viết lại meta description hấp dẫn hơn, nói rõ lợi ích / giá / dùng thử "
+                  "(giữ nguyên title SEO). Kiểm tra trang có hiện đúng ảnh og và breadcrumb.")
+    ctr_rows.sort(key=lambda r: -r["impressions"])
+
+    # Tranh từ khoá: ≥ 2 trang cùng ngôn ngữ cùng nhận nhiều lượt hiển thị cho một từ khoá (bỏ từ khoá thương hiệu)
+    tranh = []
+    for q, pages_q in qp.items():
+        if brand.search(q):
+            continue
+        total_imp = sum(d["impressions"] for d in pages_q.values())
+        if total_imp < min_imp:
+            continue
+        for lang in ("vi", "en"):
+            big = sorted(((p, d) for p, d in pages_q.items()
+                          if _lang(p) == lang and d["impressions"] >= max(0.15 * total_imp, 5)),
+                         key=lambda x: -x[1]["impressions"])
+            if len(big) >= 2:
+                tranh.append({"tu_khoa": q, "hien_thi": total_imp,
+                              "trang": " | ".join(f"{p} (vị trí {d['position']:.1f}, {d['impressions']} hiển thị)"
+                                                  for p, d in big)})
+                add(big[0][0], CANH_BAO, "Tranh từ khoá", "gsc-tranh-tu-khoa",
+                    f"\"{q}\": {len(big)} trang cùng tranh nhau",
+                    "\n".join(f"• {p} – vị trí {d['position']:.1f}, {d['impressions']} hiển thị, {d['clicks']} nhấp"
+                              for p, d in big)
+                    + "\nViệc nên làm: chọn 1 trang chính cho từ khoá này; trang còn lại đổi trọng tâm "
+                      "và đặt link về trang chính với chữ neo là từ khoá. Không tự gộp / đổi URL.")
+    tranh.sort(key=lambda r: -r["hien_thi"])
+
+    # Từ khoá tụt hạng / mất lượt nhấp
+    for k in keywords:
+        p0, p1 = k["position_truoc"], k["position"]
+        if p0 and p0 <= 10 and k["impressions_truoc"] >= min_imp and (not p1 or p1 > p0 + 3):
+            add(k["trang_chinh"] or "(nhiều trang)", CANH_BAO, "Thứ hạng", "gsc-tu-khoa-tut",
+                f"Từ khoá \"{k['tu_khoa']}\" tụt từ vị trí {p0:.1f} → " + (f"{p1:.1f}" if p1 else "không còn hiển thị"),
+                f"Nhấp {k['clicks_truoc']} → {k['clicks']} · hiển thị {k['impressions_truoc']} → {k['impressions']}.")
+
+    # Đối chiếu lần quét: trang index được, trong sitemap nhưng chưa có lượt hiển thị nào
+    if crawl_run:
+        seen = set(p_cur) | set(p_prev)
+        skip = re.compile(gc["bo_qua_chua_hien_thi"]) if gc.get("bo_qua_chua_hien_thi") else None
+        new_urls = set(old_urls.values())          # URL mới thay URL cũ: Google còn đang chuyển
+        # bài đăng trong 14 ngày cuối kỳ (hoặc sau kỳ) chưa kịp có lượt hiển thị → không báo
+        recent_cut = str(date.fromisoformat(data["ky"][1]) - timedelta(days=14))
+        for u, rec in crawl_run["pages"].items():
+            p = rec.get("path") or _path(u, base)
+            published = _date_published(rec)
+            if (rec.get("status") == 200 and not rec.get("chuyen_huong") and not rec.get("noindex")
+                    and rec.get("in_sitemap") and p not in seen and p not in new_urls
+                    and not (skip and skip.search(p)) and not (published and published > recent_cut)):
+                add(p, THONG_TIN, "Index", "gsc-chua-hien-thi",
+                    "Trang có trong sitemap nhưng chưa có lượt hiển thị nào trên Google (2 kỳ)",
+                    "Bài mới đăng: chờ thêm. Trang cũ: kiểm tra index (tab Index) và thêm link nội bộ tới trang.")
+
+    # --- GA4
+    ga = data.get("ga4") or {}
+    ga_tables = {}
+    if ga and "loi" not in ga:
+        lp = {r["landingPage"]: r for r in ga["cur"].get("trang_dich_organic", [])}
+        lp0 = {r["landingPage"]: r for r in ga["prev"].get("trang_dich_organic", [])}
+        ga_tables["organic"] = [{"path": p, "sessions": r["sessions"], "sessions_truoc": lp0.get(p, {}).get("sessions", 0),
+                                 "engagement": r.get("engagementRate", 0), "key_events": r.get("keyEvents", 0)}
+                                for p, r in lp.items()]
+        for r in ga_tables["organic"]:
+            if r["sessions"] >= 20 and r["engagement"] < 0.4 and r["path"] not in ("(not set)",):
+                add(r["path"], THONG_TIN, "Hành vi (GA4)", "ga4-tuong-tac-thap",
+                    f"Khách từ Google ít tương tác: {r['engagement'] * 100:.0f}% phiên có tương tác "
+                    f"({r['sessions']} phiên)",
+                    "Đầu trang có trả lời đúng ý từ khoá không? Xem tab Từ khoá của trang này trong Search Console.")
+        ai_src = defaultdict(lambda: {"sessions": 0, "key_events": 0, "trang": defaultdict(int)})
+        for r in ga["cur"].get("ai", []):
+            a = ai_src[r["sessionSource"]]
+            a["sessions"] += r["sessions"]
+            a["key_events"] += r.get("keyEvents", 0)
+            a["trang"][r["landingPage"]] += r["sessions"]
+        ga_tables["ai"] = [{"nguon": s, "sessions": a["sessions"], "key_events": a["key_events"],
+                            "trang": ", ".join(f"{p} ({n})" for p, n in sorted(a["trang"].items(), key=lambda x: -x[1])[:5])}
+                           for s, a in sorted(ai_src.items(), key=lambda x: -x[1]["sessions"])]
+        ga_tables["ai_truoc"] = sum(r["sessions"] for r in ga["prev"].get("ai", []))
+        ga_tables["kenh"] = ga["cur"].get("kenh", [])
+        ga_tables["kenh_truoc"] = {r["sessionDefaultChannelGroup"]: r for r in ga["prev"].get("kenh", [])}
+        org = lambda rows: next((r["sessions"] for r in rows if r["sessionDefaultChannelGroup"] == "Organic Search"), 0)
+        tong["organic"] = org(ga["cur"].get("kenh", []))
+        tong["organic_truoc"] = org(ga["prev"].get("kenh", []))
+        tong["ai"] = sum(r["sessions"] for r in ga_tables["ai"])
+        tong["ai_truoc"] = ga_tables["ai_truoc"]
+
+    return {"tong": tong, "pages": pages, "keywords": keywords, "co_hoi": co_hoi, "ctr_thap": ctr_rows,
+            "tranh": tranh, "ga4": ga_tables, "ga4_loi": ga.get("loi") if ga else None, "issues": sort_issues(issues)}
+
+
+def sort_issues(issues):
+    order = {LOI: 0, CANH_BAO: 1, THONG_TIN: 2}
+    return sorted(issues, key=lambda i: (order[i["muc_do"]], i["nhom"], i["url"]))
+
+
+def page_queries(data, path):
+    """Từ khoá của một trang (kỳ hiện tại) → {từ khoá: {clicks, impressions, position}}."""
+    rows = [r for r in data["gsc"]["cur"].get("tu_khoa_trang", []) if _path(r["page"], data["base"]) == path]
+    return _agg(rows, lambda r: r["query"])
+
+
+def index_issues(run, cfg):
+    """Kết quả URL Inspection → vấn đề."""
+    main_pages = set(cfg["trang_chinh"])
+    noindex_pages = set(cfg["trang_co_y_noindex"])
+    out = []
+
+    def add(url, muc_do, ma, mo_ta, chi_tiet=""):
+        out.append({"url": url, "muc_do": muc_do, "nhom": "Index (Google)", "ma": ma, "mo_ta": mo_ta,
+                    "chi_tiet": chi_tiet})
+
+    base = run["base"]
+    for r in run["results"]:
+        p = r["path"]
+        if "loi" in r:
+            add(p, CANH_BAO, "idx-loi", "Không kiểm tra được", r["loi"])
+            continue
+        detail = f"Google: {r.get('coverage') or ''}" + (f"\nLần thu thập gần nhất: {r['last_crawl'][:10]}"
+                                                          if r.get("last_crawl") else "")
+        if p in noindex_pages:
+            if r.get("verdict") == "PASS":
+                add(p, LOI, "idx-noindex-lai-index", "Trang cố ý noindex lại ĐANG được index", detail)
+            continue
+        if r.get("robots") == "DISALLOWED":
+            add(p, LOI, "idx-robots", "robots.txt chặn Google thu thập trang này", detail)
+        if r.get("verdict") != "PASS":
+            add(p, LOI if p in main_pages else CANH_BAO, "idx-chua-index", "Chưa được Google index",
+                detail + "\nViệc nên làm: Search Console → Kiểm tra URL → Yêu cầu lập chỉ mục; thêm link nội bộ tới trang.")
+        gcan, ucan = r.get("google_canonical"), r.get("user_canonical")
+        if gcan and ucan and gcan.rstrip("/") != ucan.rstrip("/"):
+            add(p, CANH_BAO, "idx-canonical", "Google chọn canonical khác trang khai báo",
+                f"Trang khai báo: {_path(ucan, base)}\nGoogle chọn: {_path(gcan, base)}")
+        if r.get("last_crawl"):
+            try:
+                age = (datetime.now().astimezone() - datetime.fromisoformat(r["last_crawl"].replace("Z", "+00:00"))).days
+            except ValueError:
+                age = 0
+            if age > 60:
+                add(p, THONG_TIN, "idx-lau-chua-thu-thap", f"Google chưa thu thập lại {age} ngày", detail)
+    return out

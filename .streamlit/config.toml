@@ -1,0 +1,52 @@
+[server]
+headless = true
+port = 8501
+address = "localhost"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+# Giao dien: LUON SANG (nguoi dung chon 06/11/2026). Khong dung [theme.light] + [theme.dark] vi khi co ca hai,
+# Streamlit theo che do Sang/Toi cua Windows (Windows toi -> cong cu toi). Muon toi: menu ⋮ > Settings > Theme > Dark
+# (bang mau toi mac dinh cua Streamlit; CSS giao-dien.css tu doi mau the theo nen).
+[theme]
+base = "light"
+primaryColor = "#2563eb"
+backgroundColor = "#f5f7fb"
+secondaryBackgroundColor = "#eceff5"
+textColor = "#1e293b"
+linkColor = "#2563eb"
+borderColor = "#dfe4ec"
+dataframeBorderColor = "#e6eaf0"
+dataframeHeaderBackgroundColor = "#f1f4f9"
+font = "Be Vietnam Pro:https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap, sans-serif"
+baseFontSize = 15
+headingFontWeights = [700, 650, 600, 600, 600, 600]
+baseRadius = "10px"
+buttonRadius = "8px"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f1f4f9"
+borderColor = "#e6eaf0"
+
+# Bang mau toi rieng (dang tat). Bat lai = bo dau # o 2 muc duoi va doi [theme] thanh [theme.light] – khi do cong cu
+# lai theo che do cua Windows.
+# [theme.dark]
+# primaryColor = "#3b82f6"
+# backgroundColor = "#0f172a"
+# secondaryBackgroundColor = "#1e293b"
+# textColor = "#e2e8f0"
+# linkColor = "#7db4ff"
+# borderColor = "#2a3750"
+# dataframeBorderColor = "#273349"
+# dataframeHeaderBackgroundColor = "#172036"
+# [theme.dark.sidebar]
+# backgroundColor = "#0b1222"
+# secondaryBackgroundColor = "#172036"
+# borderColor = "#1f2a40"

@@ -1,0 +1,336 @@
+"""Quản lý đa dự án / nhiều Website trên cùng một công cụ SEO.
+
+- Danh sách dự án lưu tại `du-lieu/du-an.json` (không đẩy lên GitHub).
+- Mỗi dự án `<ma>` có thư mục dữ liệu độc lập:
+  - `du-lieu/du-an/<ma>/cau-hinh.yaml` (cấu hình riêng của website đó)
+  - `du-lieu/du-an/<ma>/seo.db` (kho dữ liệu SQLite riêng: bản quét, GSC, GA4, từ khoá, nhóm URL, báo cáo)
+  - `bao-cao/<ma>/` (thư mục xuất file Excel riêng)
+- Khi biến môi trường `SEO_DATA_DIR` hoặc `SEO_CONFIG` được đặt (chạy kiểm thử tự động), giữ nguyên đường dẫn kiểm thử.
+"""
+import json
+import os
+import re
+import shutil
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+from ruamel.yaml import YAML
+
+from . import config
+
+ROOT_DATA_DIR = config.ROOT / "du-lieu"
+PROJECTS_FILE = ROOT_DATA_DIR / "du-an.json"
+PROJECTS_DIR = ROOT_DATA_DIR / "du-an"
+TEMPLATE_CONFIG = config.ROOT / "cau-hinh.yaml"
+
+_yaml = YAML()
+_yaml.preserve_quotes = True
+_yaml.width = 120
+
+
+def _is_test_env():
+    return bool(os.environ.get("SEO_DATA_DIR") or os.environ.get("SEO_CONFIG"))
+
+
+def slugify(text):
+    """'Dự án Bất Động Sản (hdrmerge.com)' → 'du-an-bat-dong-san-hdrmerge-com'."""
+    s = (text or "").strip().lower().replace("đ", "d")
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    return s[:48] or "website"
+
+
+def chuan_base_url(url):
+    """Chuẩn hoá URL trang chủ: 'example.com/' → 'https://example.com'."""
+    s = (url or "").strip()
+    if not s:
+        return ""
+    if not s.startswith(("http://", "https://")):
+        s = "https://" + s
+    u = urlparse(s)
+    if not u.netloc:
+        return ""
+    return f"{u.scheme}://{u.netloc}".rstrip("/")
+
+
+def _read_registry():
+    if not PROJECTS_FILE.exists():
+        return {"dang_chon": "", "danh_sach": []}
+    try:
+        data = json.loads(PROJECTS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {"dang_chon": "", "danh_sach": []}
+        data.setdefault("dang_chon", "")
+        data.setdefault("danh_sach", [])
+        return data
+    except (OSError, ValueError):
+        return {"dang_chon": "", "danh_sach": []}
+
+
+def _write_registry(data):
+    ROOT_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    PROJECTS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def danh_sach():
+    """Trả về danh sách các dự án website đã thiết lập: [{ma, ten, base, ...}]."""
+    reg = _read_registry()
+    out = list(reg.get("danh_sach") or [])
+    # Nếu người dùng sửa trực tiếp file cau-hinh.yaml ở thư mục gốc mà chưa có du-an.json → tự nhận diện
+    if not out and not _is_test_env() and TEMPLATE_CONFIG.exists():
+        try:
+            cfg = config.load_config(TEMPLATE_CONFIG)
+            base = ((cfg.get("sites") or {}).get("live") or {}).get("base", "").strip()
+            if base:
+                ten = ((cfg.get("sites") or {}).get("live") or {}).get("ten") or urlparse(base).netloc or base
+                ma = slugify(urlparse(base).netloc or ten)
+                g = cfg.get("google") or {}
+                item = {
+                    "ma": ma,
+                    "ten": ten,
+                    "base": base.rstrip("/"),
+                    "local_base": ((cfg.get("sites") or {}).get("local") or {}).get("base", "").strip(),
+                    "gsc_site_url": g.get("gsc_site_url") or "",
+                    "ga4_property_id": str(g.get("ga4_property_id") or ""),
+                    "su_kien_chinh_ga4": g.get("su_kien_chinh_ga4") or "cta_click",
+                    "tu_khoa_thuong_hieu": g.get("tu_khoa_thuong_hieu") or "",
+                    "dung_goc": True,
+                }
+                return [item]
+        except Exception:
+            pass
+    return out
+
+
+def dang_chon():
+    """Trả về dict của dự án website đang được chọn (hoặc None nếu chưa thiết lập website nào)."""
+    ds = danh_sach()
+    if not ds:
+        return None
+    reg = _read_registry()
+    cur_ma = reg.get("dang_chon")
+    found = next((x for x in ds if x["ma"] == cur_ma), None)
+    return found or ds[0]
+
+
+def chua_co_website():
+    """True nếu công cụ mới tải về và chưa có bất kỳ website nào được thiết lập."""
+    if _is_test_env():
+        return False
+    p = dang_chon()
+    return not p or not (p.get("base") or "").strip()
+
+
+def duong_dan_du_an(ma, dung_goc=False):
+    """Trả về (data_dir, config_path, report_dir) của dự án `ma`."""
+    if dung_goc:
+        return ROOT_DATA_DIR, TEMPLATE_CONFIG, config.ROOT / "bao-cao"
+    d = PROJECTS_DIR / ma
+    return d, d / "cau-hinh.yaml", config.ROOT / "bao-cao" / ma
+
+
+def kich_hoat(ma=None):
+    """Chuyển toàn bộ các mô-đun của công cụ sang làm việc với dự án `ma` (hoặc dự án đang chọn)."""
+    if _is_test_env():
+        return None
+    ds = danh_sach()
+    if not ds:
+        return None
+    reg = _read_registry()
+    if ma and any(x["ma"] == ma for x in ds):
+        if reg.get("dang_chon") != ma and reg.get("danh_sach"):
+            reg["dang_chon"] = ma
+            _write_registry(reg)
+    proj = next((x for x in ds if x["ma"] == (ma or reg.get("dang_chon"))), ds[0])
+    d_dir, cfg_path, rep_dir = duong_dan_du_an(proj["ma"], dung_goc=proj.get("dung_goc", False))
+    d_dir.mkdir(parents=True, exist_ok=True)
+    rep_dir.mkdir(parents=True, exist_ok=True)
+    if not cfg_path.exists() and TEMPLATE_CONFIG.exists():
+        shutil.copyfile(TEMPLATE_CONFIG, cfg_path)
+        _ghi_cau_hinh_du_an(cfg_path, proj)
+    _cap_nhat_bien_duong_dan(d_dir, cfg_path, rep_dir)
+    return proj
+
+
+def _cap_nhat_bien_duong_dan(d_dir: Path, cfg_path: Path, rep_dir: Path):
+    """Đồng bộ biến đường dẫn trên mọi mô-đun đã nạp."""
+    config.DATA_DIR = d_dir
+    config.CONFIG_PATH = cfg_path
+    config.REPORT_DIR = rep_dir
+
+    from . import cai_dat, core, excel, geo, store, tu_dong
+    store.DATA_DIR = d_dir
+    store.DB_PATH = d_dir / "seo.db"
+    cai_dat.DATA_DIR = d_dir
+    cai_dat.CONFIG_PATH = cfg_path
+    core.DATA_DIR = d_dir
+    core.LOCK_PATH = d_dir / "dang-chay.lock"
+    excel.REPORT_DIR = rep_dir
+    geo.DATA_DIR = d_dir
+    geo.GEO_DIR = d_dir / "geo"
+    tu_dong.DATA_DIR = d_dir
+    tu_dong.STATE = d_dir / "tu-dong.json"
+    tu_dong.LOG = d_dir / "tu-dong.jsonl"
+
+
+def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
+    """Cập nhật thông tin dự án vào file cau-hinh.yaml của dự án đó (giữ nguyên chú thích #)."""
+    if not cfg_path.exists() and TEMPLATE_CONFIG.exists():
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(TEMPLATE_CONFIG, cfg_path)
+    with open(cfg_path, encoding="utf-8") as f:
+        doc = _yaml.load(f)
+    base = chuan_base_url(proj.get("base", ""))
+    host = urlparse(base).netloc if base else ""
+    ten = (proj.get("ten") or host or "Website chính").strip()
+    local_base = chuan_base_url(proj.get("local_base", ""))
+
+    doc.setdefault("sites", {})
+    doc["sites"].setdefault("live", {})
+    doc["sites"]["live"]["ten"] = f"{ten} ({host})" if host and host not in ten else ten
+    doc["sites"]["live"]["base"] = base
+    doc["sites"]["live"]["verify_ssl"] = True
+
+    doc["sites"].setdefault("local", {})
+    doc["sites"]["local"]["ten"] = f"Bản thử nghiệm ({ten})"
+    doc["sites"]["local"]["base"] = local_base or "http://localhost"
+    doc["sites"]["local"]["verify_ssl"] = False
+
+    doc.setdefault("quet", {})
+    doc["quet"]["user_agent"] = f"Mozilla/5.0 (compatible; SEOMonitorBot/1.0; +{base}/)" if base else "Mozilla/5.0 (compatible; SEOMonitorBot/1.0)"
+
+    if trang_chinh:
+        clean_paths = []
+        for p in trang_chinh:
+            s = (p or "").strip()
+            if not s:
+                continue
+            if s.startswith(("http://", "https://")):
+                s = urlparse(s).path or "/"
+            if not s.startswith("/"):
+                s = "/" + s
+            if s not in clean_paths:
+                clean_paths.append(s)
+        if "/" not in clean_paths:
+            clean_paths.insert(0, "/")
+        doc["trang_chinh"] = clean_paths
+        doc.setdefault("cwv", {})
+        doc["cwv"]["trang"] = list(clean_paths[:20])
+
+    doc.setdefault("google", {})
+    gsc_site = (proj.get("gsc_site_url") or "").strip()
+    if not gsc_site and base:
+        gsc_site = f"{base}/"
+    doc["google"]["gsc_site_url"] = gsc_site
+    doc["google"]["ga4_property_id"] = str(proj.get("ga4_property_id") or "").replace("properties/", "").strip()
+    doc["google"]["su_kien_chinh_ga4"] = (proj.get("su_kien_chinh_ga4") or "cta_click").strip() or "cta_click"
+    if "tu_khoa_thuong_hieu" in proj:
+        doc["google"]["tu_khoa_thuong_hieu"] = (proj.get("tu_khoa_thuong_hieu") or "").strip()
+
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        _yaml.dump(doc, f)
+
+
+def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
+            su_kien_chinh_ga4="cta_click", tu_khoa_thuong_hieu="", trang_chinh=None):
+    """Tạo một dự án website mới, khởi tạo cau-hinh.yaml riêng và kích hoạt ngay.
+    Trả về (proj_dict, loi_str)."""
+    base_clean = chuan_base_url(base)
+    if not base_clean:
+        return None, "Vui lòng nhập URL trang chủ hợp lệ (ví dụ: https://ten-mien-cua-ban.com)."
+    host = urlparse(base_clean).netloc
+    ten_clean = (ten or host).strip()
+    reg = _read_registry()
+    ds = reg.get("danh_sach") or []
+
+    # Nếu trước đó có dự án dùng thư mục gốc thì đưa vào danh sách trước
+    if not ds:
+        existing = danh_sach()
+        if existing:
+            ds = existing
+
+    base_slug = slugify(host or ten_clean)
+    ma = base_slug
+    idx = 2
+    existing_ids = {x["ma"] for x in ds}
+    while ma in existing_ids:
+        ma = f"{base_slug}-{idx}"
+        idx += 1
+
+    gsc_clean = (gsc_site_url or "").strip() or f"{base_clean}/"
+    ga4_clean = str(ga4_property_id or "").replace("properties/", "").strip()
+    sk_clean = (su_kien_chinh_ga4 or "cta_click").strip() or "cta_click"
+    brand_clean = (tu_khoa_thuong_hieu or "").strip()
+
+    proj = {
+        "ma": ma,
+        "ten": ten_clean,
+        "base": base_clean,
+        "local_base": chuan_base_url(local_base),
+        "gsc_site_url": gsc_clean,
+        "ga4_property_id": ga4_clean,
+        "su_kien_chinh_ga4": sk_clean,
+        "tu_khoa_thuong_hieu": brand_clean,
+        "tao_luc": datetime.now().isoformat(timespec="seconds"),
+    }
+    d_dir, cfg_path, rep_dir = duong_dan_du_an(ma)
+    d_dir.mkdir(parents=True, exist_ok=True)
+    rep_dir.mkdir(parents=True, exist_ok=True)
+    _ghi_cau_hinh_du_an(cfg_path, proj, trang_chinh=trang_chinh or ["/"])
+
+    ds.append(proj)
+    reg["danh_sach"] = ds
+    reg["dang_chon"] = ma
+    _write_registry(reg)
+    kich_hoat(ma)
+    return proj, ""
+
+
+def cap_nhat(ma, **fields):
+    """Cập nhật thông tin dự án `ma` (ten, base, local_base, gsc_site_url, ga4_property_id, su_kien_chinh_ga4, tu_khoa_thuong_hieu)."""
+    reg = _read_registry()
+    ds = reg.get("danh_sach") or danh_sach()
+    proj = next((x for x in ds if x["ma"] == ma), None)
+    if not proj:
+        return None, "Không tìm thấy dự án."
+    if "base" in fields:
+        b = chuan_base_url(fields["base"])
+        if not b:
+            return None, "URL trang chủ không hợp lệ."
+        proj["base"] = b
+    if "local_base" in fields:
+        proj["local_base"] = chuan_base_url(fields["local_base"])
+    for k in ("ten", "gsc_site_url", "ga4_property_id", "su_kien_chinh_ga4", "tu_khoa_thuong_hieu"):
+        if k in fields and fields[k] is not None:
+            proj[k] = str(fields[k]).strip()
+    reg["danh_sach"] = ds
+    if not reg.get("dang_chon"):
+        reg["dang_chon"] = ma
+    _write_registry(reg)
+    _, cfg_path, _ = duong_dan_du_an(ma, dung_goc=proj.get("dung_goc", False))
+    _ghi_cau_hinh_du_an(cfg_path, proj, trang_chinh=fields.get("trang_chinh"))
+    if reg.get("dang_chon") == ma:
+        kich_hoat(ma)
+    return proj, ""
+
+
+def xoa(ma, xoa_du_lieu=False):
+    """Gỡ dự án `ma` khỏi danh sách theo dõi (nếu xoa_du_lieu=True thì xoá cả thư mục dữ liệu của dự án đó)."""
+    reg = _read_registry()
+    ds = [x for x in (reg.get("danh_sach") or []) if x["ma"] != ma]
+    reg["danh_sach"] = ds
+    if reg.get("dang_chon") == ma:
+        reg["dang_chon"] = ds[0]["ma"] if ds else ""
+    _write_registry(reg)
+    if xoa_du_lieu:
+        d_dir, _, rep_dir = duong_dan_du_an(ma)
+        if d_dir.exists() and d_dir != ROOT_DATA_DIR:
+            shutil.rmtree(d_dir, ignore_errors=True)
+        if rep_dir.exists() and rep_dir != config.ROOT / "bao-cao":
+            shutil.rmtree(rep_dir, ignore_errors=True)
+    if reg["dang_chon"]:
+        kich_hoat(reg["dang_chon"])
+    else:
+        _cap_nhat_bien_duong_dan(ROOT_DATA_DIR, TEMPLATE_CONFIG, config.ROOT / "bao-cao")

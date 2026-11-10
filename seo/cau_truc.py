@@ -1,0 +1,224 @@
+"""Cấu trúc site: độ sâu nhấp chuột, nội dung gần trùng, tài nguyên CSS/JS, link ngoài, nội dung lẫn http,
+H1 trùng, robots.txt chặn tài nguyên. Chỉ xử lý dữ liệu đã quét (không tải thêm trang) → kiểm thử được.
+"""
+import re
+from collections import Counter, defaultdict, deque
+from urllib.parse import urlparse
+
+LOI, CANH_BAO, THONG_TIN = "loi", "canh_bao", "thong_tin"
+
+
+def _path(u):
+    p = urlparse(u)
+    return (p.path or "/") + (("?" + p.query) if p.query else "")
+
+
+def _ok(rec):
+    return rec.get("status") == 200 and not rec.get("chuyen_huong") and "title" in rec
+
+
+def _indexable(rec):
+    return _ok(rec) and not rec.get("noindex")
+
+
+# ---------------------------------------------------------------- độ sâu
+def click_depth(pages, base):
+    """Số lần nhấp tối thiểu từ trang chủ (/) tới mỗi trang, đi theo link nội bộ. Không tới được → None."""
+    start = base.rstrip("/") + "/"
+    final = {u: (r.get("final_url") or u) for u, r in pages.items()}
+    depth = {start: 0}
+    q = deque([start])
+    while q:
+        u = q.popleft()
+        rec = pages.get(u)
+        if not rec:
+            continue
+        for t in rec.get("internal_links", []):
+            t = final.get(t, t)
+            if t not in depth and t in pages:
+                depth[t] = depth[u] + 1
+                q.append(t)
+    return {u: depth.get(u) for u in pages}
+
+
+# ---------------------------------------------------------------- nội dung gần trùng
+def _shingles(text, n=5):
+    words = re.findall(r"\w+", (text or "").lower())
+    return {" ".join(words[i:i + n]) for i in range(max(len(words) - n + 1, 0))}
+
+
+def near_duplicates(pages, threshold=0.6, min_shingles=80):
+    """Cặp trang có nội dung chính giống nhau ≥ threshold (Jaccard trên cụm 5 từ).
+
+    Cụm 5 từ lặp ở ≥ 5 trang và ≥ 30% số trang (menu, chân trang, khối lặp) bị bỏ trước khi so → không báo nhầm cả site.
+    Chỉ so trang index được, cùng ngôn ngữ, không phải trang phân trang.
+    """
+    sh = {}
+    for u, r in pages.items():
+        if _indexable(r) and not re.search(r"/page/\d+/", r.get("path", "")):
+            s = _shingles(r.get("_main_text") or r.get("_text"))
+            if s:
+                sh[u] = s
+    if len(sh) < 2:
+        return []
+    freq = Counter(x for s in sh.values() for x in s)
+    common = {x for x, c in freq.items() if c >= max(5, 0.3 * len(sh))}
+    sh = {u: s - common for u, s in sh.items()}
+    sh = {u: s for u, s in sh.items() if len(s) >= min_shingles}
+    urls = sorted(sh)
+    out = []
+    for i, a in enumerate(urls):
+        for b in urls[i + 1:]:
+            if ("/en/" in a) != ("/en/" in b):
+                continue
+            inter = len(sh[a] & sh[b])
+            if not inter:
+                continue
+            j = inter / len(sh[a] | sh[b])
+            if j >= threshold:
+                out.append((a, b, j))
+    return sorted(out, key=lambda x: -x[2])
+
+
+# ---------------------------------------------------------------- kiểm tra
+def structure_checks(run, cfg, add):
+    """Thêm vấn đề cấu trúc vào danh sách (add = hàm add của run_checks)."""
+    from .checks import robots_allows
+    pages = run["pages"]
+    ng = cfg.get("nguong", {})
+    full = run["mode"] == "full"
+    main_list = set(cfg["trang_chinh"])
+    noindex_list = set(cfg["trang_co_y_noindex"])
+
+    # ---- tài nguyên CSS/JS của site
+    used_by = defaultdict(list)
+    for u, r in pages.items():
+        for res in r.get("resources", []):
+            used_by[res["url"]].append(u)
+    limits = {"css": ng.get("css_nang_kb", 150) * 1024, "js": ng.get("js_nang_kb", 300) * 1024}
+    home = run["base"].rstrip("/") + "/"
+    for res_url, info in (run.get("resources") or {}).items():
+        users = sorted(used_by.get(res_url, []), key=lambda u: (u != home, u))   # dùng ở trang chủ → ghi vào "/"
+        where = f"{len(users)} trang dùng, ví dụ {_path(users[0])}" if users else ""
+        name = _path(res_url) if urlparse(res_url).netloc == urlparse(run["base"]).netloc else res_url
+        if info["status"] == 0 or info["status"] >= 400:
+            add(users[0] if users else "/", LOI, "Tài nguyên", "tai-nguyen-loi",
+                f"File {info['kind'].upper()} không tải được (mã {info['status'] or 'không kết nối'})",
+                f"{name}\n{where}")
+        elif info["bytes"] > limits.get(info["kind"], 10 ** 9):
+            add(users[0] if users else "/", THONG_TIN, "Tài nguyên", "tai-nguyen-nang",
+                f"File {info['kind'].upper()} nặng {info['bytes'] // 1024} KB", f"{name}\n{where}")
+
+    # ---- nội dung lẫn http:// trên trang https (trình duyệt chặn / báo không an toàn)
+    if run["base"].startswith("https://"):
+        for u, r in pages.items():
+            if not _ok(r):
+                continue
+            mixed = [x["url"] for x in r.get("resources", []) if x["url"].startswith("http://")]
+            mixed += [i["src"] for i in r.get("images", []) if i["src"].startswith("http://")]
+            if mixed:
+                add(u, CANH_BAO, "Tài nguyên", "noi-dung-http",
+                    f"{len(mixed)} tài nguyên còn tải qua http:// (nội dung lẫn http trên trang https)",
+                    "\n".join(dict.fromkeys(mixed[:10])))
+
+    # ---- link ra ngoài: chỉ báo lỗi rõ ràng (404/410, tên miền không tồn tại)
+    ext_users = defaultdict(list)
+    for u, r in pages.items():
+        for e in r.get("external_links", []):
+            ext_users[e].append(u)
+    for e, info in (run.get("external_status") or {}).items():
+        users = ext_users.get(e, [])
+        st = info["status"]
+        dead_dns = st == 0 and re.search(r"NameResolution|getaddrinfo|Name or service|No address|nodename",
+                                        info.get("loi") or "", re.I)
+        if st in (404, 410) or dead_dns:
+            for u in users:
+                add(u, LOI, "Link", "link-ngoai-gay",
+                    f"Link ra ngoài hỏng ({st or 'tên miền không tồn tại'})", e)
+
+    # ---- độ sâu nhấp chuột
+    if full:
+        limit = int(ng.get("do_sau_toi_da", 3))
+        for u, r in pages.items():
+            if not _indexable(r) or r["path"] in ("/", "/en/"):
+                continue
+            d = r.get("do_sau")
+            if d is None:
+                if r.get("link_tro_toi"):          # có link tới nhưng không đi từ trang chủ tới được
+                    add(u, THONG_TIN, "Cấu trúc", "khong-toi-tu-trang-chu",
+                        "Không đi tới được từ trang chủ bằng link (chỉ tìm thấy qua sitemap / trang lẻ)")
+            elif d > limit:
+                add(u, CANH_BAO if r["path"] in main_list else THONG_TIN, "Cấu trúc", "trang-qua-sau",
+                    f"Cách trang chủ {d} lần nhấp (nên ≤ {limit})",
+                    "Thêm link tới trang này từ menu, trang chủ hoặc trang danh mục để Google và khách dễ tới.")
+
+    # ---- H1 trùng
+    h1s = defaultdict(list)
+    for u, r in pages.items():
+        if _indexable(r) and r.get("h1") and not re.search(r"/page/\d+/", r["path"]):
+            h1s[r["h1"][0].strip().lower()].append(u)
+    for h, urls in h1s.items():
+        if h and len(urls) > 1:
+            for u in urls:
+                add(u, CANH_BAO, "On-page", "h1-trung", f"H1 trùng với {len(urls) - 1} trang khác",
+                    "\n".join(_path(x) for x in urls if x != u))
+
+    # ---- nội dung gần trùng
+    if full:
+        for a, b, j in near_duplicates(pages, float(ng.get("gan_trung", 0.6))):
+            for x, y in ((a, b), (b, a)):
+                add(x, CANH_BAO, "Nội dung", "noi-dung-gan-trung",
+                    f"Nội dung giống {j * 100:.0f}% với {_path(y)}",
+                    "Google thường chỉ index 1 trong 2 trang gần trùng. Viết lại để mỗi trang nhắm một ý định tìm kiếm "
+                    "khác nhau, hoặc chọn 1 trang chính và đặt link / canonical về trang đó (không tự gộp, đổi URL).")
+
+    # ---- robots.txt chặn CSS/JS hoặc URL trong sitemap
+    rt = run.get("robots_text")
+    if rt and full:
+        blocked_res = [res for res in (run.get("resources") or {})
+                       if urlparse(res).netloc == urlparse(run["base"]).netloc and not robots_allows(rt, urlparse(res).path)]
+        if blocked_res:
+            add("/robots.txt", CANH_BAO, "Index", "robots-chan-tai-nguyen",
+                f"robots.txt chặn {len(blocked_res)} file CSS/JS – Google không tải được các file này khi dựng trang",
+                "\n".join(_path(x) for x in blocked_res[:15])
+                + "\nGoogle khuyên không chặn CSS/JS. Cách sửa (trên website, theo quy trình 7 bước): thêm dòng Allow "
+                  "cho đúng thư mục chứa các file này trong robots.txt, ví dụ Allow: /wp-content/plugins/contact-form-7/")
+        blocked_sm = [u for u in run.get("sitemap_urls", []) if not robots_allows(rt, urlparse(u).path)]
+        if blocked_sm:
+            add("/robots.txt", LOI, "Index", "robots-chan-sitemap",
+                f"robots.txt chặn {len(blocked_sm)} URL đang có trong sitemap",
+                "\n".join(_path(x) for x in blocked_sm[:15]))
+    _ = noindex_list
+
+
+# ---------------------------------------------------------------- bảng cho giao diện
+def branch_of(path):
+    """Nhánh thư mục: /blog/…, /san-pham/…, /en/blog/…; trang cấp 1 (/bang-gia/, /lien-he/…) gộp một dòng."""
+    parts = [p for p in path.split("?")[0].split("/") if p]
+    if parts[:1] == ["en"]:
+        return f"/en/{parts[1]}/…" if len(parts) >= 3 else "/en/ (trang cấp 1)"
+    return f"/{parts[0]}/…" if len(parts) >= 2 else "/ (trang cấp 1)"
+
+
+def tree_rows(run):
+    """Mỗi nhánh thư mục: số trang, index/noindex, lỗi, cảnh báo, độ sâu."""
+    issues = run.get("issues") or []
+    cnt = Counter((i["url"], i["muc_do"]) for i in issues)
+    groups = defaultdict(list)
+    for u, r in run["pages"].items():
+        groups[branch_of(r.get("path") or _path(u))].append(r)
+    rows = []
+    for b, recs in sorted(groups.items()):
+        depths = [r["do_sau"] for r in recs if r.get("do_sau") is not None]
+        rows.append({
+            "Nhánh": b, "Số URL": len(recs),
+            "Index": sum(1 for r in recs if _indexable(r)),
+            "Noindex": sum(1 for r in recs if _ok(r) and r.get("noindex")),
+            "Chuyển hướng / lỗi": sum(1 for r in recs if not _ok(r)),
+            "Trong sitemap": sum(1 for r in recs if r.get("in_sitemap")),
+            "🔴 Lỗi": sum(cnt.get((r["path"], "loi"), 0) for r in recs),
+            "🟡 Cảnh báo": sum(cnt.get((r["path"], "canh_bao"), 0) for r in recs),
+            "Độ sâu TB": round(sum(depths) / len(depths), 1) if depths else "",
+            "Sâu nhất": max(depths) if depths else "",
+        })
+    return rows

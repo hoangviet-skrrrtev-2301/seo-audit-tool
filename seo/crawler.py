@@ -1,0 +1,505 @@
+"""Bộ thu thập: đọc sitemap, tải từng trang (chậm, lịch sự) và lấy thông tin SEO.
+
+Chỉ dùng GET/HEAD – không gửi form, không đăng nhập, không sửa gì trên site.
+"""
+import json
+import re
+import time
+from datetime import datetime
+from urllib.parse import urljoin, urlparse, urlunparse
+
+import requests
+import urllib3
+from bs4 import BeautifulSoup
+from lxml import etree
+
+from .config import site_base
+
+NON_HTML_EXT = re.compile(
+    r"\.(jpe?g|png|gif|webp|avif|svg|ico|pdf|zip|rar|7z|mp4|webm|mp3|css|js|xml|txt|json|woff2?|ttf|eot)$",
+    re.I,
+)
+
+
+def _noop(*_args, **_kwargs):
+    pass
+
+
+
+def _link_zone(a):
+    """Link nằm ở đâu trên trang: menu (header/footer/breadcrumb của site) · phu (nav/aside trong bài) · noi_dung."""
+    parents = [p for p in a.parents if getattr(p, "name", None) and p.name != "[document]"]
+    in_main = any(p.name in ("main", "article") for p in parents)
+    zone = "noi_dung"
+    for p in parents:
+        cls = " ".join(p.get("class") or [])
+        role = p.get("role") or ""
+        if (p.name in ("header", "footer") or role in ("banner", "contentinfo")) and not in_main:
+            return "menu"                        # đầu / chân trang của site (header trong bài thì không tính)
+        if p.name == "nav" and ("breadcrumb" in cls or "hdr-lang" in cls):
+            return "menu"
+        if p.name in ("nav", "aside") or role in ("navigation", "complementary"):
+            zone = "phu"
+    return zone
+
+
+class Crawler:
+    def __init__(self, cfg, site_key="live", progress=None):
+        self.cfg = cfg
+        self.site_key = site_key
+        self.base = site_base(cfg, site_key)
+        self.host = urlparse(self.base).netloc.lower()
+        q = cfg["quet"]
+        self.delay = float(q.get("nghi_giua_2_lan_tai_giay", 0.5))
+        self.timeout = float(q.get("thoi_gian_cho_toi_da_giay", 20))
+        self.max_pages = int(q.get("so_trang_toi_da", 400))
+        self.skip_prefixes = q.get("bo_qua_duong_dan", [])
+        self.verify = cfg["sites"][site_key].get("verify_ssl", True)
+        if not self.verify:
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        self.session = requests.Session()
+        self.session.headers.update({
+            "User-Agent": q["user_agent"],
+            "Accept-Language": "vi,en;q=0.8",
+        })
+        self.progress = progress or _noop
+        self._last_request = 0.0
+
+    # ------------------------------------------------------------------ HTTP
+    def _wait(self):
+        gap = time.time() - self._last_request
+        if gap < self.delay:
+            time.sleep(self.delay - gap)
+        self._last_request = time.time()
+
+    def _request(self, method, url):
+        self._wait()
+        for attempt in (1, 2):
+            try:
+                return self.session.request(
+                    method, url, allow_redirects=False, timeout=self.timeout, verify=self.verify
+                )
+            except requests.RequestException as e:
+                if attempt == 2:
+                    return e
+                time.sleep(2)
+
+    def fetch(self, url, method="GET", max_hops=5):
+        """Tải URL, tự đi theo chuyển hướng và ghi lại từng bước."""
+        chain = []
+        current = url
+        resp = None
+        start = time.time()
+        for _ in range(max_hops + 1):
+            resp = self._request(method, current)
+            if isinstance(resp, Exception):
+                return {"url": url, "status": 0, "error": str(resp), "chain": chain,
+                        "final_url": current, "ms": int((time.time() - start) * 1000), "resp": None}
+            if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
+                chain.append({"url": current, "status": resp.status_code})
+                current = urljoin(current, resp.headers["Location"])
+                continue
+            break
+        return {"url": url, "status": resp.status_code, "error": None, "chain": chain,
+                "final_url": current, "ms": int((time.time() - start) * 1000), "resp": resp}
+
+    # ------------------------------------------------------------------ URL
+    def normalize(self, href, page_url):
+        if not href:
+            return None
+        href = href.strip()
+        if href.startswith(("mailto:", "tel:", "javascript:", "#", "data:", "zalo:", "sms:")):
+            return None
+        absu = urljoin(page_url, href)
+        p = urlparse(absu)
+        if p.scheme not in ("http", "https"):
+            return None
+        return urlunparse((p.scheme, p.netloc.lower(), p.path or "/", "", p.query, ""))
+
+    def is_internal(self, url):
+        return urlparse(url).netloc.lower() == self.host
+
+    def crawlable(self, url):
+        p = urlparse(url)
+        if not self.is_internal(url) or p.query:
+            return False
+        if NON_HTML_EXT.search(p.path):
+            return False
+        return not any(p.path.startswith(s) for s in self.skip_prefixes)
+
+    def path_of(self, url):
+        p = urlparse(url)
+        return p.path + (("?" + p.query) if p.query else "")
+
+    def full(self, path):
+        return self.base + path
+
+    # ------------------------------------------------------------------ Sitemap
+    def read_sitemaps(self):
+        urls, errors, seen = [], [], set()
+        todo = [self.full("/sitemap_index.xml")]
+        while todo:
+            sm = todo.pop(0)
+            if sm in seen:
+                continue
+            seen.add(sm)
+            r = self.fetch(sm)
+            if r["status"] != 200:
+                errors.append(f"{sm} → {r['status'] or r['error']}")
+                continue
+            try:
+                root = etree.fromstring(r["resp"].content)
+            except etree.XMLSyntaxError as e:
+                errors.append(f"{sm} → XML lỗi: {e}")
+                continue
+            tag = etree.QName(root).localname
+            locs = [el.text.strip() for el in root.iter("{*}loc") if el.text]
+            if tag == "sitemapindex":
+                todo.extend(locs)
+            else:
+                urls.extend(u for u in locs if "/wp-content/" not in u)
+        # bản local: sitemap có thể ghi tên miền khác → đổi về base đang quét
+        fixed = []
+        for u in urls:
+            p = urlparse(u)
+            fixed.append(self.base + (p.path or "/"))
+        return list(dict.fromkeys(fixed)), errors
+
+    # ------------------------------------------------------------------ Phân tích HTML
+    def parse(self, url, resp):
+        soup = BeautifulSoup(resp.content, "lxml")
+        head_text = lambda el: re.sub(r"\s+", " ", el.get_text(" ", strip=True)) if el else ""
+
+        def meta(**attrs):
+            el = soup.find("meta", attrs=attrs)
+            return (el.get("content") or "").strip() if el else None
+
+        title_el = soup.find("title")
+        robots = meta(name="robots") or ""
+        x_robots = resp.headers.get("X-Robots-Tag", "")
+        canonical_el = soup.find("link", rel="canonical")
+        canonical = self.normalize(canonical_el.get("href"), url) if canonical_el else None
+
+        hreflang = {}
+        for el in soup.find_all("link", rel="alternate", hreflang=True):
+            hreflang[el["hreflang"].lower()] = self.normalize(el.get("href"), url)
+
+        # JSON-LD
+        schema_types, schema_errors, schema_raw, schema_blocks = [], [], [], []
+        for s in soup.find_all("script", type="application/ld+json"):
+            raw = s.string or s.get_text() or ""
+            schema_raw.append(raw)
+            try:
+                data = json.loads(raw)
+                schema_blocks.append(data)
+                schema_types.extend(_collect_types(data))
+            except json.JSONDecodeError as e:
+                schema_errors.append(f"JSON-LD không đọc được: {e.msg} (dòng {e.lineno})")
+
+        # Ảnh
+        images = []
+        for img in soup.find_all("img"):
+            if img.find_parent("noscript"):
+                continue  # pixel theo dõi (Facebook, GTM…) – không phải ảnh nội dung
+            src = img.get("src") or img.get("data-src") or ""
+            if not src or src.startswith("data:"):
+                continue
+            src_abs = self.normalize(src, url)
+            if not src_abs:
+                continue
+            images.append({
+                "src": src_abs,
+                "alt": img.get("alt"),
+                "co_alt": img.has_attr("alt"),
+                "alt_rong": img.has_attr("alt") and not (img.get("alt") or "").strip(),
+            })
+
+        # Tài nguyên CSS / JS (file của theme, plugin…)
+        resources = {}
+        for el in soup.find_all("link", href=True):
+            rel = " ".join(el.get("rel") or []).lower()
+            kind = "css" if "stylesheet" in rel else (
+                {"script": "js", "style": "css"}.get(el.get("as")) if "preload" in rel else None)
+            u = self.normalize(el["href"], url) if kind else None
+            if u:
+                resources.setdefault(u, kind)
+        for el in soup.find_all("script", src=True):
+            u = self.normalize(el["src"], url)
+            if u:
+                resources.setdefault(u, "js")
+
+        # Link (+ vị trí link nội bộ: noi_dung | phu (mục lục, bài liên quan, khung bên) | menu (đầu / chân trang))
+        internal, external = [], set()
+        vi_tri = {}
+        anchors = {}
+        uu_tien = {"noi_dung": 3, "phu": 2, "menu": 1}
+        for a in soup.find_all("a", href=True):
+            u = self.normalize(a["href"], url)
+            if not u:
+                continue
+            if self.is_internal(u):
+                internal.append(u)
+                k = _link_zone(a)
+                if uu_tien[k] > uu_tien.get(vi_tri.get(u), 0):
+                    vi_tri[u] = k
+                # chữ neo (anchor) – link ảnh thì lấy alt; link menu bỏ qua (giống nhau mọi trang) – dùng chấm on-page
+                if k != "menu":
+                    txt = head_text(a) or " ".join(i.get("alt", "") for i in a.find_all("img")).strip()
+                    lst = anchors.setdefault(u, [])
+                    if txt and txt not in lst and len(lst) < 5:
+                        lst.append(txt[:120])
+            else:
+                external.add(u)
+
+        # Chữ khách thấy (bỏ script/style)
+        body = soup.body or soup
+        for t in body.find_all(["script", "style", "noscript", "template", "svg"]):
+            t.decompose()
+        main = soup.find("main") or soup.find("article") or body
+        text_all = head_text(body).replace("\xa0", " ")
+        text_main = head_text(main).replace("\xa0", " ")
+        # Đoạn mở bài: chữ các đoạn <p> / <li> trong phần nội dung (bỏ nav / aside / header / footer), tối đa 150 chữ
+        mo_bai = []
+        for el in main.find_all(["p", "li"]):
+            if el.find_parent(["nav", "aside", "header", "footer"]) or el.find(["p", "li"]):
+                continue
+            mo_bai.extend(head_text(el).replace("\xa0", " ").split())
+            if len(mo_bai) >= 150:
+                break
+
+        return {
+            "title": head_text(title_el) if title_el else None,
+            "meta_description": meta(name="description"),
+            "robots": robots,
+            "x_robots_tag": x_robots,
+            "noindex": "noindex" in (robots + " " + x_robots).lower(),
+            "canonical": canonical,
+            "hreflang": hreflang,
+            "html_lang": (soup.html.get("lang") if soup.html else None),
+            "h1": [head_text(h) for h in soup.find_all("h1")],
+            "h2_count": len(soup.find_all("h2")),
+            "so_tu": len(text_main.split()),
+            "og_title": meta(property="og:title"),
+            "og_description": meta(property="og:description"),
+            "og_image": meta(property="og:image"),
+            "schema_types": sorted(set(schema_types)),
+            "schema_errors": schema_errors,
+            "schema": schema_blocks,
+            "images": images,
+            "internal_links": list(dict.fromkeys(internal)),
+            "link_vi_tri": vi_tri,
+            "anchor_noi_bo": anchors,              # {url đích: [chữ neo]} – link trong nội dung / khung phụ
+            "mo_bai": " ".join(mo_bai[:150]),      # đoạn mở bài – chấm "từ khoá trong 100 chữ đầu"
+            "external_links": sorted(external),
+            "resources": [{"url": u, "kind": k} for u, k in resources.items()],
+            # 3 trường dưới chỉ dùng để kiểm tra quy tắc, không lưu vào kho
+            "_text": text_all,
+            "_main_text": text_main,
+            "_schema_raw": "\n".join(schema_raw).replace("\xa0", " ").replace("\\u00a0", " "),
+            "_meta_text": " ".join(filter(None, [meta(name="description"), meta(property="og:description"),
+                                                meta(property="og:title")])),
+        }
+
+    # ------------------------------------------------------------------ Một trang
+    def crawl_page(self, url, in_sitemap=False):
+        r = self.fetch(url)
+        rec = {
+            "url": url,
+            "path": self.path_of(url),
+            "in_sitemap": in_sitemap,
+            "status": r["status"],
+            "loi_ket_noi": r["error"],
+            "chuyen_huong": r["chain"],
+            "final_url": r["final_url"],
+            "ms": r["ms"],
+            "content_type": "",
+        }
+        resp = r["resp"]
+        if resp is not None:
+            rec["content_type"] = resp.headers.get("Content-Type", "")
+            if resp.status_code == 200 and "html" in rec["content_type"]:
+                rec.update(self.parse(r["final_url"], resp))
+        return rec
+
+    def check_images(self, image_urls):
+        out = {}
+        total = len(image_urls)
+        for i, u in enumerate(image_urls, 1):
+            self.progress(i, total, f"Kiểm tra ảnh {i}/{total}")
+            r = self.fetch(u, method="HEAD")
+            resp = r["resp"]
+            if resp is not None and resp.status_code == 405:
+                r = self.fetch(u)
+                resp = r["resp"]
+            size = int(resp.headers.get("Content-Length", 0) or 0) if resp is not None else 0
+            if resp is not None and resp.status_code == 200 and not size:
+                # Cloudflare đôi khi không báo dung lượng khi hỏi HEAD → tải hẳn ảnh để đo
+                full = self.fetch(u)
+                if full["resp"] is not None and full["resp"].status_code == 200:
+                    size = len(full["resp"].content)
+            out[u] = {"status": r["status"], "bytes": size,
+                      "type": resp.headers.get("Content-Type", "") if resp is not None else "",
+                      "chuyen_huong": r["chain"], "final_url": r["final_url"]}
+        return out
+
+    def check_assets(self, kinds, label="tài nguyên"):
+        """CSS/JS của site: mã trạng thái + dung lượng. kinds = {url: "css" | "js"}."""
+        out = {}
+        total = len(kinds)
+        for i, (u, kind) in enumerate(sorted(kinds.items()), 1):
+            self.progress(i, total, f"Kiểm tra {label} {i}/{total}")
+            r = self.fetch(u, method="HEAD")
+            resp = r["resp"]
+            if resp is not None and resp.status_code == 405:
+                r = self.fetch(u)
+                resp = r["resp"]
+            size = int(resp.headers.get("Content-Length", 0) or 0) if resp is not None else 0
+            if resp is not None and resp.status_code == 200 and not size:
+                full = self.fetch(u)
+                if full["resp"] is not None and full["resp"].status_code == 200:
+                    size = len(full["resp"].content)
+            out[u] = {"status": r["status"], "bytes": size, "kind": kind,
+                      "type": resp.headers.get("Content-Type", "") if resp is not None else ""}
+        return out
+
+    def check_external(self, urls):
+        """Link ra ngoài: chỉ cần mã trạng thái cuối (mạng xã hội hay chặn bot → 403/429, không tính lỗi)."""
+        out = {}
+        total = len(urls)
+        for i, u in enumerate(urls, 1):
+            self.progress(i, total, f"Kiểm tra link ra ngoài {i}/{total}")
+            r = self.fetch(u)
+            out[u] = {"status": r["status"], "final_url": r["final_url"], "loi": r["error"]}
+        return out
+
+    def check_links(self, urls):
+        """Trạng thái của các link nội bộ chưa được quét (chế độ nhanh / kiểm 1 URL)."""
+        out = {}
+        total = len(urls)
+        for i, u in enumerate(urls, 1):
+            self.progress(i, total, f"Kiểm tra link {i}/{total}")
+            r = self.fetch(u, method="HEAD")
+            if r["resp"] is not None and r["resp"].status_code == 405:
+                r = self.fetch(u)
+            out[u] = {"status": r["status"], "chuyen_huong": r["chain"], "final_url": r["final_url"]}
+        return out
+
+    def fetch_text(self, path):
+        r = self.fetch(self.full(path))
+        if r["status"] == 200 and r["resp"] is not None:
+            return r["resp"].text
+        return None
+
+    # ------------------------------------------------------------------ Toàn bộ
+    def run(self, mode="full", urls=None):
+        """mode: full = cả site, nhanh = trang chính, url = danh sách URL truyền vào."""
+        cfg = self.cfg
+        started = datetime.now()
+        run = {"site": self.site_key, "base": self.base, "mode": mode,
+               "started": started.isoformat(timespec="seconds"), "pages": {},
+               "images": {}, "link_status": {}, "sitemap_urls": [], "sitemap_errors": [],
+               "redirects": [], "llms_text": None, "robots_text": None, "resources": {}, "external_status": {}}
+
+        if mode == "full":
+            self.progress(0, 1, "Đọc sitemap…")
+            sm_urls, sm_errors = self.read_sitemaps()
+            run["sitemap_urls"], run["sitemap_errors"] = sm_urls, sm_errors
+            queue = list(sm_urls)
+            queue += [self.full(p) for p in cfg["trang_chinh"] + cfg["trang_co_y_noindex"]]
+            discover = cfg["quet"].get("tim_them_theo_link_noi_bo", True)
+        elif mode == "nhanh":
+            queue = [self.full(p) for p in cfg["trang_chinh"]]
+            discover = False
+        else:
+            queue = list(urls or [])
+            discover = False
+        sitemap_set = set(run["sitemap_urls"])
+
+        seen = set()
+        queue = list(dict.fromkeys(queue))
+        while queue and len(run["pages"]) < self.max_pages:
+            url = queue.pop(0)
+            if url in seen:
+                continue
+            seen.add(url)
+            total = len(seen) + len(queue)
+            self.progress(len(seen), total, f"Quét trang {len(seen)}/{total}: {self.path_of(url)}")
+            rec = self.crawl_page(url, in_sitemap=url in sitemap_set)
+            run["pages"][url] = rec
+            if rec["chuyen_huong"] and self.crawlable(rec["final_url"]) and rec["final_url"] not in seen:
+                if discover:
+                    queue.append(rec["final_url"])
+            if discover:
+                for link in rec.get("internal_links", []):
+                    if self.crawlable(link) and link not in seen:
+                        queue.append(link)
+
+        # Link nội bộ chưa quét → kiểm tra trạng thái
+        linked = set()
+        for rec in run["pages"].values():
+            linked.update(rec.get("internal_links", []))
+        unknown = sorted(u for u in linked if u not in run["pages"] and not urlparse(u).query
+                         and not NON_HTML_EXT.search(urlparse(u).path)
+                         and not any(urlparse(u).path.startswith(s) for s in self.skip_prefixes))
+        if unknown:
+            run["link_status"] = self.check_links(unknown)
+
+        # Ảnh
+        if cfg["quet"].get("kiem_tra_anh", True):
+            imgs = sorted({i["src"] for rec in run["pages"].values() for i in rec.get("images", [])})
+            run["images"] = self.check_images(imgs)
+
+        # File CSS / JS của site (chỉ file trên tên miền đang quét)
+        if mode in ("full", "nhanh") and cfg["quet"].get("kiem_tra_tai_nguyen", True):
+            kinds = {}
+            for rec in run["pages"].values():
+                for x in rec.get("resources", []):
+                    # bỏ /cdn-cgi/ (script Cloudflare trả 404 cho bot nhưng chạy trong trình duyệt).
+                    # KHÔNG dùng bo_qua_duong_dan ở đây – danh sách đó có /wp-content (chứa CSS/JS của theme, plugin)
+                    if self.is_internal(x["url"]) and not urlparse(x["url"]).path.startswith("/cdn-cgi/"):
+                        kinds.setdefault(x["url"], x["kind"])
+            run["resources"] = self.check_assets(kinds, "file CSS/JS")
+
+        # Link ra ngoài
+        if mode == "full" and cfg["quet"].get("kiem_tra_link_ngoai", True):
+            ext = sorted({e for rec in run["pages"].values() for e in rec.get("external_links", [])})
+            run["external_status"] = self.check_external(ext)
+
+        # Độ sâu nhấp chuột từ trang chủ
+        if mode == "full":
+            from .cau_truc import click_depth
+            for u, d in click_depth(run["pages"], self.base).items():
+                run["pages"][u]["do_sau"] = d
+
+        # URL cũ phải 301
+        if mode in ("full", "nhanh"):
+            for item in cfg["chuyen_huong_bat_buoc"]:
+                r = self.fetch(self.full(item["tu"]))
+                run["redirects"].append({
+                    "tu": item["tu"], "den_mong_doi": item["den"],
+                    "status_dau": r["chain"][0]["status"] if r["chain"] else r["status"],
+                    "den_thuc_te": self.path_of(r["final_url"]), "status_cuoi": r["status"],
+                    "so_buoc": len(r["chain"]),
+                })
+            self.progress(1, 1, "Đọc robots.txt và llms.txt…")
+            run["robots_text"] = self.fetch_text("/robots.txt")
+            run["llms_text"] = self.fetch_text("/llms.txt")
+
+        run["finished"] = datetime.now().isoformat(timespec="seconds")
+        return run
+
+
+def _collect_types(data):
+    out = []
+    if isinstance(data, dict):
+        t = data.get("@type")
+        if isinstance(t, str):
+            out.append(t)
+        elif isinstance(t, list):
+            out.extend(x for x in t if isinstance(x, str))
+        for v in data.values():
+            out.extend(_collect_types(v))
+    elif isinstance(data, list):
+        for v in data:
+            out.extend(_collect_types(v))
+    return out

@@ -1,0 +1,261 @@
+"""Xuất báo cáo Excel (bao-cao/*.xlsx)."""
+from datetime import datetime
+from urllib.parse import urlparse
+
+import pandas as pd
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+from .checks import MUC_DO_TEN
+from .config import REPORT_DIR
+from .cwv import DANH_GIA, TEN_CHI_SO, THIET_BI, fmt, rate
+from .diff import DIFF_TEN
+
+FILLS = {"🔴": "FDE2E1", "🟡": "FEF3C7", "🔵": "DBEAFE", "🟢": "DCFCE7"}
+
+
+def pages_table(run):
+    rows = []
+    for u, r in run["pages"].items():
+        rows.append({
+            "URL": urlparse(u).path or "/",
+            "Mã": r.get("status"),
+            "Chuyển hướng tới": urlparse(r["final_url"]).path if r.get("chuyen_huong") else "",
+            "Index": ("noindex" if r.get("noindex") else "index") if "title" in r else "",
+            "Trong sitemap": "có" if r.get("in_sitemap") else "",
+            "Title": r.get("title") or "",
+            "Độ dài title": len(r.get("title") or ""),
+            "Meta description": r.get("meta_description") or "",
+            "Độ dài meta": len(r.get("meta_description") or ""),
+            "H1": " | ".join(r.get("h1", [])),
+            "Số H2": r.get("h2_count", ""),
+            "Canonical": urlparse(r["canonical"]).path if r.get("canonical") else "",
+            "Hreflang": ", ".join(sorted((r.get("hreflang") or {}).keys())),
+            "Số từ": r.get("so_tu", ""),
+            "Schema": ", ".join(r.get("schema_types", [])),
+            "Ảnh": len(r.get("images", [])),
+            "Ảnh thiếu alt": sum(1 for i in r.get("images", []) if not i["co_alt"]),
+            "Link nội bộ (ra)": len(r.get("internal_links", [])),
+            "Link trỏ tới (vào)": r.get("link_tro_toi", ""),
+            "Link ra ngoài": len(r.get("external_links", [])),
+            "og:image": "có" if r.get("og_image") else ("" if "title" not in r else "THIẾU"),
+            "Phản hồi (ms)": r.get("ms"),
+        })
+    return pd.DataFrame(rows).sort_values("URL") if rows else pd.DataFrame()
+
+
+def issues_table(issues):
+    return pd.DataFrame([{
+        "Mức độ": MUC_DO_TEN[i["muc_do"]], "Nhóm": i["nhom"], "URL": i["url"],
+        "Vấn đề": i["mo_ta"], "Chi tiết": i["chi_tiet"],
+    } for i in issues])
+
+
+def images_table(run):
+    rows = []
+    for u, d in run.get("images", {}).items():
+        rows.append({"Ảnh": u, "Mã": d["status"], "Dung lượng (KB)": round(d["bytes"] / 1024) if d["bytes"] else "",
+                     "Loại": d["type"]})
+    return pd.DataFrame(rows).sort_values("Dung lượng (KB)", key=lambda s: pd.to_numeric(s, errors="coerce"),
+                                          ascending=False) if rows else pd.DataFrame()
+
+
+def changes_table(changes):
+    return pd.DataFrame([{"Mức độ": DIFF_TEN[c["muc_do"]], "URL": c["url"], "Thay đổi": c["loai"],
+                          "Trước": c["truoc"], "Sau": c["sau"]} for c in changes])
+
+
+def cwv_table(run):
+    rows = []
+    for r in run["results"]:
+        field = r.get("thuc_te_trang") or {}
+        row = {"URL": r["path"], "Thiết bị": THIET_BI[r["thiet_bi"]]}
+        if "loi" in r:
+            row["Ghi chú"] = r["loi"]
+        else:
+            for m in ("score", "lcp", "cls", "tbt", "fcp", "ttfb"):
+                rt = rate(m, r.get(m))
+                row[TEN_CHI_SO[m]] = fmt(m, r.get(m)) + (f"  {DANH_GIA[rt]}" if rt else "")
+            if field:
+                for m in ("lcp", "inp", "cls"):
+                    rt = rate(m, field.get(m))
+                    row[f"Thật – {m.upper()}"] = fmt(m, field.get(m)) + (f"  {DANH_GIA[rt]}" if rt else "")
+            row["Gợi ý cải thiện"] = "\n".join(f"{t['tieu_de']} {t['gia_tri']}".strip() for t in r.get("goi_y", []))
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def export_cwv(run, issues):
+    REPORT_DIR.mkdir(exist_ok=True)
+    stamp = datetime.fromisoformat(run["started"]).strftime("%Y-%m-%d-%H%M")
+    path = REPORT_DIR / f"cwv-{run['site']}-{stamp}.xlsx"
+    summary = pd.DataFrame([("Website", run["base"]),
+                            ("Nguồn đo", "PageSpeed Insights (Google)" if run["source"] == "pagespeed"
+                             else "Lighthouse trên máy này"),
+                            ("Bắt đầu", run["started"]), ("Kết thúc", run["finished"]),
+                            ("Số lượt đo", len(run["results"]))], columns=["Mục", "Giá trị"])
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        for name, df in (("Tổng quan", summary), ("Chỉ số", cwv_table(run)), ("Vấn đề", issues_table(issues))):
+            df.to_excel(xw, sheet_name=name, index=False)
+            _style(xw.sheets[name], df)
+    return path
+
+
+def _style(ws, df):
+    ws.freeze_panes = "A2"
+    if df.empty:
+        return
+    ws.auto_filter.ref = ws.dimensions
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1F2937")
+    for idx, col in enumerate(df.columns, 1):
+        width = max([len(str(col))] + [len(str(v).split("\n")[0]) for v in df[col].head(300)])
+        ws.column_dimensions[get_column_letter(idx)].width = min(max(width + 2, 8), 70)
+    for row in ws.iter_rows(min_row=2):
+        first = str(row[0].value or "")
+        for emoji, color in FILLS.items():
+            if first.startswith(emoji):
+                row[0].fill = PatternFill("solid", fgColor=color)
+        for c in row:
+            c.alignment = Alignment(vertical="top", wrap_text=isinstance(c.value, str) and "\n" in c.value)
+
+
+def export_run(run, changes=None, compare_label=""):
+    REPORT_DIR.mkdir(exist_ok=True)
+    stamp = datetime.fromisoformat(run["started"]).strftime("%Y-%m-%d-%H%M")
+    path = REPORT_DIR / f"quet-{run['site']}-{run['mode']}-{stamp}.xlsx"
+    issues = run["issues"]
+    summary = pd.DataFrame([
+        ("Website", run["base"]), ("Kiểu quét", run["mode"]), ("Bắt đầu", run["started"]),
+        ("Kết thúc", run["finished"]), ("Số URL đã quét", len(run["pages"])),
+        ("🔴 Lỗi", sum(i["muc_do"] == "loi" for i in issues)),
+        ("🟡 Cảnh báo", sum(i["muc_do"] == "canh_bao" for i in issues)),
+        ("🔵 Ghi nhận", sum(i["muc_do"] == "thong_tin" for i in issues)),
+    ] + ([("So sánh với", compare_label)] if compare_label else []), columns=["Mục", "Giá trị"])
+    sheets = [("Tổng quan", summary), ("Vấn đề", issues_table(issues)), ("Trang", pages_table(run)),
+              ("Ảnh", images_table(run))]
+    if changes is not None:
+        sheets.insert(2, ("Thay đổi", changes_table(changes)))
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        for name, df in sheets:
+            df.to_excel(xw, sheet_name=name, index=False)
+            _style(xw.sheets[name], df)
+    return path
+
+
+# ---------------------------------------------------------------- Search Console + GA4
+def _num(x, nd=1):
+    return round(x, nd) if isinstance(x, (int, float)) else x
+
+
+def _delta(new, old):
+    if not old:
+        return "mới" if new else ""
+    return f"{(new - old) / old * 100:+.0f}%"
+
+
+def gsc_pages_table(an):
+    return pd.DataFrame([{
+        "URL": r["path"], "Lượt nhấp": r["clicks"], "Kỳ trước": r["clicks_truoc"], "± nhấp": _delta(r["clicks"], r["clicks_truoc"]),
+        "Lượt hiển thị": r["impressions"], "Hiển thị kỳ trước": r["impressions_truoc"],
+        "CTR %": round(r["ctr"] * 100, 1), "Vị trí TB": _num(r["position"]), "Vị trí kỳ trước": _num(r["position_truoc"]),
+    } for r in an["pages"]])
+
+
+def gsc_keywords_table(rows):
+    return pd.DataFrame([{
+        "Từ khoá": k["tu_khoa"], "Thương hiệu": "✓" if k["thuong_hieu"] else "", "Trang nhận nhiều hiển thị nhất": k["trang_chinh"],
+        "Lượt nhấp": k["clicks"], "Kỳ trước": k["clicks_truoc"], "Lượt hiển thị": k["impressions"],
+        "Hiển thị kỳ trước": k["impressions_truoc"], "CTR %": round(k["ctr"] * 100, 1),
+        "Vị trí TB": _num(k["position"]), "Vị trí kỳ trước": _num(k["position_truoc"]),
+    } for k in rows])
+
+
+def ctr_table(an):
+    return pd.DataFrame([{"URL": r["path"], "Hiển thị (top 10)": r["impressions"], "Lượt nhấp": r["clicks"],
+                          "Nhấp kỳ vọng theo vị trí": r["ky_vong"], "Từ khoá chính": r["tu_khoa"]} for r in an["ctr_thap"]])
+
+
+def tranh_table(an):
+    return pd.DataFrame([{"Từ khoá": r["tu_khoa"], "Tổng hiển thị": r["hien_thi"], "Các trang tranh nhau": r["trang"]}
+                         for r in an["tranh"]])
+
+
+def ga4_organic_table(an):
+    return pd.DataFrame([{"Trang đích": r["path"], "Phiên từ Google": r["sessions"], "Kỳ trước": r["sessions_truoc"],
+                          "±": _delta(r["sessions"], r["sessions_truoc"]),
+                          "Tỷ lệ tương tác %": round(r["engagement"] * 100), "Sự kiện chính": r["key_events"]}
+                         for r in an["ga4"].get("organic", [])])
+
+
+def ga4_channels_table(an):
+    prev = an["ga4"].get("kenh_truoc", {})
+    return pd.DataFrame([{"Kênh": r["sessionDefaultChannelGroup"], "Phiên": r["sessions"],
+                          "Kỳ trước": prev.get(r["sessionDefaultChannelGroup"], {}).get("sessions", 0),
+                          "±": _delta(r["sessions"], prev.get(r["sessionDefaultChannelGroup"], {}).get("sessions", 0)),
+                          "Người dùng": r["totalUsers"], "Phiên có tương tác": r["engagedSessions"],
+                          "Sự kiện chính": r["keyEvents"]} for r in an["ga4"].get("kenh", [])])
+
+
+def ai_table(an):
+    return pd.DataFrame([{"Nguồn AI": r["nguon"], "Phiên": r["sessions"], "Sự kiện chính": r["key_events"],
+                          "Trang đích": r["trang"]} for r in an["ga4"].get("ai", [])])
+
+
+INDEX_TEN = {"PASS": "🟢 Đã index", "NEUTRAL": "⚪ Chưa index", "FAIL": "🔴 Lỗi", "PARTIAL": "🟡 Một phần"}
+
+
+def index_table(run):
+    rows = []
+    for r in run["results"]:
+        if "loi" in r:
+            rows.append({"URL": r["path"], "Trạng thái": "❔ Không kiểm tra được", "Google ghi": r["loi"][:200]})
+            continue
+        gcan = r.get("google_canonical") or ""
+        rows.append({"URL": r["path"], "Trạng thái": INDEX_TEN.get(r.get("verdict"), r.get("verdict") or ""),
+                     "Google ghi": r.get("coverage") or "", "Thu thập gần nhất": (r.get("last_crawl") or "")[:10],
+                     "Canonical Google chọn": gcan.replace(run["base"], "") or "",
+                     "Thu thập bằng": {"MOBILE": "điện thoại", "DESKTOP": "máy tính"}.get(r.get("crawled_as"), "")})
+    return pd.DataFrame(rows)
+
+
+def export_google(d, an, index_run=None, idx_issues=None):
+    """Báo cáo Search Console + GA4 của một kỳ (chọn trọn tháng = báo cáo tháng)."""
+    REPORT_DIR.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+    path = REPORT_DIR / f"google-{d['ky'][0]}_{d['ky'][1]}-{stamp}.xlsx"
+    t = an["tong"]
+    c, p = t["cur"], t["prev"]
+    rows = [("Kỳ báo cáo", f"{d['ky'][0]} → {d['ky'][1]} ({d['kieu']})"),
+            ("So với kỳ", (f"{d['ky_truoc'][0]} → {d['ky_truoc'][1]}" if d["ky_truoc"][0] else "không so sánh")
+                          + ("" if t.get("co_ky_truoc", True) else " (chưa có dữ liệu – chưa so sánh được)")),
+            ("Search Console", d["gsc_site"] + " (chỉ trang trên " + d["base"] + ")"),
+            ("Lượt nhấp", f"{c['clicks']}  (kỳ trước {p['clicks']}, {_delta(c['clicks'], p['clicks'])})"),
+            ("Lượt hiển thị", f"{c['impressions']}  (kỳ trước {p['impressions']}, {_delta(c['impressions'], p['impressions'])})"),
+            ("CTR", f"{c['ctr'] * 100:.2f}%  (kỳ trước {p['ctr'] * 100:.2f}%)"),
+            ("Vị trí trung bình", f"{c['position']:.1f}  (kỳ trước {p['position']:.1f})")]
+    if "organic" in t:
+        rows += [("Phiên từ Google (GA4)", f"{t['organic']}  (kỳ trước {t['organic_truoc']})"),
+                 ("Phiên từ công cụ AI (GA4)", f"{t['ai']}  (kỳ trước {t['ai_truoc']})")]
+    elif an.get("ga4_loi"):
+        rows.append(("GA4", an["ga4_loi"]))
+    from .google_data import sort_issues
+    issues = sort_issues(list(an["issues"]) + list(idx_issues or []))
+    for k, name in (("loi", "🔴 Lỗi"), ("canh_bao", "🟡 Cảnh báo"), ("thong_tin", "🔵 Ghi nhận / cơ hội")):
+        rows.append((name, sum(i["muc_do"] == k for i in issues)))
+    sheets = [("Tổng quan", pd.DataFrame(rows, columns=["Mục", "Giá trị"])),
+              ("Việc cần làm", issues_table(issues)),
+              ("Cơ hội top 10", gsc_keywords_table(an["co_hoi"])),
+              ("CTR thấp", ctr_table(an)), ("Tranh từ khoá", tranh_table(an)),
+              ("Trang (GSC)", gsc_pages_table(an)), ("Từ khoá (GSC)", gsc_keywords_table(an["keywords"]))]
+    if an["ga4"]:
+        sheets += [("Kênh (GA4)", ga4_channels_table(an)), ("Trang đích Google (GA4)", ga4_organic_table(an)),
+                   ("Công cụ AI (GA4)", ai_table(an))]
+    if index_run:
+        sheets.append(("Index", index_table(index_run)))
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        for name, df in sheets:
+            df.to_excel(xw, sheet_name=name, index=False)
+            _style(xw.sheets[name], df)
+    return path
