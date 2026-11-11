@@ -504,3 +504,46 @@ html[data-hdr-theme="dark"] .hdr-down { color: #4ade80; }
 [class*="st-key-bt-"] button { justify-content: flex-start; text-align: left; padding: .18rem 0; min-height: 0; }
 [class*="st-key-bt-"] button p { font-size: .92rem; }
 [class*="st-key-bt-"] button:hover p { text-decoration: underline; color: var(--hdr-accent); }
+
+/* ---------- Khung nhóm biểu mẫu (Form Section Card – phân tách theo nhóm rõ ràng) ---------- */
+[class*="st-key-card-form-"] {
+  background: var(--hdr-filter) !important;
+  border: 1px solid var(--hdr-line) !important;
+  border-left: 3.5px solid var(--hdr-accent) !important;
+  border-radius: 10px !important;
+  padding: .85rem 1.05rem .95rem !important;
+  margin-bottom: .75rem !important;
+  box-shadow: none !important;
+}
+.hdr-form-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .55rem;
+  padding-bottom: .42rem;
+  border-bottom: 1px solid var(--hdr-line);
+}
+.hdr-form-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--hdr-accent);
+  color: #ffffff !important;
+  font-size: .76rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.hdr-form-title {
+  font-size: .92rem;
+  font-weight: 650;
+  color: var(--hdr-text);
+}
+.hdr-form-sub {
+  font-size: .8rem;
+  color: var(--hdr-muted);
+  margin-left: auto;
+}
