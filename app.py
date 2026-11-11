@@ -95,7 +95,7 @@ def apply_streamlit_theme(mode):
 
 
 du_an.kich_hoat()
-st.set_page_config(page_title="Công cụ SEO hdrmerge.com", page_icon="🔍", layout="wide")
+st.set_page_config(page_title="Công cụ SEO hdrmerge.com", layout="wide")
 
 st.html("<style>" + (Path(__file__).parent / "giao-dien.css").read_text(encoding="utf-8") + "</style>")
 # Gắn html[data-hdr-theme] = light | dark theo nút chuyển chế độ Sáng/Tối ở thanh bên (hoặc màu nền hệ thống)
@@ -207,7 +207,7 @@ def fmt_time(iso):
     return datetime.fromisoformat(iso).strftime("%d/%m/%Y %H:%M") if iso else ""
 
 
-NGUON_TEN = {"tu_dong": "🤖 lịch tự động", "thu_cong": "👤 bấm tay"}
+NGUON_TEN = {"tu_dong": "Lịch tự động", "thu_cong": "Bấm tay"}
 
 
 THU_TEN = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
@@ -239,7 +239,7 @@ def ten_ban_quet(r, ngan=False):
     parts = [ngay_than_thien(r["started"]), ai, kieu] + ([] if ngan else [f"{r['n_pages']} URL"])
     out = " · ".join(p for p in parts if p)
     if r.get("ghi_chu"):
-        out += f" · 📌 {r['ghi_chu']}"
+        out += f" · {r['ghi_chu']}"
     return f"{out}  (#{r['id']})"
 
 
@@ -279,6 +279,38 @@ def set_pref(key, value):
 @st.cache_data(show_spinner=False)
 def cached_run(run_id):
     return store.get_run(run_id)
+
+
+@st.cache_data(show_spinner=False)
+def cached_mocs(url, site_code):
+    return nk.tat_ca_moc(url=url, site=site_code, bao_gom_tu_dong=True)
+
+
+@st.cache_data(show_spinner=False)
+def cached_danh_gia_truoc_sau(ngay, url, so_ngay, last_date_str):
+    from datetime import date as _d
+    last_date = _d.fromisoformat(last_date_str) if last_date_str else None
+    return nk.danh_gia_truoc_sau(ngay, url=url, so_ngay=so_ngay, last_date=last_date)
+
+
+@st.cache_data(show_spinner=False)
+def cached_decay(so_ngay, end_date_str, run_id, bao_gom_en=False):
+    crawl_run = store.get_run(run_id) if run_id else None
+    from datetime import date as _d
+    end_date = _d.fromisoformat(end_date_str) if end_date_str else None
+    return sg.phan_tich_decay(cfg, so_ngay_moi_ky=so_ngay, end_date=end_date, crawl_run=crawl_run, bao_gom_en=bao_gom_en)
+
+
+@st.cache_data(show_spinner=False)
+def cached_phan_tich_cum(cid, cur_a, cur_b, prev_a, prev_b, crawl_id):
+    c = ccd.get_cluster(cid)
+    if not c:
+        return None
+    crawl_tc = store.get_run(crawl_id) if crawl_id else None
+    from datetime import date as _d
+    cur_tc = (_d.fromisoformat(cur_a), _d.fromisoformat(cur_b)) if (cur_a and cur_b) else None
+    prev_tc = (_d.fromisoformat(prev_a), _d.fromisoformat(prev_b)) if (prev_a and prev_b) else None
+    return ccd.phan_tich_cum(c, cur_tc, prev_tc, crawl_tc)
 
 
 def op_ban_quet(site_key):
@@ -422,11 +454,11 @@ def nguon_dong_cuoi(key):
 # Thẻ nguồn → (mục, trạng thái đặt khi chuyển, mô tả). Tab đích đặt qua "<key tab>__chuyen" (xem tab_bar),
 # "_cuon_toi" = id neo để cuộn tới sau khi vẽ trang (xem cuon_toi()).
 NGUON_DICH = {
-    "quet": ("🔍 Quét & lịch sử", {"_cuon_toi": "neo-lich-su-quet"}, "Quét & lịch sử › Lịch sử quét"),
-    "gsc": ("📈 Search Console & GA4", {"gsc-tab__chuyen": "Việc cần làm"}, "Search Console & GA4"),
-    "ga4": ("📈 Search Console & GA4", {"gsc-tab__chuyen": "GA4"}, "Search Console & GA4 › tab GA4"),
-    "psi": ("⚡ Tốc độ (CWV)", {}, "Tốc độ (CWV)"),
-    "index": ("📈 Search Console & GA4", {"gsc-tab__chuyen": "Index"}, "Search Console & GA4 › tab Index"),
+    "quet": ("Quét & lịch sử", {"_cuon_toi": "neo-lich-su-quet"}, "Quét & lịch sử › Lịch sử quét"),
+    "gsc": ("Search Console & GA4", {"gsc-tab__chuyen": "Việc cần làm"}, "Search Console & GA4"),
+    "ga4": ("Search Console & GA4", {"gsc-tab__chuyen": "GA4"}, "Search Console & GA4 › tab GA4"),
+    "psi": ("Tốc độ (CWV)", {}, "Tốc độ (CWV)"),
+    "index": ("Search Console & GA4", {"gsc-tab__chuyen": "Index"}, "Search Console & GA4 › tab Index"),
 }
 
 
@@ -485,17 +517,17 @@ def auto_panel():
     info = task_info()
     hist = tu_dong.history(limit=10)
     if not info and not hist:
-        st.caption("🤖 Chưa cài lịch tự động – vào ⚙️ Cài đặt → **Cài lịch tự động** để công cụ tự quét mỗi sáng.")
+        st.caption("Chưa cài lịch tự động – vào Cài đặt → **Cài lịch tự động** để công cụ tự quét mỗi sáng.")
         return
     with st.container(border=True, key="card-auto"):
-        head = "**🤖 Lịch tự động**"
+        head = "**Lịch tự động**"
         if info:
             nxt = info.get("lan_sau")
             head += f" – mỗi sáng · lần tiếp theo {fmt_time(nxt) if nxt else '–'}"
             if info.get("trang_thai") == "Disabled":
-                head += " · ⚠️ đang TẮT"
+                head += " · đang TẮT"
         else:
-            head += " – ⚠️ lịch đã bị gỡ (có lịch sử chạy cũ)"
+            head += " – lịch đã bị gỡ (có lịch sử chạy cũ)"
         st.markdown(head)
         if not hist:
             st.caption("Chưa chạy lần nào.")
@@ -512,7 +544,7 @@ def auto_panel():
             st.success(msg + " – mọi việc chạy xong, không có lỗi đỏ")
         age = (datetime.now() - datetime.fromisoformat(last["bat_dau"])).days
         if info and age >= 3:
-            st.warning(f"Đã {age} ngày lịch chưa chạy – máy có tắt nhiều ngày không? Mở ⚙️ Cài đặt kiểm tra lịch.")
+            st.warning(f"Đã {age} ngày lịch chưa chạy – máy có tắt nhiều ngày không? Mở Cài đặt kiểm tra lịch.")
         for r in last["viec"]:
             ok = r["ket_qua"] == "ok"
             line = f"{'✅' if ok else '❌'} **{r['ten']}** – " + md_escape(r.get("tom_tat") if ok else r.get("loi_chay", ""))
@@ -715,7 +747,7 @@ def chon_thi_truong_multi(label, cur_code, key, queries=None, container=None):
 
     picked = ui.multiselect(
         label, opts, default=[c for c in cur_list if c in opts], format_func=_fmt_qg, key=key,
-        placeholder="🌍 Tất cả thị trường (chọn 1 hoặc nhiều quốc gia)",
+        placeholder="Tất cả thị trường (chọn 1 hoặc nhiều quốc gia)",
         help="Để trống = Tất cả thị trường. Khi từ khoá có lượt tìm từ quốc gia mới trên Google, quốc gia đó tự động xuất hiện trong danh sách kèm số lượt hiển thị.")
     return tt.join_codes(picked)
 
@@ -944,7 +976,7 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
 
 def show_issues(issues, key, default_levels=("loi", "canh_bao")):
     if not issues:
-        st.success("Không có vấn đề nào. 🎉")
+        st.success("Không có vấn đề nào.")
         return
     cnt = Counter(i["muc_do"] for i in issues)
     levels = st.pills("Mức độ", list(MUC_DO_TEN), wrap=True, selection_mode="multi", default=list(default_levels),
@@ -1005,14 +1037,14 @@ def page_detail(rec):
 # ============================================================== Menu + báo cáo nhanh vấn đề
 # Menu gộp còn 11 mục (đợt giao diện A, người dùng duyệt 09/11). 5 mục cũ cùng xem MỘT bản quét → tab trong "🧩 Website"
 # (WEB_TABS: tên tab → tên mục cũ; phần vẽ từng trang vẫn dùng tên mục cũ trong chuỗi elif bên dưới).
-NAV = [("", ["🏠 Tổng quan", "📑 Báo cáo"]),
-       ("Website", ["🧩 Website", "🕸 Liên kết nội bộ", "⚡ Tốc độ (CWV)"]),
-       ("Google", ["📈 Search Console & GA4", "🎯 Từ khoá", "🔗 Theo dõi URL"]),
-       ("Từng trang", ["🔎 Hồ sơ trang"]),
-       ("", ["🔍 Quét & lịch sử", "⚙️ Cài đặt"])]
+NAV = [("", ["Tổng quan", "Báo cáo"]),
+       ("Website", ["Website", "Liên kết nội bộ", "Tốc độ (CWV)"]),
+       ("Google", ["Search Console & GA4", "Từ khoá", "Theo dõi URL"]),
+       ("Từng trang", ["Hồ sơ trang"]),
+       ("", ["Quét & lịch sử", "Cài đặt"])]
 NAV_ITEMS = [x for _, g in NAV for x in g]
-WEB_TABS = {"Vấn đề": "🧩 Vấn đề", "Danh sách URL": "📄 Danh sách URL", "Chi tiết kỹ thuật": "📋 Kết quả chi tiết",
-            "So sánh 2 lần quét": "🔄 So sánh 2 lần quét", "VI ↔ EN": "🌐 VI ↔ EN"}
+WEB_TABS = {"Vấn đề": "Vấn đề", "Danh sách URL": "Danh sách URL", "Chi tiết kỹ thuật": "Kết quả chi tiết",
+            "So sánh 2 lần quét": "So sánh 2 lần quét", "VI ↔ EN": "VI ↔ EN"}
 WEB_MUC = {v: k for k, v in WEB_TABS.items()}   # tên mục cũ → tab
 MUC_ICON = {"loi": "🔴", "canh_bao": "🟡", "thong_tin": "🔵"}
 
@@ -1035,12 +1067,25 @@ def nav_css():
     return "<style>" + "".join(css) + "</style>"
 
 
+CLEAN_PAGE_NAMES = {
+    "🏠 Tổng quan": "Tổng quan", "📑 Báo cáo": "Báo cáo", "🧩 Website": "Website",
+    "🕸 Liên kết nội bộ": "Liên kết nội bộ", "⚡ Tốc độ (CWV)": "Tốc độ (CWV)",
+    "📈 Search Console & GA4": "Search Console & GA4", "🎯 Từ khoá": "Từ khoá",
+    "🔗 Theo dõi URL": "Theo dõi URL", "🔎 Hồ sơ trang": "Hồ sơ trang",
+    "🔍 Quét & lịch sử": "Quét & lịch sử", "⚙️ Cài đặt": "Cài đặt",
+    "🧩 Vấn đề": "Vấn đề", "📄 Danh sách URL": "Danh sách URL",
+    "📋 Kết quả chi tiết": "Kết quả chi tiết", "🔄 So sánh 2 lần quét": "So sánh 2 lần quét",
+    "🌐 VI ↔ EN": "VI ↔ EN",
+}
+
+
 def goto(page_name, **state):
     """Chuyển mục (dùng làm on_click – chạy trước khi vẽ lại nên được phép đổi giá trị menu).
-    Tên mục cũ đã gộp vào 🧩 Website (Vấn đề, Danh sách URL…) → mở mục Website đúng tab."""
+    Tên mục cũ đã gộp vào Website (Vấn đề, Danh sách URL…) → mở mục Website đúng tab."""
+    page_name = CLEAN_PAGE_NAMES.get(page_name, page_name)
     if page_name in WEB_MUC:
         st.session_state["web-tab__chuyen"] = WEB_MUC[page_name]
-        page_name = "🧩 Website"
+        page_name = "Website"
     st.session_state["nav"] = page_name
     st.session_state["_cuon_toi"] = "dau"        # mở mục mới từ đầu trang (trừ khi state hẹn neo khác)
     for k, v in state.items():
@@ -1281,7 +1326,7 @@ def render_types(types, key, nguon="", groups=None):
         cur = [t for t in ts if t["so_url"]]
         cnt = Counter(t["muc_do"] for t in cur)
         with st.container(border=True, key=f"card-g-{key}-{vd.NHOM_LON.index(nhom)}"):
-            st.html(f'<div class="hdr-group"><b>{vd.NHOM_ICON[nhom]} {nhom}</b>'
+            st.html(f'<div class="hdr-group"><b>{nhom}</b>'
                     + "".join(f'<span class="hdr-chip">{MUC_ICON[k]} {cnt[k]} loại</span>' for k in MUC_ICON if cnt.get(k))
                     + f'<div class="hdr-group-desc">{vd.NHOM_MO_TA[nhom]}</div></div>')
             subs = list(dict.fromkeys(t["nhom_con"] for t in ts))
@@ -1295,7 +1340,7 @@ def render_types(types, key, nguon="", groups=None):
                     c[1].html(f'<div class="hdr-num">{t["so_url"]} <small>URL</small></div>')
                     c[2].html(f'<div class="hdr-delta">{delta_html(t)}</div>')
     if not shown_any:
-        st.success("Không có vấn đề nào ở mức độ / nhóm đã chọn. 🎉")
+        st.success("Không có vấn đề nào ở mức độ / nhóm đã chọn.")
 
 
 def issue_types(run, prev_run=None, cwv=True, an_chap_nhan=True):
@@ -1314,7 +1359,7 @@ def issue_types(run, prev_run=None, cwv=True, an_chap_nhan=True):
 
 def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=None, last_date=None):
     """Khung thu gọn cho Nhật ký tối ưu SEO (Tự động + Thủ công) & Đánh giá Trước/Sau."""
-    mocs = nk.tat_ca_moc(url=url, site=site_code, bao_gom_tu_dong=True)
+    mocs = cached_mocs(url=url, site_code=site_code)
     n_manual = sum(1 for x in mocs if x["nguon"] == "thu_cong")
     n_auto = sum(1 for x in mocs if x["nguon"] == "tu_dong")
     lbl = f"Nhật ký tối ưu SEO ({len(mocs)} mốc: {n_auto} tự động · {n_manual} ghi chú)"
@@ -1350,6 +1395,8 @@ def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=
             in_gc = st.text_area("Ghi chú chi tiết (tuỳ chọn)", height=68, key=f"{key_prefix}-nk-gc")
             if st.button("Lưu vào Nhật ký tối ưu", type="primary", disabled=not in_mota.strip(), key=f"{key_prefix}-nk-save"):
                 nk.them(in_ngay, in_mota, url=in_url, tu_khoa=in_tk, hang_muc=in_hm, ghi_chu=in_gc)
+                cached_mocs.clear()
+                cached_danh_gia_truoc_sau.clear()
                 st.toast("Đã lưu mốc tối ưu SEO")
                 st.rerun()
 
@@ -1357,8 +1404,9 @@ def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=
             st.caption("Chưa có mốc thay đổi tự động hay ghi chú tối ưu nào.")
         else:
             rows_nk = []
+            ld_str = str(last_date) if last_date else ""
             for m_ in mocs[:50]:
-                ev = nk.danh_gia_truoc_sau(m_["ngay"], url=m_.get("url") or url or "", so_ngay=so_ngay_ss, last_date=last_date)
+                ev = cached_danh_gia_truoc_sau(m_["ngay"], url=m_.get("url") or url or "", so_ngay=so_ngay_ss, last_date_str=ld_str)
                 if not ev or ev["trang_thai"] == "chua_co_sau":
                     kq_nhap = "Chờ số liệu sau tối ưu"
                     kq_ht = "–"
@@ -1399,6 +1447,8 @@ def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=
                     )
                     if st.button("Xoá ghi chú này", key=f"{key_prefix}-nk-del-btn"):
                         nk.xoa(del_id)
+                        cached_mocs.clear()
+                        cached_danh_gia_truoc_sau.clear()
                         st.rerun()
     return anns_for_chart
 
@@ -1500,13 +1550,13 @@ _cur_du_an = du_an.dang_chon()
 with st.sidebar:
     sb1, sb2 = st.columns([1.85, 1.35], vertical_alignment="center")
     _brand_sub = html_escape(_cur_du_an["ten"] if _cur_du_an else ACTIVE_HOST)
-    sb1.html(f'<div class="hdr-brand" style="margin-bottom:.3rem"><div class="logo">🔍</div><div><b>Công cụ SEO</b><span>{_brand_sub}</span></div></div>')
+    sb1.html(f'<div class="hdr-brand" style="margin-bottom:.3rem"><div class="logo" style="font-weight:700;font-size:1.15rem;color:var(--hdr-primary);letter-spacing:-0.03em">SEO</div><div><b>Công cụ SEO</b><span>{_brand_sub}</span></div></div>')
     cur_theme = pref("che_do_mau", "light")
     if cur_theme not in ("light", "dark"):
         cur_theme = "light"
     if apply_streamlit_theme(cur_theme):
         st.rerun()
-    if sb2.button("🌙 Tối" if cur_theme == "light" else "☀️ Sáng", key="btn-theme-toggle", width="stretch",
+    if sb2.button("Tối" if cur_theme == "light" else "Sáng", key="btn-theme-toggle", width="stretch",
                   help="Chuyển đổi giao diện Sáng (Light) / Tối (Dark)"):
         cur_theme = "dark" if cur_theme == "light" else "light"
         set_pref("che_do_mau", cur_theme)
@@ -1515,17 +1565,17 @@ with st.sidebar:
     st.html(f"<script>window.__hdrUserTheme='{cur_theme}';document.documentElement.dataset.hdrTheme='{cur_theme}';</script>",
             unsafe_allow_javascript=True)
 
-    # Khối chọn nhanh giữa nhiều Website / Dự án + nút ➕ Thêm web
+    # Khối chọn nhanh giữa nhiều Website / Dự án + nút + Thêm web
     if _ds_du_an:
         _ma_list = [x["ma"] for x in _ds_du_an]
-        _ma_map = {x["ma"]: f"🌐 {x['ten']} ({urlparse(x['base']).netloc or x['base']})" for x in _ds_du_an}
+        _ma_map = {x["ma"]: f"{x['ten']} ({urlparse(x['base']).netloc or x['base']})" for x in _ds_du_an}
         _cur_ma = _cur_du_an["ma"] if _cur_du_an else _ma_list[0]
         if st.session_state.get("da-chon-select") not in _ma_list:
             st.session_state["da-chon-select"] = _cur_ma
         pcol1, pcol2 = st.columns([2.35, 0.85], vertical_alignment="bottom")
         sel_ma = pcol1.selectbox("Dự án Website", _ma_list, format_func=lambda m: _ma_map.get(m, m),
                                  key="da-chon-select", help="Chuyển đổi nhanh giữa các website đang theo dõi")
-        if pcol2.button("➕", key="btn-add-proj-sb", width="stretch", help="Thêm một website / dự án mới để theo dõi"):
+        if pcol2.button("+", key="btn-add-proj-sb", width="stretch", help="Thêm một website / dự án mới để theo dõi"):
             them_du_an_dialog()
         if sel_ma != _cur_ma:
             du_an.kich_hoat(sel_ma)
@@ -1543,23 +1593,22 @@ with st.sidebar:
         st.session_state.pop("nav", None)
     page = st.radio("Mục", NAV_ITEMS, key="nav", label_visibility="collapsed")
     st.markdown("---")
-    st.html('<div class="hdr-side-note">🔒 Công cụ chỉ <b>đọc</b> website, không sửa gì trên server.</div>')
+    st.html('<div class="hdr-side-note">Công cụ chỉ <b>đọc</b> website, không sửa gì trên server.</div>')
 
 runs = store.list_runs(site)
 
-# 🧩 Website = 5 trang cũ dạng tab: vẽ đầu trang chung + thanh tab, rồi đổi `page` sang tên mục cũ của tab đang mở
-TRONG_WEBSITE = page == "🧩 Website"
+# Website = 5 trang cũ dạng tab: vẽ đầu trang chung + thanh tab, rồi đổi `page` sang tên mục cũ của tab đang mở
+TRONG_WEBSITE = page in ("🧩 Website", "Website")
 if TRONG_WEBSITE:
     _lr = next((r for r in runs if r["mode"] == "full"), None)
     tieu_de("Website", "Mọi thứ của **bản quét website**: vấn đề, danh sách URL, chi tiết kỹ thuật (ảnh, schema, "
             "chuyển hướng, cấu trúc), so sánh 2 lần quét, cặp VI ↔ EN.\n\nNguồn: **Quét website** – công cụ tự đọc "
-            "hdrmerge.com, không có số liệu Google. Quét mới ở 🔍 Quét & lịch sử.",
+            "hdrmerge.com, không có số liệu Google. Quét mới ở Quét & lịch sử.",
             tom_tat=(f"Bản quét mới nhất: {ten_ban_quet(_lr)}" if _lr else "Chưa có bản quét toàn site"))
-    thanh_xuat_nhanh_trang("website", "web-xbc")
     page = WEB_TABS[tab_bar(list(WEB_TABS), "web-tab", "web_tab")]
 
 # ============================================================== Tổng quan
-if page == "🏠 Tổng quan":
+if page in ("🏠 Tổng quan", "Tổng quan"):
     # Bố cục (đợt giao diện A, duyệt 09/11): 1 đầu trang · 2 số chính (Google + website) · 3 việc cần xử lý ·
     # 4 chi tiết (so với lần quét trước, Excel, lịch tự động) · dòng nguồn dữ liệu cuối trang (bấm được).
     from seo import tong_quan as tq
@@ -1665,7 +1714,7 @@ if page == "🏠 Tổng quan":
 
         # ---- Cảnh báo Suy giảm nội dung (Content Decay) trên Tổng quan
         if g:
-            _ov_decay = sg.phan_tich_decay(cfg, so_ngay_moi_ky=14, crawl_run=run)
+            _ov_decay = cached_decay(14, "", run["id"] if run else 0, False)
             if _ov_decay.get("trang"):
                 with st.container(border=True, key="card-ov-decay"):
                     dc1, dc2 = st.columns([4.2, 1.4], vertical_alignment="center")
@@ -1705,7 +1754,7 @@ if page == "🏠 Tổng quan":
         nguon_dong_cuoi("ov")
 
 # ============================================================== Quét & lịch sử
-elif page == "🔍 Quét & lịch sử":
+elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
     _info = task_info() if site == "live" else None
     tieu_de("Quét & lịch sử", "Công cụ **chỉ đọc** website (tải từng trang như Google), không sửa gì trên server.\n\n"
                                "- **Quét toàn bộ site**: mọi URL trong sitemap + URL tìm thấy qua link (3–5 phút).\n"
@@ -1826,7 +1875,7 @@ elif page == "🔍 Quét & lịch sử":
                f"Báo cáo Excel tại {REPORT_DIR}")
 
 # ============================================================== Vấn đề
-elif page == "🧩 Vấn đề":
+elif page in ("🧩 Vấn đề", "Vấn đề"):
     tieu_de("Vấn đề", "Mọi vấn đề của một bản quét, chia nhóm Technical / On-page / Liên kết / Quy tắc riêng. "
                       "**Bấm tên vấn đề** để mở báo cáo nhanh (vì sao, cách sửa, danh sách URL, chấp nhận / bỏ qua).\n\n"
                       "Hreflang xem ở tab **VI ↔ EN**, tốc độ ở mục **⚡ Tốc độ**.")
@@ -1875,7 +1924,7 @@ elif page == "🧩 Vấn đề":
                 st.rerun()
 
 # ============================================================== VI ↔ EN
-elif page == "🌐 VI ↔ EN":
+elif page in ("🌐 VI ↔ EN", "VI ↔ EN"):
     tieu_de("VI ↔ EN", "Ghép trang tiếng Việt với bản tiếng Anh (theo hreflang).\n\n"
                        "- **Hreflang & lệch**: lỗi khai báo bản dịch, chênh lệch độ dài / index / schema giữa 2 bản.\n"
                        "- **Kế hoạch bản EN**: trang VI chưa có bản EN – chỉ để lên kế hoạch, không tính là vấn đề.\n"
@@ -1939,7 +1988,7 @@ elif page == "🌐 VI ↔ EN":
         show_table(pd.DataFrame(rows), "vien", empty="Không có trang nào khớp bộ lọc.")
 
 # ============================================================== Danh sách URL
-elif page == "📄 Danh sách URL":
+elif page in ("📄 Danh sách URL", "Danh sách URL"):
     tieu_de("Danh sách URL", "Mọi URL của một lần quét. Chọn **bộ xem có sẵn** để lấy ngay danh sách trang cần làm một việc "
                "(vd. thiếu meta description), mở **Tìm trong mã nguồn & nội dung** để tìm chữ / regex trên toàn site, "
                "hoặc mở **Lọc thêm & chọn cột** để lọc theo loại trang / ngôn ngữ / chọn cột. Bấm một dòng để xem đầy đủ, "
@@ -2137,7 +2186,7 @@ elif page == "📄 Danh sách URL":
                            f"danh-sach-url-{rid}-{datetime.now():%Y%m%d-%H%M}.xlsx", key="ds-xlsx")
 
 # ============================================================== Kết quả quét
-elif page == "📋 Kết quả chi tiết":
+elif page in ("📋 Kết quả chi tiết", "Kết quả chi tiết", "Chi tiết kỹ thuật"):
     tieu_de("Chi tiết kỹ thuật", "Dữ liệu từng mặt của một bản quét: ảnh, schema (JSON-LD), chuyển hướng & sitemap, "
             "cấu trúc (độ sâu, gần trùng), CSS/JS & link ngoài.\n\nDanh sách vấn đề ở tab **Vấn đề**.")
     if not runs:
@@ -2299,7 +2348,7 @@ elif page == "📋 Kết quả chi tiết":
                         "res-iss", default_levels=("loi", "canh_bao", "thong_tin"))
 
 # ============================================================== Hồ sơ trang
-elif page == "🔎 Hồ sơ trang":
+elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
     tieu_de("Hồ sơ trang", "Mọi thông tin của **một trang** ở một chỗ: vấn đề, Google, GA4, từ khoá đích, nội dung & mã, "
                "tốc độ, index, lịch sử thay đổi." + chr(10)*2 + "Dán URL hoặc gõ một phần đường dẫn để chọn trang. Công cụ "
                "nhớ trang và tab đang xem cho lần mở sau." + chr(10)*2 + "Vừa sửa trang → bấm **Kiểm tra lại ngay** để so "
@@ -2535,7 +2584,7 @@ elif page == "🔎 Hồ sơ trang":
         show_table(pd.DataFrame(tl), "tt-tl", empty="Chưa có thay đổi nào giữa các lần quét.")
 
 # ============================================================== Liên kết nội bộ
-elif page == "🕸 Liên kết nội bộ":
+elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
     tieu_de("Liên kết nội bộ", "Link giữa các trang của site, chia theo vị trí:\n\n"
                "- **Trong nội dung**: link đặt trong bài / trang (giá trị nhất).\n"
                "- **Khối phụ**: mục lục, bài liên quan, khung bên.\n"
@@ -2656,7 +2705,7 @@ elif page == "🕸 Liên kết nội bộ":
                              and (not b_types or r["loai"] in b_types)]), "lk-table", column_config=strength_col)
 
 # ============================================================== Thay đổi
-elif page == "🔄 So sánh 2 lần quét":
+elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
     tieu_de("So sánh 2 lần quét", "Cho biết **trên site có gì khác đi** giữa 2 bản quét (title, H1, meta, canonical, mã "
                "phản hồi, số từ, schema…) – kể cả khi không phải lỗi.\n\nKhác tab **Vấn đề** (cái gì đang sai trong MỘT "
                "bản quét).\n\nMỗi thay đổi đánh được **trạng thái + ghi chú** (vd. \"sửa chủ động khi upload bảng giá\") "
@@ -2721,7 +2770,7 @@ elif page == "🔄 So sánh 2 lần quét":
     show_table(issues_table(het), "diff-het", empty="Không có vấn đề nào hết.")
 
 # ============================================================== Tốc độ (CWV)
-elif page == "⚡ Tốc độ (CWV)":
+elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)"):
     c = cfg.get("cwv") or {}
     src = source_in_use(cfg)
     if site != "live" and src == "pagespeed":
@@ -2736,7 +2785,7 @@ elif page == "⚡ Tốc độ (CWV)":
              if src == "pagespeed" else "Nguồn: **Lighthouse chạy trên máy này** (chỉ số đo thử nghiệm).")
             + "\n\nBảng gộp **lần đo mới nhất của từng trang**: đo trang chính, đo toàn bộ hay đo lại một trang đều "
               "chỉ cập nhật đúng trang đó.\n\nLịch tự động: trang chính **mỗi tuần**, toàn bộ trang **đầu mỗi tháng**.\n\n"
-              "Sửa một trang xong → **Đo lại trang này** ở khu Chi tiết bên dưới (hoặc trong 🔎 Hồ sơ trang).\n\n"
+              "Sửa một trang xong → **Đo lại trang này** ở khu Chi tiết bên dưới (hoặc trong Hồ sơ trang).\n\n"
               "Ngưỡng Google: LCP tốt ≤ 2,5 s · CLS tốt ≤ 0,1 · INP tốt ≤ 200 ms (TBT thay INP khi đo thử nghiệm).",
             tom_tat=(f"Nguồn: {'PageSpeed' if src == 'pagespeed' else 'Lighthouse'} · lần đo mới nhất từng trang · "
                      f"mới nhất {ngay_than_thien(max(luc))}, cũ nhất {ngay_than_thien(min(luc))}") if luc else
@@ -2745,12 +2794,12 @@ elif page == "⚡ Tốc độ (CWV)":
         st.markdown("**Đo mới**")
         b1, b2, _ = st.columns([1.3, 1.5, 2.2], vertical_alignment="center")
         n1, n2 = len(main_pages) * len(devs), len(all_pages) * len(devs)
-        if b1.button(f"▶ Đo {len(main_pages)} trang chính", type="primary", width="stretch",
+        if b1.button(f"Đo {len(main_pages)} trang chính", type="primary", width="stretch",
                      help=f"{n1} lượt đo, khoảng {max(1, n1 * 20 // 60)} phút"):
             run_id, _, _ = do_cwv(site)
             cwv_view.clear()
             st.rerun()
-        if b2.button(f"▶ Đo toàn bộ {len(all_pages)} trang", width="stretch", disabled=not all_pages,
+        if b2.button(f"Đo toàn bộ {len(all_pages)} trang", width="stretch", disabled=not all_pages,
                      help=f"Mọi trang index được của lần quét toàn bộ gần nhất – {n2} lượt, khoảng "
                           f"{max(1, n2 * 20 // 60)} phút. Phải giữ cửa sổ này mở tới khi xong."):
             run_id, _, _ = do_cwv(site, pages=all_pages)
@@ -2830,7 +2879,7 @@ elif page == "⚡ Tốc độ (CWV)":
         thanh_xuat_nhanh_trang("toc_do", "cwv-xbc")
 
 # ============================================================== Search Console & GA4
-elif page == "📈 Search Console & GA4":
+elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
     gs = gsettings()
     gc = gcfg(cfg)
     first, last = data_bounds()
@@ -2953,7 +3002,7 @@ elif page == "📈 Search Console & GA4":
     # ---- Tab: 10 phần cũ gom còn 7 tab + tab "Suy giảm (Content Decay)"; tab "Cơ hội" và "Trang & từ khoá" có nút chọn phần con.
     _full_runs_gsc = [r for r in runs if r["mode"] == "full"]
     _c_run_gsc = cached_run(_full_runs_gsc[0]["id"]) if _full_runs_gsc else None
-    decay_res = sg.phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=cur[1], crawl_run=_c_run_gsc)
+    decay_res = cached_decay(14, str(cur[1]), _c_run_gsc["id"] if _c_run_gsc else 0, False)
     all_iss = sort_issues(an["issues"] + idx_iss + (decay_res.get("issues") or []))
     n_ch = len(an["co_hoi"]) + len(an["ctr_thap"]) + len(an["tranh"])
     n_dc = len(decay_res.get("trang") or [])
@@ -3127,7 +3176,7 @@ elif page == "📈 Search Console & GA4":
                                             format_func=lambda k: f"3 chu kỳ × {k} ngày",
                                             default=14, key="gsc-decay-days") or 14
         dc_en = dc_col2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="gsc-decay-en")
-        dc_data = sg.phan_tich_decay(cfg, so_ngay_moi_ky=dc_days, end_date=cur[1], crawl_run=_c_run_gsc, bao_gom_en=dc_en)
+        dc_data = cached_decay(dc_days, str(cur[1]), _c_run_gsc["id"] if _c_run_gsc else 0, bao_gom_en=dc_en)
         if not dc_data["du_du_lieu"]:
             st.info("Kho dữ liệu Search Console chưa đủ số ngày lịch sử (cần tối thiểu 15 ngày) để phân tích 3 chu kỳ liên tiếp.")
         else:
@@ -3172,7 +3221,7 @@ elif page == "📈 Search Console & GA4":
         thanh_xuat_nhanh_trang("suy_giam" if gsc_idx == 10 else "gsc_ga4", "gsc-xbc", cur_range=cur, prev_range=prev)
 
 # ============================================================== Từ khoá mục tiêu
-elif page == "🎯 Từ khoá":
+elif page in ("🎯 Từ khoá", "Từ khoá"):
     first, last = data_bounds()
     tieu_de("Từ khoá mục tiêu", "Theo dõi theo **bộ từ khoá** – mỗi bộ có thể chọn **một hoặc nhiều quốc gia mục tiêu** "
                "và một mục tiêu vị trí (top 3 / 10 / 20), vd. \"Mode – Mỹ & Anh\".\n\n"
@@ -3486,7 +3535,7 @@ elif page == "🎯 Từ khoá":
     thanh_xuat_nhanh_trang("tu_khoa", "tk-xbc", cur_range=cur, prev_range=prev)
 
 # ============================================================== Theo dõi URL
-elif page == "🔗 Theo dõi URL":
+elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
     first, last = data_bounds()
     tieu_de("Theo dõi URL & Cụm chủ đề", "Theo dõi từng URL trên Google & GA4, gom theo **Nhóm URL** hoặc xây dựng "
                "**Ma trận Cụm chủ đề (Topic Cluster)** theo chiến lược nội dung riêng.\n\n"
@@ -3565,6 +3614,7 @@ elif page == "🔗 Theo dõi URL":
                         ten=c_ten, pillar_url=pillar_final, category_url=cat_final, cluster_urls=cl_final,
                         thi_truong=c_qg, muc_tieu=c_mt, chi_so_chinh=c_cs, bo_tu_khoa_id=c_bo_tk, tu_khoa_rieng=c_tk_rieng
                     )
+                    cached_phan_tich_cum.clear()
                     st.session_state["tc-active-id"] = new_cid
                     st.toast(f"Đã tạo chủ đề \"{c_ten}\"")
                     st.rerun()
@@ -3588,6 +3638,7 @@ elif page == "🔗 Theo dõi URL":
                     if st.button(f"Thêm {len(to_add_cl)} bài Cluster" if to_add_cl else "Thêm bài Cluster",
                                  type="primary", disabled=not to_add_cl, key=f"tc-u-add-btn-{sel_cid_u}"):
                         ccd.add_cluster_urls(sel_cid_u, to_add_cl)
+                        cached_phan_tich_cum.clear()
                         st.toast(f"Đã thêm {len(to_add_cl)} bài Cluster")
                         st.rerun()
                     if have_cl:
@@ -3602,6 +3653,7 @@ elif page == "🔗 Theo dõi URL":
                             kept = [str(r["URL Cluster"]).strip() for _, r in ed_cl.iterrows()
                                     if not r.get("Xoá") and str(r.get("URL Cluster") or "").strip()]
                             ccd.replace_cluster_urls(sel_cid_u, kept)
+                            cached_phan_tich_cum.clear()
                             st.toast("Đã cập nhật danh sách bài Cluster")
                             st.rerun()
 
@@ -4156,7 +4208,7 @@ elif page == "🔗 Theo dõi URL":
     thanh_xuat_nhanh_trang("nhom_url", "url-xbc", cur_range=cur, prev_range=prev)
 
 # ============================================================== Báo cáo
-elif page == "📑 Báo cáo":
+elif page in ("📑 Báo cáo", "Báo cáo"):
     from datetime import date
     from seo import bao_cao as bc
 
@@ -5228,5 +5280,12 @@ else:
                     if not l.startswith(("---", "+++", "@@"))]
             with st.expander(f"Khác với cài đặt đang dùng ({len(diff)} dòng)"):
                 st.code("\n".join(diff) or "Giống hệt cài đặt đang dùng.", language="diff")
+
+if globals().get("TRONG_WEBSITE"):
+    st.markdown("---")
+    _c_dl1, _c_dl2 = st.columns([2, 2.2])
+    with _c_dl2:
+        thanh_xuat_nhanh_trang("website", "web-xbc")
+    nguon_dong_cuoi("web")
 
 cuon_toi()   # cuộn tới neo đã hẹn khi bấm thẻ "Tình trạng dữ liệu" (NGUON_DICH)

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS gsc_tb (
     PRIMARY KEY (date, kieu, page, device)
 );"""
 
-TEN_TB = {"MOBILE": "📱 Điện thoại", "DESKTOP": "💻 Máy tính", "TABLET": "📟 Máy tính bảng"}
+TEN_TB = {"MOBILE": "Điện thoại", "DESKTOP": "Máy tính", "TABLET": "Máy tính bảng"}
 CACH_XEM = ["Thị trường", "Thiết bị", "VI ↔ EN", "Thương hiệu", "Trang mang khách"]
 TOP_QG = 15                       # số quốc gia hiện riêng, còn lại gộp "Khác"
 HIEN_THI_DANG_KE = 30             # lượt hiển thị tối thiểu để nhận xét một nhóm / trang
@@ -196,7 +196,7 @@ def ngon_ngu(cur, prev=None):
             x[0] += r["sessions"]
             x[1] += r["engaged"]
             x[2] += r["key_events"]
-    rows = _rows(c, p, lambda k: "🇻🇳 Bản tiếng Việt" if k == "vi" else "🇬🇧 Bản tiếng Anh (/en/)", order=["vi", "en"])
+    rows = _rows(c, p, lambda k: "Bản tiếng Việt" if k == "vi" else "Bản tiếng Anh (/en/)", order=["vi", "en"])
     for r in rows:
         g = ga.get(r["ma"], [0, 0, 0.0])
         r.update(phien_ga4=g[0], phien_tuong_tac=g[1], su_kien_chinh=g[2])
@@ -229,8 +229,8 @@ def thuong_hieu(cur, prev, brand_regex, top=15):
     with _con() as con:
         c, tk = part(con, cur)
         p = part(con, prev)[0] if prev else None
-    names = {"brand": "🏷 Từ khoá thương hiệu", "non": "🔎 Không thương hiệu",
-             "an": "🙈 Từ khoá Google ẩn (không xem được)"}
+    names = {"brand": "Từ khoá thương hiệu", "non": "Không thương hiệu",
+             "an": "Từ khoá Google ẩn (không xem được)"}
     rows = _rows(c, p, lambda k: names[k], order=["brand", "non", "an"])
     for r in rows:
         if r["ma"] == "an":

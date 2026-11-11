@@ -77,7 +77,7 @@ expect(not cs.thi_truong((date(2026, 9, 1), date(2026, 9, 7)))["co_du_lieu"], "k
 print("Thiết bị:")
 r = cs.thiet_bi(CUR, PREV)
 by = {x["ma"]: x for x in r["rows"]}
-expect(by["DESKTOP"]["clicks"] == 126 and by["MOBILE"]["nhom"] == "📱 Điện thoại", "tổng theo thiết bị + tên tiếng Việt")
+expect(by["DESKTOP"]["clicks"] == 126 and by["MOBILE"]["nhom"] in ("📱 Điện thoại", "Điện thoại"), "tổng theo thiết bị + tên tiếng Việt")
 expect(any("điện thoại" in s and "CTR" in s for s in r["nhan_xet"]), "cảnh báo CTR điện thoại thấp")
 expect(any("Vị trí trên điện thoại" in s for s in r["nhan_xet"]), "cảnh báo vị trí điện thoại thấp hơn > 3")
 tp = cs.thiet_bi_trang(CUR)

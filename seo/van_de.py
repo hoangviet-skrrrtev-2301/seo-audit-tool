@@ -14,7 +14,7 @@ THU_TU_MUC = {"loi": 0, "canh_bao": 1, "thong_tin": 2}
 KHONG_TINH = {"vien-thieu-en", "vien-thieu-vi"}
 
 NHOM_LON = ["Technical", "On-page", "Liên kết", "Đa ngôn ngữ", "Quy tắc riêng"]
-NHOM_ICON = {"Technical": "⚙️", "On-page": "📝", "Liên kết": "🔗", "Đa ngôn ngữ": "🌐", "Quy tắc riêng": "📏"}
+NHOM_ICON = {"Technical": "", "On-page": "", "Liên kết": "", "Đa ngôn ngữ": "", "Quy tắc riêng": ""}
 NHOM_MO_TA = {
     "Technical": "Google có tải, hiểu và index được trang không: mã phản hồi, chuyển hướng, robots, canonical, sitemap, "
                  "tốc độ, file CSS/JS.",

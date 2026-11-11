@@ -184,7 +184,7 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
             "Trạng thái": bc.TRANG_THAI_NGUON.get(r["trang_thai"], r["trang_thai"]),
             "Ghi chú": r.get("ghi_chu") or "",
         } for r in d["nguon"]])
-        sections.append(f'<div class="sec"><h2>📌 Tình trạng Nguồn dữ liệu</h2>{_df_to_html_table(df_ng)}</div>')
+        sections.append(f'<div class="sec"><h2>Tình trạng Nguồn dữ liệu</h2>{_df_to_html_table(df_ng)}</div>')
 
     # Việc nên làm
     if d.get("viec"):
@@ -195,7 +195,7 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
             + "</li>"
             for v in d["viec"]
         )
-        sections.append(f'<div class="sec"><h2>✅ Việc nên làm ưu tiên ({len(d["viec"])})</h2><ol class="todo-list">{lis}</ol></div>')
+        sections.append(f'<div class="sec"><h2>Việc nên làm ưu tiên ({len(d["viec"])})</h2><ol class="todo-list">{lis}</ol></div>')
 
     # Google Search Console & GA4
     g = d.get("google")
@@ -213,7 +213,7 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
         """
         tang_html = _df_to_html_table(pd.DataFrame([{"Trang tăng": x["path"], "Nhấp": f"{x['clicks_truoc']} → {x['clicks']}"} for x in g.get("tang", [])]))
         giam_html = _df_to_html_table(pd.DataFrame([{"Trang giảm": x["path"], "Nhấp": f"{x['clicks_truoc']} → {x['clicks']}"} for x in g.get("giam", [])]))
-        sections.append(f'<div class="sec"><h2>📈 Search Console & GA4</h2>{cards_html}<h3>Trang tăng lượt nhấp</h3>{tang_html}<h3>Trang giảm lượt nhấp</h3>{giam_html}</div>')
+        sections.append(f'<div class="sec"><h2>Search Console & GA4</h2>{cards_html}<h3>Trang tăng lượt nhấp</h3>{tang_html}<h3>Trang giảm lượt nhấp</h3>{giam_html}</div>')
     elif g and loai == "ngay":
         ga = g.get("ga4") or {}
         cards_html = f"""
@@ -224,7 +224,7 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
           <div class="card"><div class="lbl">Sự kiện chính GA4</div><div class="val">{_fmt_num(ga.get('su_kien'))}</div></div>
         </div>
         """
-        sections.append(f'<div class="sec"><h2>📈 Số liệu Google trong ngày</h2>{cards_html}</div>')
+        sections.append(f'<div class="sec"><h2>Số liệu Google trong ngày</h2>{cards_html}</div>')
 
     # Bộ từ khoá & Nhóm URL
     if d.get("tu_khoa"):
@@ -235,7 +235,7 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
             "Vị trí TB": f"{b['tom_tat']['cur']['vi_tri']:.1f}" if b["tom_tat"]["cur"].get("vi_tri") else "–",
             "Lượt nhấp": f"{b['tom_tat']['prev']['clicks']} → {b['tom_tat']['cur']['clicks']}",
         } for b in d["tu_khoa"]])
-        sections.append(f'<div class="sec"><h2>🔑 Bộ từ khoá mục tiêu</h2>{_df_to_html_table(df_tk)}</div>')
+        sections.append(f'<div class="sec"><h2>Bộ từ khoá mục tiêu</h2>{_df_to_html_table(df_tk)}</div>')
 
     if d.get("nhom_url"):
         df_nu = pd.DataFrame([{
@@ -245,7 +245,7 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
             "Lượt nhấp": f"{x['tom_tat']['prev']['clicks']} → {x['tom_tat']['cur']['clicks']}",
             "Sự kiện chính (GA4)": f"{x['tom_tat']['prev'].get('su_kien')} → {x['tom_tat']['cur'].get('su_kien')}",
         } for x in d["nhom_url"]])
-        sections.append(f'<div class="sec"><h2>🔗 Nhóm URL theo dõi</h2>{_df_to_html_table(df_nu)}</div>')
+        sections.append(f'<div class="sec"><h2>Nhóm URL theo dõi</h2>{_df_to_html_table(df_nu)}</div>')
 
     # Quét website
     q = d.get("quet")
@@ -260,7 +260,7 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
         </div>
         """
         moi_df = pd.DataFrame([{"Mức độ": t["muc_do"], "Vấn đề mới": t["ten"], "Số URL": len(t["urls"]), "URL": ", ".join(t["urls"][:6])} for t in q.get("moi", [])])
-        sections.append(f'<div class="sec"><h2>🧩 Quét kỹ thuật Website</h2>{q_cards}<h3>Vấn đề mới phát sinh</h3>{_df_to_html_table(moi_df)}</div>')
+        sections.append(f'<div class="sec"><h2>Quét kỹ thuật Website</h2>{q_cards}<h3>Vấn đề mới phát sinh</h3>{_df_to_html_table(moi_df)}</div>')
 
     return _wrap_html_doc(
         title=f"Báo cáo SEO {loai_ten} ({ky_str}) – {site_name}",
@@ -338,7 +338,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
 
     if ghi_chu_mo_dau.strip():
         html_sections.append(
-            f'<div class="sec"><h2>📋 Tóm tắt điều hành (Executive Summary)</h2>'
+            f'<div class="sec"><h2>Tóm tắt điều hành (Executive Summary)</h2>'
             f'<p style="white-space:pre-line;margin:0">{_esc(ghi_chu_mo_dau.strip())}</p></div>'
         )
 
@@ -358,7 +358,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
           <div class="card"><div class="lbl">🔴 Lỗi Website</div><div class="val">{dem_iss['loi']}</div><div class="delta">🟡 {dem_iss['canh_bao']} cảnh báo</div></div>
         </div>
         """
-        html_sections.append(f'<div class="sec"><h2>🏠 1. Tổng quan Sức khoẻ SEO</h2>{ov_cards}</div>')
+        html_sections.append(f'<div class="sec"><h2>1. Tổng quan Sức khoẻ SEO</h2>{ov_cards}</div>')
         excel_sheets["Tong_Quan"] = pd.DataFrame([{
             "Chỉ số": "Tổng quan 7 ngày", "Lượt nhấp GSC": c_clk, "Vị trí TB": c_pos,
             "Sự kiện chính GA4": c_sk, "Lỗi đỏ Website": dem_iss["loi"], "Cảnh báo Website": dem_iss["canh_bao"],
@@ -388,7 +388,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
             "Vị trí": round(k["vi_tri_trang"] or k["position"], 1), "Lượt hiển thị": k["impressions"],
         } for k in an["co_hoi"][:20]])
         html_sections.append(
-            f'<div class="sec"><h2>📈 Search Console & GA4 ({cur_range[0]:%d/%m/%Y} → {cur_range[1]:%d/%m/%Y})</h2>'
+            f'<div class="sec"><h2>Search Console & GA4 ({cur_range[0]:%d/%m/%Y} → {cur_range[1]:%d/%m/%Y})</h2>'
             f'{g_cards}<h3>Top Trang nhận lưu lượng từ Google</h3>{_df_to_html_table(df_top_pages, 20)}'
             f'<h3>Cơ hội đẩy lên Top 10 (Vị trí 8–20)</h3>{_df_to_html_table(df_co_hoi, 15)}</div>'
         )
@@ -405,7 +405,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
             "Vị trí TB": r["xu_huong_vi_tri"], "Dấu hiệu suy giảm": r["ly_do"],
         } for r in dc.get("trang", [])])
         html_sections.append(
-            f'<div class="sec"><h2>📉 Phát hiện sớm Suy giảm nội dung – Content Decay ({len(df_dc)} trang)</h2>'
+            f'<div class="sec"><h2>Phát hiện sớm Suy giảm nội dung – Content Decay ({len(df_dc)} trang)</h2>'
             f'{_df_to_html_table(df_dc, 25)}</div>'
         )
         if not df_dc.empty:
@@ -421,10 +421,10 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
             lk_i = an_c["lien_ket"]
             tc_rows.append({
                 "Chủ đề (Topic Cluster)": c["ten"],
-                "📌 Bài Pillar": ", ".join(c["pillars"]) or "–",
-                "📂 URL Danh mục (Category)": ", ".join(c["categories"]) or "–",
-                "📝 Số bài Cluster": c["so_cluster"],
-                "🔗 Link Cluster → Pillar": f"{lk_i['da_link_pillar']}/{lk_i['so_cluster']}" if lk_i["so_cluster"] else "–",
+                "Bài Pillar": ", ".join(c["pillars"]) or "–",
+                "URL Danh mục (Category)": ", ".join(c["categories"]) or "–",
+                "Số bài Cluster": c["so_cluster"],
+                "Link Cluster → Pillar": f"{lk_i['da_link_pillar']}/{lk_i['so_cluster']}" if lk_i["so_cluster"] else "–",
                 "Lượt nhấp (Cụm)": cu_u["clicks"],
                 "Lượt hiển thị (Cụm)": cu_u["impressions"],
                 "Vị trí TB": round(cu_u["vi_tri"], 1) if cu_u["vi_tri"] else None,
@@ -432,7 +432,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
             })
         df_tc = pd.DataFrame(tc_rows)
         html_sections.append(
-            f'<div class="sec"><h2>🎯 Ma trận Cụm chủ đề – Topic Cluster ({len(df_tc)} chủ đề)</h2>'
+            f'<div class="sec"><h2>Ma trận Cụm chủ đề – Topic Cluster ({len(df_tc)} chủ đề)</h2>'
             f'{_df_to_html_table(df_tc, 40)}</div>'
         )
         if not df_tc.empty:
@@ -455,7 +455,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
                 "Lượt nhấp": sm_k["cur"]["clicks"],
             })
         df_tk = pd.DataFrame(tk_rows)
-        html_sections.append(f'<div class="sec"><h2>🔑 Bộ từ khoá mục tiêu ({len(df_tk)} bộ)</h2>{_df_to_html_table(df_tk)}</div>')
+        html_sections.append(f'<div class="sec"><h2>Bộ từ khoá mục tiêu ({len(df_tk)} bộ)</h2>{_df_to_html_table(df_tk)}</div>')
         if not df_tk.empty:
             excel_sheets["Bo_Tu_Khoa"] = df_tk
 
@@ -477,7 +477,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
                 "Thời gian TB": tdu.fmt_thoi_gian(cu["thoi_gian_tb"]) if cu.get("phien") else "–",
             })
         df_nu = pd.DataFrame(nu_rows)
-        html_sections.append(f'<div class="sec"><h2>🔗 Nhóm URL theo dõi ({len(df_nu)} nhóm)</h2>{_df_to_html_table(df_nu)}</div>')
+        html_sections.append(f'<div class="sec"><h2>Nhóm URL theo dõi ({len(df_nu)} nhóm)</h2>{_df_to_html_table(df_nu)}</div>')
         if not df_nu.empty:
             excel_sheets["Nhom_URL"] = df_nu
 
@@ -491,7 +491,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
             "Số URL bị ảnh hưởng": t["so_url"], "Cách sửa": t["cach_sua"],
         } for t in types])
         html_sections.append(
-            f'<div class="sec"><h2>🧩 Sức khoẻ kỹ thuật & On-page Website (Bản quét #{latest_run["id"]} · {len(latest_run["pages"])} URL)</h2>'
+            f'<div class="sec"><h2>Sức khoẻ kỹ thuật & On-page Website (Bản quét #{latest_run["id"]} · {len(latest_run["pages"])} URL)</h2>'
             f'{_df_to_html_table(df_iss, 30)}</div>'
         )
         if not df_iss.empty:
@@ -509,7 +509,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
                 "TBT (ms)": round(r["tbt"]) if r.get("tbt") is not None else None,
                 "Đánh giá": worst_rating(r),
             } for r in ok_r])
-            html_sections.append(f'<div class="sec"><h2>⚡ Tốc độ Core Web Vitals ({len(df_cwv)} lượt đo)</h2>{_df_to_html_table(df_cwv, 30)}</div>')
+            html_sections.append(f'<div class="sec"><h2>Tốc độ Core Web Vitals ({len(df_cwv)} lượt đo)</h2>{_df_to_html_table(df_cwv, 30)}</div>')
             if not df_cwv.empty:
                 excel_sheets["Toc_Do_CWV"] = df_cwv
 
@@ -519,7 +519,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
         nk_rows = []
         for m_ in mocs:
             ev = nk.danh_gia_truoc_sau(m_["ngay"], url=m_.get("url") or "", so_ngay=14, last_date=last_d)
-            kq = "⏳ Chờ số liệu" if (not ev or ev["trang_thai"] == "chua_co_sau") else (
+            kq = "Chờ số liệu" if (not ev or ev["trang_thai"] == "chua_co_sau") else (
                 f"{ev['truoc']['clicks']} → {ev['sau']['clicks']} ({ev['chenh_clicks']:+d} nhấp)"
             )
             nk_rows.append({
@@ -528,7 +528,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
                 "Hiệu quả 14d Trước → Sau": kq,
             })
         df_nk = pd.DataFrame(nk_rows)
-        html_sections.append(f'<div class="sec"><h2>📝 Nhật ký tối ưu SEO & Đánh giá Trước/Sau</h2>{_df_to_html_table(df_nk, 25)}</div>')
+        html_sections.append(f'<div class="sec"><h2>Nhật ký tối ưu SEO & Đánh giá Trước/Sau</h2>{_df_to_html_table(df_nk, 25)}</div>')
         if not df_nk.empty:
             excel_sheets["Nhat_Ky_SEO"] = df_nk
 
