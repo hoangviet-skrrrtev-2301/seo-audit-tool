@@ -3653,15 +3653,16 @@ elif page == "🔗 Theo dõi URL":
                 "Thời gian TB": tdu.fmt_thoi_gian(cu_u["thoi_gian_tb"]) if cu_u.get("phien") else "–",
             })
         master_df = so_hoa(pd.DataFrame(master_rows), ["Vị trí TB", "Sự kiện chính (GA4)"])
-        _, sel_master_idx = show_table(
+        sel_master = show_table(
             master_df, "tc-master-tbl", return_selected=True,
             height=min(50 + 35 * len(master_df), 420),
             column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
         )
-        if sel_master_idx is not None and 0 <= sel_master_idx < len(clusters_all):
-            picked_cid = clusters_all[sel_master_idx]["id"]
-            if st.session_state.get("tc-active-id") != picked_cid:
-                st.session_state["tc-active-id"] = picked_cid
+        if sel_master is not None:
+            picked_ten = sel_master.get("Chủ đề")
+            hit_c = next((c for c in clusters_all if c["ten"] == picked_ten), None)
+            if hit_c and st.session_state.get("tc-active-id") != hit_c["id"]:
+                st.session_state["tc-active-id"] = hit_c["id"]
 
         # ---- Khu vực xem chi tiết 1 Bộ chủ đề (Selectbox có tìm kiếm nhanh trong 30+ chủ đề)
         cids_list = [c["id"] for c in clusters_all]
