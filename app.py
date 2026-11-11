@@ -1519,8 +1519,8 @@ def them_du_an_dialog():
     ga4_da = c4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
                            placeholder="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="dlg-da-ga4")
     c5, c6 = st.columns(2)
-    sk_da = c5.text_input("Sự kiện chuyển đổi chính GA4", value="cta_click",
-                          placeholder="cta_click, purchase, generate_lead...", key="dlg-da-sk")
+    sk_da = c5.text_input("Sự kiện chuyển đổi chính GA4 (nhiều sự kiện cách nhau dấu phẩy)", value="cta_click",
+                          placeholder="cta_click, sign_up, purchase, generate_lead...", key="dlg-da-sk")
     brand_da = c6.text_input("Từ khoá thương hiệu (Regex)",
                              placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="dlg-da-brand")
     tc_raw = st.text_area("Danh sách trang chính ưu tiên (mỗi dòng 1 đường dẫn, dùng cho kiểm tra nhanh & đo tốc độ)",
@@ -4845,8 +4845,10 @@ else:
                                   value=str(g_cfg.get("ga4_property_id") or cur_p.get("ga4_property_id") or ""),
                                   help="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="cd-da-ga4")
             d5, d6 = st.columns(2)
-            e_sk = d5.text_input("Sự kiện chuyển đổi chính GA4",
-                                 value=g_cfg.get("su_kien_chinh_ga4") or cur_p.get("su_kien_chinh_ga4") or "cta_click",
+            e_sk = d5.text_input("Sự kiện chuyển đổi chính GA4 (nhiều sự kiện cách nhau dấu phẩy)",
+                                 value=g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click",
+                                 placeholder="VD: cta_click, sign_up, purchase",
+                                 help="Điền 1 hoặc nhiều tên sự kiện GA4 cách nhau bằng dấu phẩy (VD: cta_click, sign_up, purchase). Khi đổi danh sách sự kiện, lần cập nhật Google tiếp theo sẽ tự động lấy lại lịch sử theo danh sách mới.",
                                  key="cd-da-sk")
             _cur_local_base = ((cfg.get("sites") or {}).get("local") or {}).get("base") or ""
             e_local = d6.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",

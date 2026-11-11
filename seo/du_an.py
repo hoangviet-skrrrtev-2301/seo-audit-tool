@@ -235,7 +235,9 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
         gsc_site = f"{base}/"
     doc["google"]["gsc_site_url"] = gsc_site
     doc["google"]["ga4_property_id"] = str(proj.get("ga4_property_id") or "").replace("properties/", "").strip()
-    doc["google"]["su_kien_chinh_ga4"] = (proj.get("su_kien_chinh_ga4") or "cta_click").strip() or "cta_click"
+    sk_val = (proj.get("su_kien_chinh_ga4") or "cta_click").strip() or "cta_click"
+    doc["google"]["su_kien_chinh_ga4"] = sk_val
+    doc["google"]["su_kien_chinh"] = sk_val
     if "tu_khoa_thuong_hieu" in proj:
         doc["google"]["tu_khoa_thuong_hieu"] = (proj.get("tu_khoa_thuong_hieu") or "").strip()
 

@@ -192,24 +192,33 @@ def sync(cfg, progress=None, today=None):
                 out["ga4"] = (str(start), str(end), len(rows))
             except g.GoogleError as e:
                 out["ga4_loi"] = str(e)
-            # ---- GA4: sự kiện chính (cta_click) theo TRANG KHÁCH BẤM (pagePath, mọi nguồn) – chỉ số chính nhóm URL
+            # ---- GA4: sự kiện chính (cta_click, ...) theo TRANG KHÁCH BẤM (pagePath, mọi nguồn) – chỉ số chính nhóm URL
             # (người dùng chọn 09/11). Lưu kieu 'cta': a = đường dẫn, key_events = số lần bấm, users = người bấm.
-            # Lần đầu lấy từ ngày GA4 sớm nhất đã lưu; sau đó cùng khoảng ngày với phần trên (phần trên xoá mọi kiểu
-            # từ `start` nên phần này phải lấy lại từ `start`).
+            # Khi người dùng đổi danh sách sự kiện chính (vd. thêm sự kiện mới cách nhau dấu phẩy), tự động xoá và lấy lại toàn bộ lịch sử cta.
             if "ga4_loi" not in out:
                 try:
+                    sk_list = gc.get("su_kien_chinh_list") or [gc["su_kien_chinh"]]
+                    sk_sig = "|".join(sk_list)
+                    prev_cta_sync = con.execute("SELECT ghi_chu FROM dong_bo WHERE nguon = 'ga4_cta'").fetchone()
                     co = con.execute("SELECT 1 FROM ga4_ngay WHERE kieu = 'cta' LIMIT 1").fetchone()
-                    c_start = start if co else date.fromisoformat(first)
+                    sk_changed = bool(prev_cta_sync and prev_cta_sync["ghi_chu"] != sk_sig)
+                    c_start = date.fromisoformat(first) if (not co or sk_changed) else start
                     if progress:
                         progress(6, 7, f"GA4: {gc['su_kien_chinh']} theo trang {c_start:%d/%m/%Y} → {end:%d/%m/%Y}")
+                    ev_filter = ("eventName", "exact", sk_list[0]) if len(sk_list) == 1 else ("eventName", "regex", gc["su_kien_chinh_regex"])
                     c_rows = [(f"{r['date'][:4]}-{r['date'][4:6]}-{r['date'][6:]}", "cta", r.get("pagePath", ""), "",
                                0, r["totalUsers"], 0, r["eventCount"])
                               for r in g.ga4_report(sess, s, c_start, end, ["date", "pagePath"],
                                                     ["eventCount", "totalUsers"],
-                                                    filters=[host_f, ("eventName", "exact", gc["su_kien_chinh"])],
+                                                    filters=[host_f, ev_filter],
                                                     limit=100000)]
-                    con.execute("DELETE FROM ga4_ngay WHERE kieu = 'cta' AND date >= ?", (str(c_start),))
+                    if sk_changed:
+                        con.execute("DELETE FROM ga4_ngay WHERE kieu = 'cta'")
+                    else:
+                        con.execute("DELETE FROM ga4_ngay WHERE kieu = 'cta' AND date >= ?", (str(c_start),))
                     con.executemany("INSERT OR REPLACE INTO ga4_ngay VALUES (?,?,?,?,?,?,?,?)", c_rows)
+                    con.execute("INSERT OR REPLACE INTO dong_bo VALUES ('ga4_cta', ?, ?, ?, ?)",
+                                (str(c_start), str(end), datetime.now().isoformat(timespec="seconds"), sk_sig))
                     out["ga4_cta"] = (str(c_start), str(end), len(c_rows))
                 except g.GoogleError as e:
                     out["ga4_loi"] = f"Sự kiện chính theo trang: {e}"

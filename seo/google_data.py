@@ -27,9 +27,22 @@ MAC_DINH = {
 }
 
 
+def parse_su_kien_chinh(raw) -> list[str]:
+    """Tách chuỗi cấu hình sự kiện chính GA4 (hỗ trợ cách nhau bằng dấu phẩy, chấm phẩy hoặc `|`)."""
+    parts = [x.strip() for x in re.split(r"[,;|]+", str(raw or "")) if x.strip()]
+    return list(dict.fromkeys(parts)) or ["cta_click"]
+
+
 def gcfg(cfg):
     out = dict(MAC_DINH)
-    out.update(cfg.get("google") or {})
+    g_raw = cfg.get("google") or {}
+    out.update(g_raw)
+    # Đồng bộ cả 2 tên khoá su_kien_chinh và su_kien_chinh_ga4 (từ Quản lý Dự án)
+    sk_raw = g_raw.get("su_kien_chinh_ga4") or g_raw.get("su_kien_chinh") or MAC_DINH["su_kien_chinh"]
+    sk_list = parse_su_kien_chinh(sk_raw)
+    out["su_kien_chinh"] = ", ".join(sk_list)
+    out["su_kien_chinh_list"] = sk_list
+    out["su_kien_chinh_regex"] = "|".join(re.escape(x) for x in sk_list)
     return out
 
 
