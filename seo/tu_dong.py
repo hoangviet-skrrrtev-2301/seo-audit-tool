@@ -196,6 +196,11 @@ def run(jobs=None, today=None, log=print):
     entry = {"bat_dau": started, "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": results}
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    try:
+        from . import thong_bao
+        thong_bao.gui_sau_tu_dong(entry, cfg=cfg, log=log)
+    except Exception as e:  # noqa: BLE001
+        log(f"Gửi thông báo tự động lỗi: {e}")
     return entry
 
 
@@ -230,4 +235,4 @@ def task_status():
         return None
 
 
-TASK_NAME = "SEO Tool - tu dong"
+TASK_NAME = "HDRMerge SEO - tu dong"

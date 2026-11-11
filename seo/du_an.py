@@ -78,6 +78,16 @@ def danh_sach():
     """Trả về danh sách các dự án website đã thiết lập: [{ma, ten, base, ...}]."""
     reg = _read_registry()
     out = list(reg.get("danh_sach") or [])
+    # Luôn tôn trọng dữ liệu gốc nếu dự án đầu tiên trùng với cau-hinh.yaml + seo.db ở thư mục gốc
+    if out and not _is_test_env() and TEMPLATE_CONFIG.exists() and (ROOT_DATA_DIR / "seo.db").exists():
+        try:
+            cfg_root = config.load_config(TEMPLATE_CONFIG)
+            root_base = chuan_base_url(((cfg_root.get("sites") or {}).get("live") or {}).get("base", ""))
+            for item in out:
+                if chuan_base_url(item.get("base", "")) == root_base and "dung_goc" not in item:
+                    item["dung_goc"] = True
+        except Exception:
+            pass
     # Nếu người dùng sửa trực tiếp file cau-hinh.yaml ở thư mục gốc mà chưa có du-an.json → tự nhận diện
     if not out and not _is_test_env() and TEMPLATE_CONFIG.exists():
         try:
@@ -195,7 +205,7 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
 
     doc["sites"].setdefault("local", {})
     doc["sites"]["local"]["ten"] = f"Bản thử nghiệm ({ten})"
-    doc["sites"]["local"]["base"] = local_base or "http://localhost"
+    doc["sites"]["local"]["base"] = local_base
     doc["sites"]["local"]["verify_ssl"] = False
 
     doc.setdefault("quet", {})
@@ -317,20 +327,33 @@ def cap_nhat(ma, **fields):
 
 
 def xoa(ma, xoa_du_lieu=False):
-    """Gỡ dự án `ma` khỏi danh sách theo dõi (nếu xoa_du_lieu=True thì xoá cả thư mục dữ liệu của dự án đó)."""
+    """Gỡ dự án `ma` khỏi danh sách theo dõi (nếu xoa_du_lieu=True thì xoá cả thư mục dữ liệu của dự án đó,
+    trừ dự án dùng thư mục gốc không bao giờ bị xoá dữ liệu)."""
     reg = _read_registry()
-    ds = [x for x in (reg.get("danh_sach") or []) if x["ma"] != ma]
+    old_list = reg.get("danh_sach") or []
+    target = next((x for x in old_list if x["ma"] == ma), None)
+    is_root_proj = bool(target and target.get("dung_goc"))
+    ds = [x for x in old_list if x["ma"] != ma]
     reg["danh_sach"] = ds
     if reg.get("dang_chon") == ma:
         reg["dang_chon"] = ds[0]["ma"] if ds else ""
     _write_registry(reg)
-    if xoa_du_lieu:
-        d_dir, _, rep_dir = duong_dan_du_an(ma)
-        if d_dir.exists() and d_dir != ROOT_DATA_DIR:
+    if xoa_du_lieu and not is_root_proj:
+        d_dir, _, rep_dir = duong_dan_du_an(ma, dung_goc=False)
+        if d_dir.exists() and d_dir.resolve() != ROOT_DATA_DIR.resolve():
             shutil.rmtree(d_dir, ignore_errors=True)
-        if rep_dir.exists() and rep_dir != config.ROOT / "bao-cao":
+        if rep_dir.exists() and rep_dir.resolve() != (config.ROOT / "bao-cao").resolve():
             shutil.rmtree(rep_dir, ignore_errors=True)
     if reg["dang_chon"]:
         kich_hoat(reg["dang_chon"])
     else:
         _cap_nhat_bien_duong_dan(ROOT_DATA_DIR, TEMPLATE_CONFIG, config.ROOT / "bao-cao")
+
+
+def chuyen_du_an_state(session_state):
+    """Dọn các khoá lựa chọn tạm trong st.session_state khi chuyển đổi sang website khác,
+    để giao diện nạp lại đúng dữ liệu đã lưu của website vừa chọn."""
+    keep_prefixes = ("da-chon-select", "nav", "web-tab", "cd-tab", "gsc-tab", "lk-tab", "tk-tab", "tdu-tab")
+    for k in list(session_state.keys()):
+        if not k.startswith(keep_prefixes):
+            session_state.pop(k, None)

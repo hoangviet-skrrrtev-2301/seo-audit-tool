@@ -21,8 +21,8 @@ NHOM_MO_TA = {
     "On-page": "Nội dung trên từng trang: title, meta description, heading, nội dung, ảnh, schema.",
     "Liên kết": "Link nội bộ và link ra ngoài: link hỏng, link qua chuyển hướng, độ sâu, trang khó tìm tới.",
     "Đa ngôn ngữ": "Hreflang và sự tương ứng giữa bản tiếng Việt và tiếng Anh (chi tiết ở mục 🌐 VI ↔ EN).",
-    "Quy tắc riêng": "Quy tắc truyền thông riêng của dự án (cụm từ bắt buộc / cụm từ đã bỏ) – cấu hình trong "
-                     "cau-hinh.yaml hoặc mục ⚙️ Cài đặt.",
+    "Quy tắc riêng": "Quy tắc truyền thông riêng của hdrmerge.com (cách gọi Mode, con số, cụm từ đã bỏ) – sửa trong "
+                     "cau-hinh.yaml.",
 }
 
 # (nhóm lớn, nhóm con, tên loại, là gì / vì sao quan trọng, cách sửa)
@@ -72,7 +72,7 @@ _KB = {
                                "Thêm dòng Allow cho thư mục bị chặn (vd. Allow: /wp-content/plugins/contact-form-7/)."),
     "robots-khong-sitemap": ("Technical", "Index & crawl", "robots.txt không khai báo Sitemap",
                              "Dòng Sitemap: trong robots.txt giúp mọi công cụ tìm kiếm tìm thấy sitemap.",
-                             "Thêm dòng Sitemap: https://ten-mien-cua-ban.com/sitemap_index.xml vào robots.txt."),
+                             "Thêm dòng Sitemap: https://hdrmerge.com/sitemap_index.xml vào robots.txt."),
     "mo-index-ngoai-y-muon": ("Technical", "Index & crawl", "Trang cố ý noindex lại cho index",
                               "Trang trong danh sách \"cố ý noindex\" (chưa công bố) nay lại cho Google index.",
                               "Bật lại noindex trong Rank Math cho trang đó – hoặc nếu đã quyết định mở index thì bỏ trang "
@@ -184,6 +184,15 @@ _KB = {
     "anh-nang": ("On-page", "Ảnh", "Ảnh nặng",
                  "Ảnh dung lượng lớn làm trang chậm (ảnh hưởng LCP).",
                  "Nén / chuyển WebP, tải thành file mới."),
+    "anh-lcp-lazy": ("On-page", "Ảnh", "Ảnh đầu trang gắn loading=\"lazy\"",
+                     "Ảnh nội dung đầu tiên (thường nằm trong khung nhìn đầu tiên – phần tử LCP) nếu gắn loading=\"lazy\" sẽ bị trình duyệt trì hoãn tải, làm điểm tốc độ LCP chậm đi.",
+                     "Bỏ thuộc tính loading=\"lazy\" ở ảnh đầu bài / ảnh hero (hoặc thêm fetchpriority=\"high\")."),
+    "anh-thieu-kich-thuoc": ("On-page", "Ảnh", "Ảnh nội dung thiếu width / height",
+                             "Khi thẻ <img> không có thuộc tính width và height (hoặc aspect-ratio), trình duyệt không biết trước chiều cao khung ảnh lúc đang tải → dễ gây nhảy bố cục (CLS).",
+                             "Thêm thuộc tính width và height đúng tỉ lệ gốc cho thẻ <img> (WordPress tự thêm nếu chèn qua trình soạn thảo chuẩn)."),
+    "anh-dinh-dang-cu": ("On-page", "Ảnh", "Ảnh JPG / PNG chưa chuyển sang WebP / AVIF",
+                         "Ảnh định dạng cũ (JPEG, PNG) có dung lượng trên 100 KB thường giảm được 30–60% dung lượng khi đổi sang WebP hoặc AVIF mà không giảm độ nét.",
+                         "Chuyển ảnh sang WebP / AVIF và tải lên bằng tên file mới (theo quy tắc không ghi đè file ảnh cũ)."),
     "thieu-og-image": ("On-page", "Mạng xã hội", "Thiếu ảnh chia sẻ (og:image)",
                        "Khi chia sẻ link lên Facebook / Zalo sẽ không có ảnh đại diện.",
                        "Đặt ảnh chia sẻ trong Rank Math › Social."),
@@ -236,7 +245,7 @@ _KB = {
                          "Chỉ ghi nhận – thống nhất khi chỉnh schema."),
     # ---------- Quy tắc riêng
     "quy-tac": ("Quy tắc riêng", "Quy tắc nội dung", "Vi phạm quy tắc nội dung",
-                "Trang có cụm từ / con số đã bỏ theo quy tắc truyền thông của dự án.",
+                "Trang có cụm từ / con số đã bỏ theo quy tắc truyền thông của hdrmerge.com.",
                 "Sửa câu chữ trên trang (cột Chi tiết ghi đoạn tìm thấy)."),
 }
 

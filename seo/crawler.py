@@ -198,6 +198,7 @@ class Crawler:
 
         # Ảnh
         images = []
+        content_img_idx = 0
         for img in soup.find_all("img"):
             if img.find_parent("noscript"):
                 continue  # pixel theo dõi (Facebook, GTM…) – không phải ảnh nội dung
@@ -207,11 +208,30 @@ class Crawler:
             src_abs = self.normalize(src, url)
             if not src_abs:
                 continue
+            style_str = (img.get("style") or "").lower()
+            has_w = bool((img.get("width") or "").strip()) or ("width:" in style_str)
+            has_h = bool((img.get("height") or "").strip()) or ("height:" in style_str)
+            has_ar = "aspect-ratio" in style_str
+            co_kich_thuoc = (has_w and has_h) or (has_ar and (has_w or has_h))
+            trong_main = bool(img.find_parent(["main", "article"])) and not bool(
+                img.find_parent(["nav", "header", "footer", "aside"])
+            )
+            is_svg = urlparse(src_abs).path.lower().endswith(".svg")
+            if trong_main and not is_svg:
+                content_img_idx += 1
+                vi_tri_anh = content_img_idx
+            else:
+                vi_tri_anh = 0
             images.append({
                 "src": src_abs,
                 "alt": img.get("alt"),
                 "co_alt": img.has_attr("alt"),
                 "alt_rong": img.has_attr("alt") and not (img.get("alt") or "").strip(),
+                "co_kich_thuoc": co_kich_thuoc,
+                "loading": (img.get("loading") or "").strip().lower(),
+                "fetchpriority": (img.get("fetchpriority") or "").strip().lower(),
+                "trong_main": trong_main,
+                "vi_tri_anh": vi_tri_anh,
             })
 
         # Tài nguyên CSS / JS (file của theme, plugin…)
@@ -292,9 +312,10 @@ class Crawler:
             "mo_bai": " ".join(mo_bai[:150]),      # đoạn mở bài – chấm "từ khoá trong 100 chữ đầu"
             "external_links": sorted(external),
             "resources": [{"url": u, "kind": k} for u, k in resources.items()],
-            # 3 trường dưới chỉ dùng để kiểm tra quy tắc, không lưu vào kho
+            # Các trường dưới chỉ dùng để kiểm tra quy tắc / lưu bảng nén page_sources, không lưu vào pages JSON
             "_text": text_all,
             "_main_text": text_main,
+            "_html": resp.text or "",
             "_schema_raw": "\n".join(schema_raw).replace("\xa0", " ").replace("\\u00a0", " "),
             "_meta_text": " ".join(filter(None, [meta(name="description"), meta(property="og:description"),
                                                 meta(property="og:title")])),

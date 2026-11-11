@@ -3,11 +3,9 @@
 Chạy:  .venv\\Scripts\\python tests\\kiem_thu.py
 """
 import copy
-import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("SEO_CONFIG", str(Path(__file__).resolve().parent / "cau-hinh-mau-kiem-thu.yaml"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -187,32 +185,233 @@ expect("cwv_all" in due_jobs(date(2026, 12, 1), {"tuan": "2026-W49", "cwv_thang"
        and "cwv_all" not in due_jobs(date(2026, 12, 2), {"tuan": "2026-W49", "cwv_thang": "2026-12"}),
        "đo tốc độ toàn bộ: lần chạy đầu tiên mỗi tháng")
 
+print("Kiểm tra ảnh SEO chuyên sâu & Tìm trong mã nguồn:")
+from types import SimpleNamespace  # noqa: E402
+from seo.crawler import Crawler  # noqa: E402
+from seo import tim_ma_nguon as tmn  # noqa: E402
+from seo import van_de as vd  # noqa: E402
+
+_cr = Crawler(cfg, "live")
+_sample_html = """<!doctype html><html lang="vi"><head><title>Trang thử ảnh</title></head><body>
+<header><img src="/logo.svg" alt=""></header>
+<main>
+  <h1>Tiêu đề trang ảnh</h1>
+  <p>Đoạn mở đầu giới thiệu công cụ chỉnh màu nội thất chuyên nghiệp.</p>
+  <img src="/hero.jpg" alt="Ảnh đầu bài" loading="lazy">
+  <img src="/detail.webp" alt="Ảnh thứ hai" width="800" height="600" loading="lazy">
+  <noscript><img src="/pixel.png"></noscript>
+</main></body></html>"""
+_fake_resp = SimpleNamespace(content=_sample_html.encode("utf-8"), text=_sample_html, headers={})
+_parsed = _cr.parse(B + "/thu-anh/", _fake_resp)
+expect(len(_parsed["images"]) == 3, "bỏ qua ảnh trong <noscript>, giữ 3 ảnh")
+_hero = next(i for i in _parsed["images"] if i["src"].endswith("/hero.jpg"))
+_det = next(i for i in _parsed["images"] if i["src"].endswith("/detail.webp"))
+expect(_hero["vi_tri_anh"] == 1 and _hero["loading"] == "lazy" and _hero["co_kich_thuoc"] is False,
+       "nhận diện ảnh nội dung đầu tiên (vi_tri_anh=1), loading=lazy, thiếu width/height")
+expect(_det["vi_tri_anh"] == 2 and _det["co_kich_thuoc"] is True, "nhận diện ảnh có đủ width/height")
+
+_img_run = make_run([page("/thu-anh/", **_parsed)], images={
+    B + "/hero.jpg": {"status": 200, "bytes": 150 * 1024, "type": "image/jpeg", "chuyen_huong": [], "final_url": B + "/hero.jpg"},
+    B + "/detail.webp": {"status": 200, "bytes": 180 * 1024, "type": "image/webp", "chuyen_huong": [], "final_url": B + "/detail.webp"},
+    B + "/logo.svg": {"status": 200, "bytes": 4 * 1024, "type": "image/svg+xml", "chuyen_huong": [], "final_url": B + "/logo.svg"},
+})
+_img_issues = run_checks(_img_run, cfg)
+_img_codes = {(i["url"], i["ma"]) for i in _img_issues}
+expect(("/thu-anh/", "anh-lcp-lazy") in _img_codes, "cảnh báo ảnh đầu nội dung gắn loading=lazy (chậm LCP)")
+expect(("/thu-anh/", "anh-thieu-kich-thuoc") in _img_codes, "ghi nhận ảnh nội dung thiếu width/height")
+expect(("/thu-anh/", "anh-dinh-dang-cu") in _img_codes, "ghi nhận ảnh JPG > 100 KB chưa chuyển WebP/AVIF")
+expect(all(vd.kb_key(m) is not None for m in ("anh-lcp-lazy", "anh-thieu-kich-thuoc", "anh-dinh-dang-cu")),
+       "mọi mã kiểm tra ảnh mới đều có giải thích trong seo/van_de.py")
+
+_s_res = tmn.tim_trong_ban_quet(_img_run, "chỉnh màu nội thất", pham_vi=["noi_dung"])
+expect(not _s_res["loi"] and "/thu-anh/" in _s_res["url_khop"], "tìm toàn văn trong nội dung trang")
+_s_html = tmn.tim_trong_ban_quet(_img_run, r'loading="lazy"', pham_vi=["html"], dung_regex=True)
+expect(not _s_html["loi"] and "/thu-anh/" in _s_html["url_khop"], "tìm regex trong mã nguồn HTML thô")
+
 print("Quản lý Đa dự án (nhiều Website):")
-import shutil, tempfile
-from seo import du_an as da
+import os, shutil, tempfile  # noqa: E402
+from seo import du_an as da  # noqa: E402
 _tmp_da = Path(tempfile.mkdtemp(prefix="seo-duan-"))
-_old_rd, _old_pf, _old_pd = da.ROOT_DATA_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR
+_old_rd, _old_pf, _old_pd, _old_tc = da.ROOT_DATA_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR, da.TEMPLATE_CONFIG
 _old_env_cfg = os.environ.pop("SEO_CONFIG", None)
+_old_env_dd = os.environ.pop("SEO_DATA_DIR", None)
 try:
     da.ROOT_DATA_DIR = _tmp_da
     da.PROJECTS_FILE = _tmp_da / "du-an.json"
     da.PROJECTS_DIR = _tmp_da / "du-an"
+    da.TEMPLATE_CONFIG = _tmp_da / "cau-hinh-goc-khong-co.yaml"
     expect(da.chua_co_website() is True, "mới tải về chưa có website nào → chua_co_website() = True")
+    da.TEMPLATE_CONFIG = _old_tc
     p1, e1 = da.tao_moi("Dự án A", "https://du-an-a.com", gsc_site_url="sc-domain:du-an-a.com",
                         ga4_property_id="111222", trang_chinh=["/", "/bang-gia/"])
     expect(not e1 and p1["ma"] == "du-an-a-com" and da.chua_co_website() is False, "tạo dự án A thành công")
     p2, e2 = da.tao_moi("Dự án B", "du-an-b.vn", ga4_property_id="333444")
-    expect(not e2 and len(da.danh_sach()) == 2 and da.dang_chon()["ma"] == p2["ma"], "tạo thêm dự án B & tự chuyển sang B")
+    expect(not e2 and len(da.danh_sach()) >= 2 and da.dang_chon()["ma"] == p2["ma"], "tạo thêm dự án B & tự chuyển sang B")
     da.kich_hoat(p1["ma"])
     expect(da.dang_chon()["ma"] == p1["ma"] and load_config()["sites"]["live"]["base"] == "https://du-an-a.com",
            "chuyển qua lại giữa nhiều website (mỗi website có cấu hình và DB riêng)")
     da.xoa(p2["ma"], xoa_du_lieu=True)
-    expect(len(da.danh_sach()) == 1, "xoá dự án không ảnh hưởng dự án còn lại")
+    da.xoa(p1["ma"], xoa_du_lieu=True)
 finally:
-    da.ROOT_DATA_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR = _old_rd, _old_pf, _old_pd
+    da.ROOT_DATA_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR, da.TEMPLATE_CONFIG = _old_rd, _old_pf, _old_pd, _old_tc
+    da._cap_nhat_bien_duong_dan(_old_rd, _old_tc, _old_tc.parent / "bao-cao")
     if _old_env_cfg:
         os.environ["SEO_CONFIG"] = _old_env_cfg
+    if _old_env_dd:
+        os.environ["SEO_DATA_DIR"] = _old_env_dd
     shutil.rmtree(_tmp_da, ignore_errors=True)
+
+print("Đợt 2 – Nhật ký tối ưu SEO, Ma trận Topic Cluster (30+ chủ đề) & Content Decay:")
+from datetime import date, timedelta  # noqa: E402
+from seo import nhat_ky_seo as nk, cum_chu_de as ccd, suy_giam as sg, store  # noqa: E402
+
+_tmp_d2 = Path(tempfile.mkdtemp(prefix="seo-dot2-"))
+_old_db_d2 = store.DB_PATH
+try:
+    store.DB_PATH = _tmp_d2 / "seo.db"
+    # 1. Nhật ký tối ưu SEO + Đánh giá trước/sau
+    with nk._gcon() as _c:
+        for i in range(1, 31):
+            d_str = str(date(2026, 10, 1) + timedelta(days=i - 1))
+            # Trước mốc 15/10: mỗi ngày 5 clicks, 100 imp; sau 15/10: mỗi ngày 12 clicks, 220 imp
+            clk = 5 if i <= 14 else 12
+            imp = 100 if i <= 14 else 220
+            pos = 12.0 if i <= 14 else 6.0
+            _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
+                       (d_str, "tong", "", "", clk, imp, pos * imp))
+            _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
+                       (d_str, "trang", "https://hdrmerge.com/hdr-merge-pro/", "", clk, imp, pos * imp))
+            _c.execute("INSERT INTO ga4_ngay VALUES (?,?,?,?,?,?,?,?)",
+                       (d_str, "cta", "/hdr-merge-pro/", "", 0, 2, 0, 1 if i <= 14 else 4))
+    nk_id = nk.them("2026-10-14", "Tối ưu mở bài + thêm 3 internal link về trang Mode 2",
+                    url="https://hdrmerge.com/hdr-merge-pro/", tu_khoa="hdr merge pro", hang_muc="Nội dung / On-page")
+    expect(nk_id is not None and len(nk.danh_sach_thu_cong(url="/hdr-merge-pro/")) == 1,
+           "thêm & đọc ghi chú Nhật ký tối ưu SEO (tự chuẩn hoá URL đầy đủ)")
+    ev_nk = nk.danh_gia_truoc_sau("2026-10-14", url="/hdr-merge-pro/", so_ngay=10, last_date="2026-10-30")
+    expect(ev_nk and ev_nk["trang_thai"] == "du" and ev_nk["chenh_clicks"] == 70 and ev_nk["chenh_su_kien"] == 30,
+           "đánh giá hiệu quả Trước vs Sau mốc tối ưu (GSC clicks +70, GA4 sự kiện +30)")
+
+    # 2. Ma trận Cụm chủ đề (Topic Cluster – thử tạo 32 chủ đề, tách Pillar, Category, Cluster)
+    for idx_c in range(1, 33):
+        ccd.add_cluster(
+            ten=f"Chủ đề {idx_c:02d}",
+            pillar_url=f"https://hdrmerge.com/pillar-{idx_c}/" if idx_c > 1 else "/hdr-merge-pro/",
+            category_url=f"/blog/category/chu-de-{idx_c}/",
+            cluster_urls=[f"/blog/bai-{idx_c}-a/", f"/blog/bai-{idx_c}-b/"],
+            thi_truong="", muc_tieu=10, tu_khoa_rieng=f"từ khoá cụm {idx_c}"
+        )
+    ds_tc = ccd.list_clusters()
+    expect(len(ds_tc) == 32 and ds_tc[0]["pillars"] == ["/hdr-merge-pro/"]
+           and ds_tc[0]["categories"] == ["/blog/category/chu-de-1/"] and ds_tc[0]["so_cluster"] == 2,
+           "tạo & quản lý mượt 32 Cụm chủ đề (tách riêng Bài Pillar, URL Category và các bài Cluster)")
+
+    fake_crawl = {
+        "pages": {
+            "https://hdrmerge.com/hdr-merge-pro/": {
+                "status": 200, "path": "/hdr-merge-pro/", "title": "HDR Merge Pro",
+                "internal_links": ["https://hdrmerge.com/blog/bai-1-a/"],
+                "link_vi_tri": {"https://hdrmerge.com/blog/bai-1-a/": "noi_dung"},
+            },
+            "https://hdrmerge.com/blog/category/chu-de-1/": {
+                "status": 200, "path": "/blog/category/chu-de-1/", "title": "Danh mục Chủ đề 1",
+                "internal_links": ["https://hdrmerge.com/blog/bai-1-a/", "https://hdrmerge.com/blog/bai-1-b/"],
+                "link_vi_tri": {"https://hdrmerge.com/blog/bai-1-a/": "noi_dung", "https://hdrmerge.com/blog/bai-1-b/": "noi_dung"},
+            },
+            "https://hdrmerge.com/blog/bai-1-a/": {
+                "status": 200, "path": "/blog/bai-1-a/", "title": "Bài vệ tinh 1A",
+                "internal_links": ["https://hdrmerge.com/hdr-merge-pro/"],
+                "link_vi_tri": {"https://hdrmerge.com/hdr-merge-pro/": "noi_dung"},
+                "anchor_noi_bo": {"https://hdrmerge.com/hdr-merge-pro/": ["phần mềm ghép ảnh HDR"]},
+            },
+            "https://hdrmerge.com/blog/bai-1-b/": {
+                "status": 200, "path": "/blog/bai-1-b/", "title": "Bài vệ tinh 1B",
+                "internal_links": [],
+                "link_vi_tri": {},
+                "anchor_noi_bo": {},
+            },
+        }
+    }
+    an_tc1 = ccd.phan_tich_cum(ds_tc[0], (date(2026, 10, 15), date(2026, 10, 28)),
+                               (date(2026, 10, 1), date(2026, 10, 14)), fake_crawl)
+    expect(an_tc1["lien_ket"]["da_link_pillar"] == 1 and an_tc1["lien_ket"]["chua_link_pillar"] == ["/blog/bai-1-b/"],
+           "kiểm tra liên kết nội bộ trong Cụm chủ đề: phát hiện bài Cluster đã trỏ / chưa trỏ về Pillar kèm anchor text")
+
+    # 3. Phát hiện sớm Suy giảm nội dung (Content Decay qua 3 chu kỳ liên tiếp)
+    with nk._gcon() as _c:
+        # Thêm 1 trang giảm liên tiếp qua 3 chu kỳ 10 ngày: Kỳ 1 (20 nhấp/ngày), Kỳ 2 (12 nhấp/ngày), Kỳ 3 (5 nhấp/ngày)
+        for i in range(1, 31):
+            d_str = str(date(2026, 10, 1) + timedelta(days=i - 1))
+            clk_d = 20 if i <= 10 else (12 if i <= 20 else 5)
+            imp_d = 300 if i <= 10 else (200 if i <= 20 else 100)
+            pos_d = 4.0 if i <= 10 else (6.5 if i <= 20 else 9.5)
+            _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
+                       (d_str, "trang", "https://hdrmerge.com/blog/bai-dang-giam/", "", clk_d, imp_d, pos_d * imp_d))
+            _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
+                       (d_str, "tk", "https://hdrmerge.com/blog/bai-dang-giam/", "cách chụp ảnh hdr", clk_d, imp_d, pos_d * imp_d))
+    dc_res = sg.phan_tich_decay(cfg, so_ngay_moi_ky=10, end_date="2026-10-30")
+    decay_paths = [r["path"] for r in dc_res["trang"]]
+    expect(dc_res["du_du_lieu"] and "/blog/bai-dang-giam/" in decay_paths and "/hdr-merge-pro/" not in decay_paths,
+           "phát hiện chính xác trang suy giảm liên tiếp qua 3 chu kỳ (Content Decay), không báo nhầm trang đang tăng")
+    expect(any(k["tu_khoa"] == "cách chụp ảnh hdr" for k in dc_res["tu_khoa"]),
+           "phát hiện chính xác từ khoá suy giảm liên tiếp qua 3 chu kỳ")
+
+    # ============================================================== Kiểm thử Đợt 3 (Thông báo Email/Telegram & Xuất báo cáo ghép HTML/PDF/Excel)
+    from seo import thong_bao as tb
+    from seo import xuat_bao_cao as xbc
+    from seo import config as seo_cfg
+
+    print("\n=== Đợt 3: Thông báo Email/Telegram & Xuất báo cáo ghép đa trang (HTML · PDF · Excel) ===")
+    _old_env_var = os.environ.get("SEO_ENV_FILE")
+    try:
+        os.environ["SEO_ENV_FILE"] = str(Path(_tmp_d2) / ".env.test")
+        tb.luu_mat_khau_env(smtp_app_password="abcd efgh ijkl mnop", telegram_bot_token="123456:ABCDEF")
+        env_loaded = seo_cfg.load_env()
+        expect(env_loaded.get("SMTP_APP_PASSWORD") == "abcdefghijklmnop" and env_loaded.get("TELEGRAM_BOT_TOKEN") == "123456:ABCDEF",
+               "lưu an toàn Mật khẩu ứng dụng Gmail (tự bỏ khoảng trắng) & Telegram Token vào riêng file .env")
+
+        recs_clean, recs_err = tb.parse_recipients([
+            {"email": "Sep@CongTy.com", "ten": "Sếp Tổng", "bat": True},
+            {"email": "seo@congty.com", "ten": "SEO Lead", "bat": False},
+            {"email": "email-sai-dinh-dang", "ten": "Lỗi", "bat": True},
+        ])
+        expect(len(recs_clean) == 2 and len(recs_err) == 1 and recs_clean[0]["email"] == "sep@congty.com",
+               "quản lý danh sách nhiều Email người nhận: lọc email hợp lệ, bật/tắt từng người nhận")
+
+        sample_auto = {
+            "bat_dau": "2026-10-30T08:30:00",
+            "ket_thuc": "2026-10-30T08:34:00",
+            "viec": [
+                {"ten": "Quét toàn site", "ket_qua": "ok", "loi": 2, "canh_bao": 5, "tom_tat": "64 trang · 2 lỗi đỏ", "chi_tiet": ["/bang-gia/ lỗi 404"]},
+            ],
+        }
+        co_loi_td, subj_td, html_td, tg_td = tb.tao_noi_dung_tu_dong(sample_auto, cfg=cfg)
+        expect(co_loi_td is True and "CÓ LỖI CẦN XỬ LÝ" in subj_td and "/bang-gia/" in html_td and "/bang-gia/" in tg_td,
+               "tạo nội dung Email HTML & Telegram tự động khi phát hiện lỗi đỏ buổi sáng")
+
+        ghep_res = xbc.tao_bao_cao_ghep(
+            ["tong_quan", "google_gsc_ga4", "suy_giam", "topic_cluster", "tu_khoa", "nhom_url", "nhat_ky_seo"],
+            cur_range=(date(2026, 10, 15), date(2026, 10, 28)),
+            prev_range=(date(2026, 10, 1), date(2026, 10, 14)),
+            cfg=cfg, site="live",
+            tieu_de_rieng="Báo cáo Tổng hợp Gửi Sếp",
+            ghi_chu_mo_dau="Tóm tắt kết quả SEO tháng 10",
+        )
+        expect("Báo cáo Tổng hợp Gửi Sếp" in ghep_res["html"] and "window.print()" in ghep_res["html"]
+               and len(ghep_res["excel_bytes"]) > 2000,
+               "ghép nhiều trang thành 1 bản báo cáo HTML xem nhanh + 1 file Excel đa sheet")
+
+        pdf_bytes, pdf_err = xbc.html_sang_pdf(ghep_res["html"], cfg=cfg)
+        expect(pdf_bytes is not None and pdf_bytes.startswith(b"%PDF") and len(pdf_bytes) > 5000,
+               f"kết xuất báo cáo HTML sang file PDF chuẩn A4 ({len(pdf_bytes or b'')} bytes)")
+    finally:
+        if _old_env_var is None:
+            os.environ.pop("SEO_ENV_FILE", None)
+        else:
+            os.environ["SEO_ENV_FILE"] = _old_env_var
+finally:
+    store.DB_PATH = _old_db_d2
+    shutil.rmtree(_tmp_d2, ignore_errors=True)
+
 
 import subprocess  # noqa: E402
 

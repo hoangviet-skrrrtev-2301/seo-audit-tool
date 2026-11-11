@@ -23,6 +23,11 @@ from seo import thi_truong as tt
 from seo import theo_doi_url as tdu
 from seo import ghi_chu_thay_doi as gctd
 from seo import lien_ket as lk
+from seo import nhat_ky_seo as nk
+from seo import cum_chu_de as ccd
+from seo import suy_giam as sg
+from seo import thong_bao as tb
+from seo import xuat_bao_cao as xbc
 from seo.cwv import (DANH_GIA, NGUONG, TEN_CHI_SO, THIET_BI, cwv_issues, fmt, rate, source_in_use,
                      worst_rating)
 from seo.diff import DIFF_TEN
@@ -90,7 +95,7 @@ def apply_streamlit_theme(mode):
 
 
 du_an.kich_hoat()
-st.set_page_config(page_title="Công cụ theo dõi SEO", page_icon="🔍", layout="wide")
+st.set_page_config(page_title="Công cụ SEO hdrmerge.com", page_icon="🔍", layout="wide")
 
 st.html("<style>" + (Path(__file__).parent / "giao-dien.css").read_text(encoding="utf-8") + "</style>")
 # Gắn html[data-hdr-theme] = light | dark theo nút chuyển chế độ Sáng/Tối ở thanh bên (hoặc màu nền hệ thống)
@@ -130,11 +135,71 @@ st.html("""<script>
   window.__hdrFs.observe(document.body, { attributes: true, attributeFilter: ["style"] });
   mark();
 })();
+// Tự động cắt bỏ tên miền (https://ten-mien.com/...) khi dán URL đầy đủ vào ô tìm kiếm của bảng (Type to search)
+// hoặc các ô tìm URL để lọc khớp ngay với cột đường dẫn (/duong-dan/).
+(() => {
+  if (window.__hdrUrlStrip) return;
+  window.__hdrUrlStrip = true;
+  const stripDomain = (raw) => {
+    if (!raw || typeof raw !== "string") return raw;
+    const s = raw.trim();
+    const m = s.match(/^https?:\\/\\/[^/\\s]+(\\/[^\\s]*)?$/i);
+    if (!m) return raw;
+    return m[1] || "/";
+  };
+  const setReactInputValue = (el, val) => {
+    const proto = el instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    const prev = el.value;
+    if (setter) setter.call(el, val);
+    else el.value = val;
+    if (el._valueTracker) el._valueTracker.setValue(prev);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const shouldStripInput = (el) => {
+    if (!el || (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA")) return false;
+    const ph = (el.getAttribute("placeholder") || "").toLowerCase();
+    const aria = (el.getAttribute("aria-label") || "").toLowerCase();
+    if (ph.includes("search") || ph.includes("tìm") || ph.includes("lọc") || aria.includes("search") || aria.includes("tìm")) return true;
+    if (el.closest('[data-testid="stDataFrame"], .gdg-search-bar, [class*="search"]')) return true;
+    return false;
+  };
+  const attachDoc = (doc) => {
+    if (!doc || doc.__hdrUrlStripAttached) return;
+    doc.__hdrUrlStripAttached = true;
+    doc.addEventListener("paste", (e) => {
+      const el = e.target;
+      if (!shouldStripInput(el)) return;
+      const text = (e.clipboardData || window.clipboardData)?.getData("text");
+      if (!text) return;
+      const cleaned = stripDomain(text);
+      if (cleaned !== text) {
+        e.preventDefault();
+        const start = el.selectionStart ?? el.value.length;
+        const end = el.selectionEnd ?? el.value.length;
+        const nextVal = el.value.slice(0, start) + cleaned + el.value.slice(end);
+        setReactInputValue(el, nextVal);
+      }
+    }, true);
+    doc.addEventListener("input", (e) => {
+      const el = e.target;
+      if (!shouldStripInput(el)) return;
+      const val = el.value || "";
+      if (/^https?:\\/\\/[^/\\s]+\\//i.test(val.trim())) {
+        const cleaned = stripDomain(val);
+        if (cleaned !== val) setReactInputValue(el, cleaned);
+      }
+    }, true);
+  };
+  attachDoc(document);
+  try { if (window.parent && window.parent.document) attachDoc(window.parent.document); } catch (e) {}
+})();
 </script>""", unsafe_allow_javascript=True)
 
 cfg = load_config()
-ACTIVE_BASE = site_base(cfg, "live") or "https://example.com"
-ACTIVE_HOST = urlparse(ACTIVE_BASE).netloc or "website"
+ACTIVE_BASE = site_base(cfg, "live") or "https://hdrmerge.com"
+ACTIVE_HOST = urlparse(ACTIVE_BASE).netloc or "hdrmerge.com"
 MODE_TEN = {"full": "Toàn bộ site", "nhanh": "Nhanh (trang chính)", "url": "Danh sách URL"}
 
 
@@ -182,14 +247,13 @@ def run_label(r):
     return ten_ban_quet(r)
 
 
-def _prefs_path():
-    return store.DB_PATH.parent / "giao-dien.json"
+PREFS_PATH = store.DB_PATH.parent / "giao-dien.json"
 
 
 def pref(key, default=None):
     """Lựa chọn giao diện đã lưu trên máy này (cột muốn xem, kỳ báo cáo…)."""
     try:
-        return json.loads(_prefs_path().read_text(encoding="utf-8")).get(key, default)
+        return json.loads(PREFS_PATH.read_text(encoding="utf-8")).get(key, default)
     except (OSError, ValueError):
         return default
 
@@ -202,15 +266,14 @@ def remember(widget_key, pref_key, default, options):
 
 
 def set_pref(key, value):
-    p = _prefs_path()
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     if data.get(key) != value:
         data[key] = value
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        PREFS_PATH.parent.mkdir(exist_ok=True)
+        PREFS_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 @st.cache_data(show_spinner=False)
@@ -391,7 +454,7 @@ def ket_noi_google_ui(mo=False):
     with st.expander("Hướng dẫn kết nối Google (một lần, khoảng 10 phút)", expanded=mo):
         st.markdown(
             "**A. Tạo tài khoản dịch vụ (Google Cloud – miễn phí)**\n"
-            "1. Mở https://console.cloud.google.com → chọn dự án đã tạo key PageSpeed (hoặc **New project**, đặt tên `seo-monitor`).\n"
+            "1. Mở https://console.cloud.google.com → chọn dự án đã tạo key PageSpeed (hoặc **New project**, đặt tên `hdrmerge-seo`).\n"
             "2. **APIs & Services → Library** → tìm và bấm **Enable** cho 2 API: **Google Search Console API** và "
             "**Google Analytics Data API**.\n"
             "3. **IAM & Admin → Service Accounts → + Create service account** → tên `seo-tool` → **Done** "
@@ -400,16 +463,16 @@ def ket_noi_google_ui(mo=False):
             "5. Đổi tên file thành **`service-account.json`** và chép vào thư mục công cụ "
             f"(`{ROOT}`). File này là khoá – **không gửi cho ai, không đưa lên mạng**.\n\n"
             "**B. Cấp quyền chỉ xem** (dùng email dạng `seo-tool@….iam.gserviceaccount.com` trong file / trang tài khoản dịch vụ)\n\n"
-            f"6. **Search Console** → thuộc tính `{ACTIVE_HOST}` → **Cài đặt → Người dùng và quyền → Thêm người dùng** → "
+            "6. **Search Console** → thuộc tính hdrmerge.com → **Cài đặt → Người dùng và quyền → Thêm người dùng** → "
             "dán email, quyền **Bị hạn chế**.\n"
             "7. **GA4** → **Quản trị → (thẻ Tài sản) Quản lý quyền truy cập vào tài sản → + → Thêm người dùng** → "
             "dán email, vai trò **Người xem**, bỏ tick gửi email thông báo.\n"
             "8. GA4 → **Quản trị → Thông tin về tài sản** → chép **Mã tài sản** (dãy số, ví dụ 412345678 – "
-            "không phải mã G-XXXXXXXX).\n\n"
-            "**C. Điền vào mục `⚙️ Cài đặt › 🌐 Dự án & Website`** (hoặc file `.env`):\n"
-            f"```\nGOOGLE_SERVICE_ACCOUNT_FILE=service-account.json\nGA4_PROPERTY_ID=<mã thuộc tính>\n"
-            f"GSC_SITE_URL={ACTIVE_BASE}/\n```\n"
-            f"Nếu Search Console là kiểu *Miền (Domain)* thì điền `sc-domain:{ACTIVE_HOST}` "
+            "không phải mã G-SBQWXV0BP6).\n\n"
+            "**C. Điền vào file `.env`** (chép `.env.example` thành `.env` nếu chưa có, mở bằng Notepad):\n"
+            "```\nGOOGLE_SERVICE_ACCOUNT_FILE=service-account.json\nGA4_PROPERTY_ID=<mã thuộc tính>\n"
+            "GSC_SITE_URL=sc-domain:hdrmerge.com\n```\n"
+            "Nếu Search Console của anh/chị là kiểu *Tiền tố URL* thì dòng cuối là `GSC_SITE_URL=https://hdrmerge.com/` "
             "(bấm Kiểm tra kết nối – công cụ sẽ liệt kê đúng tên).")
     if st.button("Kiểm tra kết nối", key="kn-google-btn"):
         steps, _ = check_connection()
@@ -658,11 +721,11 @@ def chon_thi_truong_multi(label, cur_code, key, queries=None, container=None):
 
 
 def chuan_url_tim(s):
-    """Dán URL đầy đủ (https://example.com/bang-gia/?...) hoặc gõ một phần đường dẫn → chuỗi đường dẫn chuẩn để lọc/khớp."""
+    """Dán URL đầy đủ (https://hdrmerge.com/bang-gia/?...) hoặc gõ một phần đường dẫn → chuỗi đường dẫn chuẩn để lọc/khớp."""
     s = (s or "").strip().strip('"<>')
     if not s:
         return ""
-    if s.startswith(("http://", "https://")) or (ACTIVE_HOST and ACTIVE_HOST.lower() in s.lower()) or "localhost" in s.lower():
+    if s.startswith(("http://", "https://")) or "hdrmerge" in s.lower() or "localhost" in s.lower():
         u = urlparse(s if "://" in s else "https://" + s)
         return (u.path or "/").split("#")[0]
     return s.split("#")[0]
@@ -675,7 +738,7 @@ def chon_url_co_loc(label, paths, key, allow_empty=False, empty_label="— khôn
     c1, c2 = ui.columns([1.4, 2.2])
     f_loai = c1.multiselect("Loại trang", LOAI, key=f"{key}-loai", placeholder="Tất cả loại trang")
     q_raw = c2.text_input("Dán URL đầy đủ hoặc gõ tìm nhanh", key=f"{key}-q",
-                          placeholder=f"{ACTIVE_BASE}/... hoặc gõ từ khoá")
+                          placeholder="https://hdrmerge.com/... hoặc gõ từ khoá")
     qp = chuan_url_tim(q_raw)
     matched = [p for p in clean_paths if (not f_loai or loai_trang(p) in f_loai)
                and (not qp or qp.lower() in p.lower() or p.lower() in qp.lower())]
@@ -804,11 +867,11 @@ def trang_url(val):
     return v if v.startswith(base + "/") or v == base else ""
 
 
-def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True):
+def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False):
     """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới."""
     if df is None or df.empty:
         st.caption(f"✓ {empty}")
-        return
+        return None
     kw = {"width": "stretch", "hide_index": True, "column_config": column_config, "on_select": "rerun",
           "selection_mode": ["single-row", "single-cell"], "key": f"tbl-{key}"}
     if height:
@@ -821,6 +884,8 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
     rows = list(getattr(sel, "rows", None) or []) or [c[0] for c in (getattr(sel, "cells", None) or [])]
     if rows and rows[0] < len(df):
         rec = df.iloc[rows[0]]
+        if return_selected:
+            return rec
         with st.container(border=True, key=f"card-row-{key}"):
             links = [(col, trang_url(val)) for col, val in rec.items() if trang_url(val)]
             if links:
@@ -891,8 +956,13 @@ def page_detail(rec):
     st.markdown(f"**Schema:** {', '.join(rec.get('schema_types', [])) or '_(không có)_'}")
     st.markdown(f"**og:image:** {rec.get('og_image') or '_(không có)_'}")
     with st.expander(f"Ảnh trên trang ({len(rec['images'])})"):
-        show_table(pd.DataFrame([{"Ảnh": urlparse(i['src']).path, "Alt": i["alt"] if i["co_alt"] else "⚠ KHÔNG CÓ"}
-                                 for i in rec["images"]]), f"img-{rec['path']}", empty="Trang không có ảnh.")
+        show_table(pd.DataFrame([{
+            "Ảnh": urlparse(i["src"]).path,
+            "Alt": i["alt"] if i["co_alt"] else "⚠ KHÔNG CÓ",
+            "Width / Height": ("Có" if i["co_kich_thuoc"] else "Thiếu") if "co_kich_thuoc" in i else "–",
+            "Loading": i.get("loading") or "mặc định",
+            "Vị trí": "Nội dung" if i.get("trong_main") else ("Ngoài nội dung" if "trong_main" in i else "–"),
+        } for i in rec["images"]]), f"img-{rec['path']}", empty="Trang không có ảnh.")
     with st.expander(f"Link nội bộ ({len(rec['internal_links'])}) · link ra ngoài ({len(rec['external_links'])})"):
         st.write("\n".join(f"- {urlparse(u).path}" for u in rec["internal_links"]))
         st.write("\n".join(f"- {u}" for u in rec["external_links"]))
@@ -1208,8 +1278,151 @@ def issue_types(run, prev_run=None, cwv=True, an_chap_nhan=True):
     return vd.tong_hop(cur, prev, acks), cur, prev
 
 
+def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=None, last_date=None):
+    """Khung thu gọn cho Nhật ký tối ưu SEO (Tự động + Thủ công) & Đánh giá Trước/Sau."""
+    mocs = nk.tat_ca_moc(url=url, site=site_code, bao_gom_tu_dong=True)
+    n_manual = sum(1 for x in mocs if x["nguon"] == "thu_cong")
+    n_auto = sum(1 for x in mocs if x["nguon"] == "tu_dong")
+    lbl = f"Nhật ký tối ưu SEO ({len(mocs)} mốc: {n_auto} tự động · {n_manual} ghi chú)"
+    anns_for_chart = []
+    with st.expander(lbl, expanded=False):
+        huong_dan(
+            "Kết hợp **2 nguồn ghi nhận tối ưu**:\n"
+            "- **Tự động phát hiện (từ các bản quét website)**: Tự động ghi lại ngày trang có thay đổi Title, Meta description, "
+            "H1, số từ nội dung, Schema hoặc Canonical giữa các lần quét.\n"
+            "- **Ghi chú thủ công**: Bạn tự ghi lại các việc tối ưu khác (đi backlink, sửa mở bài, tối ưu CTA, cập nhật bài viết…).\n\n"
+            "**Đánh giá hiệu quả Trước vs Sau**: Tự động so sánh Lượt nhấp, Hiển thị, Vị trí TB và Sự kiện chính (GA4) trong "
+            "**14 ngày trước mốc tối ưu** so với **14 ngày sau mốc tối ưu** (hoặc số ngày hiện có)."
+        )
+        c_left, c_right = st.columns([2.2, 2.8], vertical_alignment="center")
+        show_on_chart = c_left.toggle("Hiển thị vạch mốc tối ưu trên biểu đồ thời gian", value=True, key=f"{key_prefix}-nk-chart")
+        so_ngay_ss = c_right.segmented_control("Chu kỳ đánh giá Trước / Sau", [7, 14, 28],
+                                               format_func=lambda d: f"{d} ngày trước vs {d} ngày sau",
+                                               default=14, key=f"{key_prefix}-nk-days") or 14
+        if show_on_chart:
+            anns_for_chart = mocs
+
+        with st.popover("Thêm ghi chú tối ưu"):
+            st.markdown("**Ghi nhận việc tối ưu đã thực hiện**")
+            f1, f2 = st.columns(2)
+            in_ngay = f1.date_input("Ngày thực hiện", value=last_date or datetime.now().date(), format="DD/MM/YYYY", key=f"{key_prefix}-nk-date")
+            in_hm = f2.selectbox("Hạng mục tối ưu", nk.HANG_MUC, key=f"{key_prefix}-nk-hm")
+            in_url = st.text_input("URL áp dụng (để trống = toàn site)", value=url or "", key=f"{key_prefix}-nk-url",
+                                   placeholder="/bang-gia/ hoặc https://...")
+            in_tk = st.text_input("Từ khoá mục tiêu liên quan (tuỳ chọn)", key=f"{key_prefix}-nk-tk",
+                                  placeholder="vd. chỉnh màu ảnh bất động sản")
+            in_mota = st.text_input("Việc đã làm *", key=f"{key_prefix}-nk-mota",
+                                    placeholder="vd. Viết lại meta description + thêm 3 link nội bộ từ bài blog")
+            in_gc = st.text_area("Ghi chú chi tiết (tuỳ chọn)", height=68, key=f"{key_prefix}-nk-gc")
+            if st.button("Lưu vào Nhật ký tối ưu", type="primary", disabled=not in_mota.strip(), key=f"{key_prefix}-nk-save"):
+                nk.them(in_ngay, in_mota, url=in_url, tu_khoa=in_tk, hang_muc=in_hm, ghi_chu=in_gc)
+                st.toast("Đã lưu mốc tối ưu SEO")
+                st.rerun()
+
+        if not mocs:
+            st.caption("Chưa có mốc thay đổi tự động hay ghi chú tối ưu nào.")
+        else:
+            rows_nk = []
+            for m_ in mocs[:50]:
+                ev = nk.danh_gia_truoc_sau(m_["ngay"], url=m_.get("url") or url or "", so_ngay=so_ngay_ss, last_date=last_date)
+                if not ev or ev["trang_thai"] == "chua_co_sau":
+                    kq_nhap = "Chờ số liệu sau tối ưu"
+                    kq_ht = "–"
+                    kq_vt = "–"
+                    kq_sk = "–"
+                else:
+                    t_c, s_c = ev["truoc"]["clicks"], ev["sau"]["clicks"]
+                    t_i, s_i = ev["truoc"]["impressions"], ev["sau"]["impressions"]
+                    t_p, s_p = ev["truoc"]["position"], ev["sau"]["position"]
+                    t_k, s_k = ev["truoc"]["su_kien"], ev["sau"]["su_kien"]
+                    d_c = ev["chenh_clicks"]
+                    d_i = ev["chenh_impressions"]
+                    kq_nhap = f"{t_c} → {s_c} ({d_c:+d})" + (f" [{ev['so_ngay']}d]" if ev["trang_thai"] != "du" else "")
+                    kq_ht = f"{t_i:,} → {s_i:,} ({d_i:+,d})"
+                    kq_vt = f"{t_p:.1f} → {s_p:.1f}" if (t_p and s_p) else "–"
+                    kq_sk = f"{t_k} → {s_k} ({ev['chenh_su_kien']:+d})"
+                rows_nk.append({
+                    "Ngày": f"{m_['ngay'][8:10]}/{m_['ngay'][5:7]}/{m_['ngay'][:4]}",
+                    "Nguồn": m_["nguon_nhan"],
+                    "URL": m_.get("url") or "Toàn site",
+                    "Hạng mục": m_.get("hang_muc") or "",
+                    "Nội dung tối ưu": m_.get("mo_ta") or "",
+                    f"Nhấp ({so_ngay_ss}d Trước → Sau)": kq_nhap,
+                    "Hiển thị (Trước → Sau)": kq_ht,
+                    "Vị trí TB": kq_vt,
+                    "Sự kiện CTA": kq_sk,
+                    "Chi tiết": m_.get("ghi_chu") or "",
+                })
+            show_table(pd.DataFrame(rows_nk), f"{key_prefix}-nk-tbl")
+            manual_items = [x for x in mocs if x["nguon"] == "thu_cong"]
+            if manual_items:
+                with st.popover("Xoá ghi chú thủ công"):
+                    del_id = st.selectbox(
+                        "Chọn ghi chú muốn xoá",
+                        [x["id"] for x in manual_items],
+                        format_func=lambda i: next(f"{x['ngay']} · {x.get('url') or 'Toàn site'} · {x['mo_ta']}" for x in manual_items if x["id"] == i),
+                        key=f"{key_prefix}-nk-del-sel",
+                    )
+                    if st.button("Xoá ghi chú này", key=f"{key_prefix}-nk-del-btn"):
+                        nk.xoa(del_id)
+                        st.rerun()
+    return anns_for_chart
+
+
+def thanh_xuat_nhanh_trang(ma_phan: str, key_prefix: str, cur_range=None, prev_range=None):
+    """Khung nhỏ gọn ở các trang cho phép xuất nhanh HTML / PDF / Excel hoặc thêm vào báo cáo ghép."""
+    gio = st.session_state.get("gio_ghep_bc")
+    if not isinstance(gio, list):
+        gio = list(pref("gio_ghep_bc", xbc.MAC_DINH_GHEP) or xbc.MAC_DINH_GHEP)
+        st.session_state["gio_ghep_bc"] = gio
+    ten_phan = xbc.CAC_PHAN_GHEP.get(ma_phan, ma_phan)
+    in_cart = ma_phan in gio
+    with st.popover(f"Xuất báo cáo ({len(gio)} phần ghép)"):
+        st.markdown(f"**Xuất nhanh phần: {ten_phan}**")
+        chk = st.checkbox(f"Đưa phần \"{ten_phan}\" vào Báo cáo ghép", value=in_cart, key=f"{key_prefix}-chk-cart")
+        if chk != in_cart:
+            if chk and ma_phan not in gio:
+                gio.append(ma_phan)
+            elif not chk and ma_phan in gio:
+                gio.remove(ma_phan)
+            st.session_state["gio_ghep_bc"] = gio
+            set_pref("gio_ghep_bc", gio)
+            st.rerun()
+        c1, c2 = st.columns(2)
+        if c1.button("Tạo HTML / PDF / Excel mục này", type="primary", width="stretch", key=f"{key_prefix}-prep-btn"):
+            with st.spinner("Đang kết xuất HTML, PDF & Excel…"):
+                res_x = xbc.tao_bao_cao_ghep(
+                    [ma_phan], cur_range=cur_range, prev_range=prev_range, cfg=cfg, site=site,
+                    tieu_de_rieng=f"Báo cáo – {ten_phan}"
+                )
+                pdf_b, pdf_err = xbc.html_sang_pdf(res_x["html"], cfg=cfg)
+                st.session_state[f"{key_prefix}-xbc-cache"] = {
+                    "html": res_x["html"].encode("utf-8"),
+                    "excel": res_x["excel_bytes"],
+                    "pdf": pdf_b,
+                    "pdf_err": pdf_err,
+                    "slug": f"{ma_phan}-{datetime.now():%Y%m%d-%H%M}",
+                }
+        if c2.button(f"Mở Ghép báo cáo ({len(gio)} phần) →", width="stretch", key=f"{key_prefix}-goto-ghep"):
+            st.session_state["_goto_pending"] = ("📑 Báo cáo", {"bc-mo-ghep": True})
+            st.rerun()
+        cached_x = st.session_state.get(f"{key_prefix}-xbc-cache")
+        if cached_x:
+            d1, d2, d3 = st.columns(3)
+            d1.download_button("Tải HTML", cached_x["html"], file_name=f"bao-cao-{cached_x['slug']}.html",
+                               mime="text/html", width="stretch", key=f"{key_prefix}-dl-html")
+            if cached_x.get("pdf"):
+                d2.download_button("Tải PDF", cached_x["pdf"], file_name=f"bao-cao-{cached_x['slug']}.pdf",
+                                   mime="application/pdf", width="stretch", key=f"{key_prefix}-dl-pdf")
+            else:
+                d2.caption(cached_x.get("pdf_err") or "Mở file HTML rồi bấm In / Lưu PDF")
+            d3.download_button("Tải Excel", cached_x["excel"], file_name=f"bao-cao-{cached_x['slug']}.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               width="stretch", key=f"{key_prefix}-dl-xlsx")
+
+
 # ============================================================== Quản lý Đa dự án & Thanh bên
-@st.dialog("➕ Thêm Website / Dự án SEO mới", width="large")
+@st.dialog("Thêm Website / Dự án SEO mới", width="large")
 def them_du_an_dialog():
     st.caption("Mỗi dự án website có kho dữ liệu (`seo.db`), cấu hình (`cau-hinh.yaml`), bộ từ khoá, nhóm URL và báo cáo độc lập. "
                "Bạn có thể chuyển đổi qua lại giữa các website bất kỳ lúc nào ở góc trên thanh bên trái.")
@@ -1237,6 +1450,7 @@ def them_du_an_dialog():
         if err:
             st.error(err)
         else:
+            du_an.chuyen_du_an_state(st.session_state)
             st.cache_data.clear()
             st.session_state["da-chon-select"] = proj["ma"]
             st.rerun()
@@ -1251,7 +1465,7 @@ _cur_du_an = du_an.dang_chon()
 
 with st.sidebar:
     sb1, sb2 = st.columns([1.85, 1.35], vertical_alignment="center")
-    _brand_sub = html_escape(_cur_du_an["ten"] if _cur_du_an else "Đa dự án SEO")
+    _brand_sub = html_escape(_cur_du_an["ten"] if _cur_du_an else ACTIVE_HOST)
     sb1.html(f'<div class="hdr-brand" style="margin-bottom:.3rem"><div class="logo">🔍</div><div><b>Công cụ SEO</b><span>{_brand_sub}</span></div></div>')
     cur_theme = pref("che_do_mau", "light")
     if cur_theme not in ("light", "dark"):
@@ -1281,55 +1495,21 @@ with st.sidebar:
             them_du_an_dialog()
         if sel_ma != _cur_ma:
             du_an.kich_hoat(sel_ma)
+            du_an.chuyen_du_an_state(st.session_state)
+            st.session_state["da-chon-select"] = sel_ma
             st.cache_data.clear()
             st.rerun()
 
     _valid_sites = [k for k, v in cfg["sites"].items() if (v.get("base") or "").strip()] or ["live"]
-    if len(_valid_sites) > 1:
-        site = st.radio("Môi trường", _valid_sites, format_func=lambda k: cfg["sites"][k]["ten"], key="site")
-    else:
-        site = _valid_sites[0]
+    site = st.session_state.get("site") if st.session_state.get("site") in _valid_sites else "live"
+    if site != "live":
+        st.caption(f"🛠 Môi trường: **{cfg['sites'][site]['ten']}**")
     st.html(nav_css())
     if st.session_state.get("nav") not in NAV_ITEMS:
         st.session_state.pop("nav", None)
     page = st.radio("Mục", NAV_ITEMS, key="nav", label_visibility="collapsed")
     st.markdown("---")
     st.html('<div class="hdr-side-note">🔒 Công cụ chỉ <b>đọc</b> website, không sửa gì trên server.</div>')
-
-# Nếu mới tải công cụ về và chưa thiết lập website nào → hiển thị màn hình Khởi tạo dự án đầu tiên
-if du_an.chua_co_website():
-    tieu_de("Chào mừng đến với Công cụ Theo dõi Hiệu quả SEO",
-            "Phiên bản mã nguồn chuẩn chưa gắn sẵn website nào. Hãy điền thông tin website đầu tiên của bạn bên dưới để bắt đầu.")
-    with st.container(border=True, key="card-first-setup"):
-        st.markdown("### 🚀 Thiết lập Website đầu tiên (chỉ mất 30 giây)")
-        st.caption("Bạn có thể thêm nhiều website khác và chuyển đổi qua lại bất kỳ lúc nào ở góc trên thanh bên trái hoặc mục **⚙️ Cài đặt**.")
-        f1, f2 = st.columns(2)
-        w_ten = f1.text_input("1. Tên dự án / Thương hiệu *", placeholder="VD: Website Công ty, Dự án Bất động sản...", key="init-da-ten")
-        w_base = f2.text_input("2. URL trang chủ (Domain chính) *", placeholder="https://ten-mien-cua-ban.com", key="init-da-base")
-        f3, f4 = st.columns(2)
-        w_gsc = f3.text_input("3. Thuộc tính Search Console (tuỳ chọn)",
-                              placeholder="Để trống = tự dùng https://ten-mien.../ (hoặc sc-domain:...)", key="init-da-gsc")
-        w_ga4 = f4.text_input("4. Mã thuộc tính GA4 – Property ID (tuỳ chọn)",
-                              placeholder="VD: 412345678 (lấy trong GA4 › Quản trị › Chi tiết thuộc tính)", key="init-da-ga4")
-        f5, f6 = st.columns(2)
-        w_sk = f5.text_input("5. Sự kiện chuyển đổi chính GA4", value="cta_click",
-                             placeholder="cta_click, purchase, generate_lead...", key="init-da-sk")
-        w_brand = f6.text_input("6. Từ khoá thương hiệu – Regex (tuỳ chọn)",
-                                placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="init-da-brand")
-        w_tc = st.text_area("7. Các trang quan trọng cần ưu tiên theo dõi (mỗi dòng 1 đường dẫn, dùng cho Kiểm tra nhanh & đo tốc độ CWV)",
-                            value="/\n", height=100, key="init-da-tc")
-        if st.button("✅ Lưu thiết lập & Bắt đầu theo dõi Website này", type="primary", width="stretch", key="init-da-submit"):
-            tc_list = [x.strip() for x in w_tc.replace(",", "\n").splitlines() if x.strip()] or ["/"]
-            proj, err = du_an.tao_moi(
-                ten=w_ten, base=w_base, gsc_site_url=w_gsc, ga4_property_id=w_ga4,
-                su_kien_chinh_ga4=w_sk, tu_khoa_thuong_hieu=w_brand, trang_chinh=tc_list
-            )
-            if err:
-                st.error(err)
-            else:
-                st.cache_data.clear()
-                st.rerun()
-    st.stop()
 
 runs = store.list_runs(site)
 
@@ -1339,8 +1519,9 @@ if TRONG_WEBSITE:
     _lr = next((r for r in runs if r["mode"] == "full"), None)
     tieu_de("Website", "Mọi thứ của **bản quét website**: vấn đề, danh sách URL, chi tiết kỹ thuật (ảnh, schema, "
             "chuyển hướng, cấu trúc), so sánh 2 lần quét, cặp VI ↔ EN.\n\nNguồn: **Quét website** – công cụ tự đọc "
-            f"{ACTIVE_HOST}, không có số liệu Google. Quét mới ở 🔍 Quét & lịch sử.",
+            "hdrmerge.com, không có số liệu Google. Quét mới ở 🔍 Quét & lịch sử.",
             tom_tat=(f"Bản quét mới nhất: {ten_ban_quet(_lr)}" if _lr else "Chưa có bản quét toàn site"))
+    thanh_xuat_nhanh_trang("website", "web-xbc")
     page = WEB_TABS[tab_bar(list(WEB_TABS), "web-tab", "web_tab")]
 
 # ============================================================== Tổng quan
@@ -1448,6 +1629,20 @@ if page == "🏠 Tổng quan":
         show_t = [t for t in types if (t["muc_do"] in lv_pick and t["so_url"]) or (not t["so_url"] and t["het"])]
         render_types(show_t, "ov", nguon=f"bản quét {ten_ban_quet(last, ngan=True)}", groups=gr_pick)
 
+        # ---- Cảnh báo Suy giảm nội dung (Content Decay) trên Tổng quan
+        if g:
+            _ov_decay = sg.phan_tich_decay(cfg, so_ngay_moi_ky=14, crawl_run=run)
+            if _ov_decay.get("trang"):
+                with st.container(border=True, key="card-ov-decay"):
+                    dc1, dc2 = st.columns([4.2, 1.4], vertical_alignment="center")
+                    dc1.markdown(
+                        f"**Cảnh báo Suy giảm nội dung (Content Decay): {len(_ov_decay['trang'])} trang**  \n"
+                        + " · ".join(f"`{r['path']}` ({r['xu_huong_nhap']})" for r in _ov_decay["trang"][:4])
+                    )
+                    if dc2.button("Xem Suy giảm", width="stretch", key="ov-goto-decay"):
+                        st.session_state["_goto_pending"] = ("📈 Search Console & GA4", {"gsc-tab__chuyen": f"Suy giảm ({len(_ov_decay['trang'])})"})
+                        st.rerun()
+
         # ---- Khu 4: chi tiết
         tieu_de("So với lần quét trước", sub=True)
         if prev:
@@ -1460,11 +1655,13 @@ if page == "🏠 Tổng quan":
             c2.button("Xem so sánh", width="stretch", on_click=goto, args=("🔄 So sánh 2 lần quét",))
         else:
             st.caption("Chưa có lần quét trước để so.")
-        b1, b2, _ = st.columns([1.4, 1.4, 2.2])
+        b1, b2, b3 = st.columns([1.4, 1.4, 2.2])
         name, data = excel_bytes(last["id"], prev["id"] if prev else None)
         b1.download_button("Tải Excel bản quét", data, file_name=name, width="stretch",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         b2.button("Quét mới / lịch sử", width="stretch", on_click=goto, args=("🔍 Quét & lịch sử",))
+        with b3:
+            thanh_xuat_nhanh_trang("tong_quan", "ov-xbc")
         if site == "live":
             with st.expander("Lịch tự động – lần chạy gần nhất"):
                 auto_panel()
@@ -1505,7 +1702,7 @@ elif page == "🔍 Quét & lịch sử":
         huong_dan("Dán tối đa 50 URL (mỗi dòng một URL hoặc đường dẫn /…). Công cụ quét riêng các trang này, lưu thành "
                    "một bản quét kiểu **Danh sách URL** trong lịch sử, và so với lần quét toàn bộ gần nhất.")
         ltxt = st.text_area("Danh sách URL", key="scan-list", height=120, label_visibility="collapsed",
-                            placeholder=f"{ACTIVE_BASE}/bang-gia/\n/blog/bai-vua-sua/")
+                            placeholder="https://hdrmerge.com/bang-gia/\n/blog/bai-vua-sua/")
         l_ok, l_bad = parse_url_list(ltxt or "", cfg["sites"][site]["base"])
         if l_bad:
             st.warning(f"Bỏ qua {len(l_bad)} dòng không thuộc website đang chọn: " + ", ".join(l_bad[:5]))
@@ -1710,7 +1907,8 @@ elif page == "🌐 VI ↔ EN":
 # ============================================================== Danh sách URL
 elif page == "📄 Danh sách URL":
     tieu_de("Danh sách URL", "Mọi URL của một lần quét. Chọn **bộ xem có sẵn** để lấy ngay danh sách trang cần làm một việc "
-               "(vd. thiếu meta description), hoặc mở *Bộ lọc & cột* để tự lọc. Bấm một dòng để xem đầy đủ, "
+               "(vd. thiếu meta description), mở **Tìm trong mã nguồn & nội dung** để tìm chữ / regex trên toàn site, "
+               "hoặc mở **Lọc thêm & chọn cột** để lọc theo loại trang / ngôn ngữ / chọn cột. Bấm một dòng để xem đầy đủ, "
                "tải Excel đúng danh sách đang xem.")
     if not runs:
         st.info("Chưa có lần quét nào.")
@@ -1719,8 +1917,9 @@ elif page == "📄 Danh sách URL":
     if st.session_state.get("ds-run") not in ids:
         st.session_state["ds-run"] = next((r["id"] for r in runs if r["mode"] == "full"), ids[0])
     _loc = st.container(key="loc-ds")
-    rid = _loc.selectbox("Bản quét", ids, format_func=lambda i: run_label(next(r for r in runs if r["id"] == i)),
-                         key="ds-run")
+    _top_c1, _top_c2, _top_c3 = _loc.columns([1.8, 1.9, 1.5])
+    rid = _top_c1.selectbox("Bản quét", ids, format_func=lambda i: run_label(next(r for r in runs if r["id"] == i)),
+                            key="ds-run")
     run = cached_run(rid)
     df = pages_table(run).reset_index(drop=True)
     if df.empty:
@@ -1754,7 +1953,8 @@ elif page == "📄 Danh sách URL":
                                              ["URL", "Title", "Độ dài title"]),
         "H1 thiếu / nhiều / trùng": (by_codes({"thieu-h1", "nhieu-h1", "h1-rong", "h1-trung"}), None,
                                      ["URL", "H1", "Số H2"]),
-        "Ảnh thiếu alt / lỗi / nặng": (by_codes({"anh-thieu-alt", "anh-alt-rong", "anh-loi", "anh-nang"}), None,
+        "Ảnh thiếu alt / lỗi / nặng": (by_codes({"anh-thieu-alt", "anh-alt-rong", "anh-loi", "anh-nang",
+                                                 "anh-lcp-lazy", "anh-thieu-kich-thuoc", "anh-dinh-dang-cu"}), None,
                                        ["URL", "Ảnh", "Ảnh thiếu alt"]),
         "Nội dung mỏng / gần trùng": (by_codes({"noi-dung-mong", "noi-dung-gan-trung"}), None,
                                       ["URL", "Loại trang", "Số từ"]),
@@ -1772,8 +1972,23 @@ elif page == "📄 Danh sách URL":
         counts[name] = int(df["URL"].map(lambda u: bool(fn(u))).sum()) if fn else (int(mask.sum()) if mask is not None
                                                                                     else len(df))
     remember("ds-view", "ds_bo_xem", "Tất cả URL", list(PRESET))
-    view = _loc.pills("Bộ xem có sẵn", list(PRESET), selection_mode="single", wrap=True, key="ds-view",
-                    format_func=lambda n: f"{n} ({counts[n]})") or "Tất cả URL"
+    if st.session_state.get("ds-view") not in PRESET:
+        st.session_state["ds-view"] = "Tất cả URL"
+    view = _top_c2.selectbox("Bộ xem có sẵn", list(PRESET), key="ds-view",
+                             format_func=lambda n: f"{n} ({counts[n]})") or "Tất cả URL"
+    f_q = _top_c3.text_input("Tìm nhanh URL / Title / Meta / H1", key="ds-q",
+                             placeholder="Gõ hoặc dán URL đầy đủ...")
+    # Chỉ hiển thị các nút bấm nhanh (pills) cho những bộ xem thực sự có URL (> 0) trên 1 dòng gọn gàng
+    active_presets = [n for n in PRESET if n == "Tất cả URL" or counts[n] > 0 or n == view]
+    if len(active_presets) > 1:
+        def _sync_ds_chip():
+            picked = st.session_state.get("ds-view-chip")
+            if picked and picked in PRESET:
+                st.session_state["ds-view"] = picked
+        st.session_state["ds-view-chip"] = view
+        _loc.pills("Bộ lọc nhanh", active_presets, selection_mode="single", wrap=True, key="ds-view-chip",
+                   label_visibility="collapsed", format_func=lambda n: f"{n} ({counts[n]})",
+                   on_change=_sync_ds_chip)
     set_pref("ds_bo_xem", view)
     fn, mask, cols = PRESET[view]
     vdf = df.copy()
@@ -1784,13 +1999,64 @@ elif page == "📄 Danh sách URL":
     elif mask is not None:
         vdf = vdf[mask]
 
+    # ---- Khung tìm kiếm toàn văn trong mã nguồn & nội dung + lưu nhanh thành quy tắc ----
+    from seo import tim_ma_nguon as tmn
+    src_match_urls = None
+    with _loc.expander("Tìm trong mã nguồn & nội dung (tìm chữ / regex toàn site & lưu thành quy tắc)"):
+        s1, s2, s3 = st.columns([2.2, 2.2, 0.9], vertical_alignment="bottom")
+        src_q = s1.text_input("Cụm từ hoặc biểu thức (Regex) cần tìm", key="ds-src-q",
+                              placeholder="VD: 1 triệu tỷ, Merge HDR Brackets, gtag, wp-content/...")
+        src_scopes = s2.multiselect("Phạm vi tìm", list(tmn.PHAM_VI_TIM),
+                                    default=["noi_dung", "title", "meta", "schema"],
+                                    format_func=tmn.PHAM_VI_TIM.get, key="ds-src-scopes")
+        src_rx = s3.checkbox("Dạng Regex", value=False, key="ds-src-rx",
+                             help="Bật để tìm bằng biểu thức chính quy (ví dụ: 4\\s*(mode|chế độ))")
+        u1, u2, u3 = st.columns([1.5, 1.5, 1.5], vertical_alignment="bottom")
+        src_only = u1.text_input("Chỉ áp dụng URL khớp mẫu (tuỳ chọn)", key="ds-src-only", placeholder="VD: ^/blog/")
+        src_skip = u2.text_input("Loại trừ URL khớp mẫu (tuỳ chọn)", key="ds-src-skip", placeholder="VD: ^/en/")
+        src_filter_tbl = u3.checkbox("Lọc luôn bảng URL bên dưới theo kết quả", value=True, key="ds-src-filter")
+        if src_q.strip():
+            res_src = tmn.tim_trong_ban_quet(run, src_q, pham_vi=src_scopes, dung_regex=src_rx,
+                                             chi_url=src_only, tru_url=src_skip)
+            if res_src["loi"]:
+                st.error(res_src["loi"])
+            else:
+                if not res_src["co_html_tho"] and ("noi_dung" in src_scopes or "html" in src_scopes):
+                    st.caption("ℹ️ Bản quét này được tạo trước khi nâng cấp lưu toàn văn HTML nên đang tìm trên "
+                               "Title, Meta, H1, 150 chữ mở bài, chữ neo, alt ảnh, Schema và danh sách link/ảnh. "
+                               "Từ lần quét mới tiếp theo sẽ lưu trọn vẹn 100% chữ & mã nguồn HTML.")
+                kq_list = res_src["ket_qua"]
+                if kq_list:
+                    st.success(f"Tìm thấy **{len(kq_list)}** trang có chứa `{src_q.strip()}`.")
+                    show_table(pd.DataFrame(kq_list), "ds-src-tbl", height=min(40 + 35 * len(kq_list), 320))
+                    if src_filter_tbl:
+                        src_match_urls = res_src["url_khop"]
+                else:
+                    st.info(f"Không có trang nào chứa `{src_q.strip()}` trong phạm vi đã chọn.")
+                    if src_filter_tbl:
+                        src_match_urls = set()
+
+                with st.popover("Lưu thành Quy tắc nội dung tự động"):
+                    st.caption("Lưu cụm từ này vào **⚙️ Cài đặt › Quy tắc nội dung** để tự động kiểm tra ở mọi lần quét sau.")
+                    r_ten = st.text_input("Tên quy tắc *", value=f"Canh cụm từ: {src_q.strip()[:40]}", key="ds-rule-ten")
+                    r_muc = st.selectbox("Mức độ cảnh báo", list(MUC_DO_TEN), format_func=MUC_DO_TEN.get,
+                                         index=1, key="ds-rule-muc")
+                    if st.button("Lưu vào Cài đặt", type="primary", width="stretch", key="ds-rule-save"):
+                        ok_r, msg_r = tmn.them_quy_tac_noi_dung(
+                            ten=r_ten, cum_tu=src_q, pham_vi=src_scopes, muc_do=r_muc,
+                            chi_url=src_only, tru_url=src_skip, dung_regex=src_rx
+                        )
+                        if ok_r:
+                            st.success(msg_r)
+                        else:
+                            st.error(msg_r)
+
     all_cols = list(vdf.columns)
     with _loc.expander("Lọc thêm & chọn cột"):
         f1, f2, f3 = st.columns([3, 1.4, 1.6])
         f_loai = f1.multiselect("Loại trang", LOAI, placeholder="Tất cả loại", key="ds-loai")
         f_lang = f2.pills("Ngôn ngữ", ["VI", "EN"], wrap=True, selection_mode="multi", key="ds-lang") or []
         f_idx = f3.pills("Index", ["index", "noindex"], wrap=True, selection_mode="multi", key="ds-idx") or []
-        f_q = st.text_input("Tìm trong URL / title / meta / H1", key="ds-q")
         VIEWS = {
             "Theo bộ xem": None,
             "Cơ bản": ["URL", "Loại trang", "Ngôn ngữ", "Mã", "Index", "Trong sitemap", "Title", "🔴 Lỗi", "🟡 Cảnh báo"],
@@ -1812,6 +2078,8 @@ elif page == "📄 Danh sách URL":
             set_pref("trang_cot_rieng", show_cols)
         else:
             show_cols = VIEWS[cv] or cols
+    if src_match_urls is not None:
+        vdf = vdf[vdf["URL"].isin(src_match_urls)]
     if f_loai:
         vdf = vdf[vdf["Loại trang"].isin(f_loai)]
     if f_lang:
@@ -1846,7 +2114,70 @@ elif page == "📋 Kết quả chi tiết":
     run = cached_run(chosen["id"])
     t3, t5, t4, t6, t7 = st.tabs(["Ảnh", "Schema", "Chuyển hướng & sitemap", "Cấu trúc", "CSS/JS & link ngoài"])
     with t3:
-        show_table(images_table(run), "images", height=520)
+        huong_dan("Kiểm toán toàn bộ ảnh trên website: dung lượng, định dạng (`WebP`/`AVIF` hay `JPG`/`PNG` cũ), "
+                  "thuộc tính `alt`, `width`/`height` (tránh nhảy bố cục CLS) và ảnh đầu trang gắn `loading=\"lazy\"` (chậm LCP).\n\n"
+                  "Bấm vào bất kỳ dòng ảnh nào trong bảng để **xem hình ảnh thực tế** kèm **danh sách các trang chứa ảnh đó** (bấm mở trang hoặc nhảy sang Hồ sơ trang).")
+        img_df = images_table(run)
+        img_issues = [i for i in run["issues"] if i["nhom"] == "Ảnh"]
+        if not img_df.empty and "Đánh giá SEO" in img_df.columns:
+            ic1, ic2, ic3, ic4 = st.columns([1, 1, 1, 2.2], vertical_alignment="bottom")
+            ic1.metric("Tổng số ảnh", len(img_df))
+            ic2.metric("Đạt chuẩn", int((img_df["Đánh giá SEO"] == "✅ Chuẩn").sum()))
+            ic3.metric("Cần lưu ý", int((img_df["Đánh giá SEO"] != "✅ Chuẩn").sum()))
+            f_img = ic4.pills("Lọc nhanh", ["Tất cả", "Cần lưu ý", "Nặng / Định dạng cũ", "Thiếu alt / kích thước"],
+                              default="Tất cả", key="img-filter-pill") or "Tất cả"
+            if f_img == "Cần lưu ý":
+                img_df = img_df[img_df["Đánh giá SEO"] != "✅ Chuẩn"]
+            elif f_img == "Nặng / Định dạng cũ":
+                img_df = img_df[img_df["Đánh giá SEO"].str.contains("Nặng|WebP|Lỗi", regex=True)]
+            elif f_img == "Thiếu alt / kích thước":
+                img_df = img_df[img_df["Đánh giá SEO"].str.contains("alt|width|lazy", regex=True)]
+        sel_img = show_table(img_df, "images", height=440, return_selected=True, hint=False)
+        if sel_img is not None:
+            img_path = str(sel_img["Ảnh"])
+            base_u = run.get("base", ACTIVE_BASE).rstrip("/")
+            full_img_url = img_path if img_path.startswith("http") else (base_u + img_path)
+            # Tìm tất cả các trang trong bản quét có chứa ảnh này
+            pages_using = []
+            for p_rec in sorted((run.get("pages") or {}).values(), key=lambda x: x.get("path", "")):
+                for im in p_rec.get("images") or []:
+                    im_src = im.get("src") or ""
+                    if im_src == full_img_url or urlparse(im_src).path == img_path:
+                        pages_using.append((p_rec, im))
+                        break
+            with st.container(border=True, key="card-img-preview"):
+                pv1, pv2 = st.columns([1.2, 2.6])
+                with pv1:
+                    st.markdown(f"**Xem trước ảnh** · [{md_escape(img_path)} ↗]({full_img_url})")
+                    st.html(f'<div style="background:repeating-conic-gradient(#e2e8f0 0% 25%, #ffffff 0% 50%) 50% / 16px 16px;'
+                            f'border:1px solid var(--hdr-line);border-radius:8px;padding:10px;text-align:center">'
+                            f'<img src="{html_escape(full_img_url)}" style="max-width:100%;max-height:240px;object-fit:contain;border-radius:4px" '
+                            f'alt="{html_escape(img_path)}"></div>')
+                    st.caption(f"Mã: **{sel_img['Mã']}** · Dung lượng: **{sel_img['Dung lượng (KB)'] or '–'} KB** · "
+                               f"Loại: **{sel_img['Loại']}** · {sel_img['Đánh giá SEO']}")
+                with pv2:
+                    st.markdown(f"**Trang chứa ảnh này ({len(pages_using)} trang):**")
+                    if not pages_using:
+                        st.caption("Không tìm thấy trang chứa ảnh này trong bản quét.")
+                    else:
+                        use_rows = []
+                        for p_rec, im in pages_using:
+                            p_p = p_rec.get("path") or "/"
+                            use_rows.append({
+                                "Trang": p_p,
+                                "Title trang": p_rec.get("title") or "",
+                                "Alt trên trang": im.get("alt") if im.get("co_alt") else "⚠ KHÔNG CÓ ALT",
+                                "Width / Height": ("Có" if im.get("co_kich_thuoc") else "Thiếu") if "co_kich_thuoc" in im else "–",
+                                "Loading": im.get("loading") or "mặc định",
+                                "Vị trí": ("Ảnh đầu nội dung (LCP)" if im.get("vi_tri_anh") == 1
+                                           else ("Nội dung" if im.get("trong_main") else "Ngoài nội dung")),
+                            })
+                        show_table(pd.DataFrame(use_rows), "img-pages-use", height=min(45 + 35 * len(use_rows), 260))
+        else:
+            st.caption("💡 Bấm vào một dòng ảnh bất kỳ trong bảng trên để **xem hình ảnh trực tiếp** và **danh sách các trang chứa ảnh đó**.")
+        if img_issues:
+            with st.expander(f"Xem theo trang có vấn đề về ảnh ({len(img_issues)} mục)"):
+                show_issues(img_issues, "img-iss", default_levels=("loi", "canh_bao", "thong_tin"))
     with t5:
         huong_dan("Kiểm tra theo từng loại schema (trường bắt buộc / nên có), tham chiếu @id, ngày, URL, "
                    "ngôn ngữ, tên thương hiệu, ký tự HTML mã hoá. Không báo thiếu FAQPage / điểm đánh giá (đã chốt không cần).")
@@ -1952,7 +2283,7 @@ elif page == "🔎 Hồ sơ trang":
     with st.container(key="loc-hs-chon"):
         c1, c2, c3 = st.columns([2.6, 2, 1.1])
         q = c1.text_input("Dán URL hoặc gõ một phần đường dẫn", key="hs-q",
-                          placeholder=f"{ACTIVE_BASE}/bang-gia/  hoặc  bang-gia")
+                          placeholder="https://hdrmerge.com/bang-gia/  hoặc  bang-gia")
         f_loai = c2.multiselect("Loại trang", LOAI, key="hs-loai", placeholder="Tất cả loại")
         f_lang = c3.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="hs-lang") or []
         qs = (q or "").strip()
@@ -2055,6 +2386,7 @@ elif page == "🔎 Hồ sơ trang":
             m[1].metric("Lượt hiển thị", i1, delta=i1 - i0 if has0 else None)
             m[2].metric("CTR", f"{c1 / i1 * 100:.1f}%" if i1 else "–")
             vt_metric(m[3], "Vị trí TB", f"{p1:.1f}" if p1 else "–", p1, p0 if has0 else None)
+            anns_hs = render_nhat_ky_seo_expander("hs", url=path, site_code=site, cur_range=cur, last_date=last)
             if not ser:
                 st.caption("Trang chưa có lượt hiển thị nào trên Google trong kỳ này.")
             else:
@@ -2065,11 +2397,11 @@ elif page == "🔎 Hồ sơ trang":
                 u = unit.lower()
                 g1, g2, g3 = st.columns(3)
                 with g1:
-                    st.altair_chart(daily_chart(b, "clicks", f"Lượt nhấp theo {u}"), width="stretch")
+                    st.altair_chart(daily_chart(b, "clicks", f"Lượt nhấp theo {u}", annotations=anns_hs), width="stretch")
                 with g2:
-                    st.altair_chart(daily_chart(b, "impressions", f"Lượt hiển thị theo {u}"), width="stretch")
+                    st.altair_chart(daily_chart(b, "impressions", f"Lượt hiển thị theo {u}", annotations=anns_hs), width="stretch")
                 with g3:
-                    ch_ = daily_chart(pos_rows, "position", f"Vị trí TB theo {u}", reverse=True, fmt=".1f")
+                    ch_ = daily_chart(pos_rows, "position", f"Vị trí TB theo {u}", reverse=True, fmt=".1f", annotations=anns_hs)
                     if ch_ is not None:
                         st.altair_chart(ch_, width="stretch")
             st.markdown("**Từ khoá đưa khách tới trang này**")
@@ -2163,6 +2495,7 @@ elif page == "🔎 Hồ sơ trang":
             except GoogleError as e:
                 st.error(str(e))
     elif tab == "Lịch sử thay đổi":
+        render_nhat_ky_seo_expander("hs-tl", url=path, site_code=site, last_date=last)
         tl, n_hist = timeline(path, site)
         st.caption(f"Trang có trong {n_hist} lần quét. Đối chiếu với biểu đồ Google: lượt nhấp tụt có trùng lúc sửa trang không.")
         show_table(pd.DataFrame(tl), "tt-tl", empty="Chưa có thay đổi nào giữa các lần quét.")
@@ -2455,9 +2788,12 @@ elif page == "⚡ Tốc độ (CWV)":
             st.rerun()
     cwv_detail(site, p_pick, dev_pick, cur_c, src)
 
-    st.download_button("Tải Excel (lần đo mới nhất từng trang)",
-                       export_cwv(cur_c, issues).read_bytes(), file_name=f"cwv-{site}-{datetime.now():%Y%m%d-%H%M}.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    c_dl1, c_dl2 = st.columns([2, 2.2])
+    c_dl1.download_button("Tải Excel (lần đo mới nhất từng trang)",
+                          export_cwv(cur_c, issues).read_bytes(), file_name=f"cwv-{site}-{datetime.now():%Y%m%d-%H%M}.xlsx",
+                          mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+    with c_dl2:
+        thanh_xuat_nhanh_trang("toc_do", "cwv-xbc")
 
 # ============================================================== Search Console & GA4
 elif page == "📈 Search Console & GA4":
@@ -2568,26 +2904,29 @@ elif page == "📈 Search Console & GA4":
                          "(ghi vào checklist GEO hằng tháng, aiVisits).")
     elif an.get("ga4_loi"):
         st.warning(f"GA4: {an['ga4_loi']}")
+    anns_gsc = render_nhat_ky_seo_expander("gsc", url="", site_code=site, cur_range=cur, last_date=last)
     daily = series(d["gsc"]["cur"].get("ngay", []), unit)
     if daily:
         u = unit.lower()
         g1, g2 = st.columns(2)
         with g1:
-            st.altair_chart(daily_chart(daily, "clicks", f"Lượt nhấp theo {u}"), width="stretch")
+            st.altair_chart(daily_chart(daily, "clicks", f"Lượt nhấp theo {u}", annotations=anns_gsc), width="stretch")
         with g2:
-            st.altair_chart(daily_chart(daily, "impressions", f"Lượt hiển thị theo {u}"), width="stretch")
+            st.altair_chart(daily_chart(daily, "impressions", f"Lượt hiển thị theo {u}", annotations=anns_gsc), width="stretch")
         if unit != "Ngày":
             st.caption(f"Mỗi điểm = tổng một {u} (điểm đầu / cuối có thể là {u} chưa trọn).")
 
-    # ---- Tab: 10 phần cũ gom còn 7 tab; tab "Cơ hội" và "Trang & từ khoá" có nút chọn phần con.
-    # gsc_idx = số thứ tự phần cũ (0 Việc cần làm · 1 Cơ hội top 10 · 2 CTR thấp · 3 Tranh từ khoá · 4 Trang · 5 Từ khoá ·
-    # 6 GA4 · 7 Index · 8 GEO tháng · 9 Chuyên sâu) – các khối bên dưới giữ nguyên, chỉ đổi điều kiện.
-    all_iss = sort_issues(an["issues"] + idx_iss)
+    # ---- Tab: 10 phần cũ gom còn 7 tab + tab "Suy giảm (Content Decay)"; tab "Cơ hội" và "Trang & từ khoá" có nút chọn phần con.
+    _full_runs_gsc = [r for r in runs if r["mode"] == "full"]
+    _c_run_gsc = cached_run(_full_runs_gsc[0]["id"]) if _full_runs_gsc else None
+    decay_res = sg.phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=cur[1], crawl_run=_c_run_gsc)
+    all_iss = sort_issues(an["issues"] + idx_iss + (decay_res.get("issues") or []))
     n_ch = len(an["co_hoi"]) + len(an["ctr_thap"]) + len(an["tranh"])
-    gsc_tabs = [f"Việc cần làm ({len(all_iss)})", f"Cơ hội ({n_ch})", "Trang & từ khoá", "GA4", "Index", "GEO tháng",
-                "Chuyên sâu"]
+    n_dc = len(decay_res.get("trang") or [])
+    gsc_tabs = [f"Việc cần làm ({len(all_iss)})", f"Suy giảm ({n_dc})", f"Cơ hội ({n_ch})", "Trang & từ khoá",
+                "GA4", "Index", "GEO tháng", "Chuyên sâu"]
     gsc_tab = tab_bar(gsc_tabs, "gsc-tab", "gsc_tab").split(" (")[0]
-    gsc_idx = {"Việc cần làm": 0, "GA4": 6, "Index": 7, "GEO tháng": 8, "Chuyên sâu": 9}.get(gsc_tab)
+    gsc_idx = {"Việc cần làm": 0, "Suy giảm": 10, "GA4": 6, "Index": 7, "GEO tháng": 8, "Chuyên sâu": 9}.get(gsc_tab)
     if gsc_tab == "Cơ hội":
         # giá trị cố định (1/2/3), số đếm chỉ ở nhãn – để `default` không đổi theo dữ liệu (tránh nuốt lần bấm)
         ten_ = {1: f"Cơ hội top 10 ({len(an['co_hoi'])})", 2: f"CTR thấp ({len(an['ctr_thap'])})",
@@ -2625,14 +2964,14 @@ elif page == "📈 Search Console & GA4":
                     for q, dd in sorted(page_queries(d, pick).items(), key=lambda kv: -kv[1]["impressions"])]
             show_table(pd.DataFrame(rows), "g-page-kw", empty="Trang này chưa có từ khoá trong kỳ.")
     if gsc_idx == 5:
-        hide_brand = st.toggle("Ẩn từ khoá thương hiệu", value=False)
+        hide_brand = st.toggle("Ẩn từ khoá thương hiệu (hdr merge…)", value=False)
         kw = [k for k in an["keywords"] if not (hide_brand and k["thuong_hieu"])]
         show_table(gsc_keywords_table(kw), "g-kw")
     if gsc_idx == 6:
         if not an["ga4"]:
-            st.info(an.get("ga4_loi") or "Chưa có GA4 – điền GA4_PROPERTY_ID trong ⚙️ Cài đặt (hoặc .env) rồi lấy dữ liệu lại.")
+            st.info(an.get("ga4_loi") or "Chưa có GA4 – điền GA4_PROPERTY_ID trong .env rồi lấy dữ liệu lại.")
         else:
-            st.markdown(f"**Kênh** (chỉ {ACTIVE_HOST}, đã lọc lưu lượng nội bộ theo bộ lọc GA4)")
+            st.markdown("**Kênh** (chỉ hdrmerge.com, đã lọc lưu lượng nội bộ theo bộ lọc GA4)")
             show_table(ga4_channels_table(an), "g-kenh", hint=False)
             st.markdown("**Trang đích của khách từ Google**")
             show_table(ga4_organic_table(an), "g-organic", empty="Chưa có phiên nào từ Google.")
@@ -2739,11 +3078,64 @@ elif page == "📈 Search Console & GA4":
         st.markdown(f"[Mở checklist GEO trên claude.ai]({geo.CHECKLIST_URL})")
     if gsc_idx == 9:
         xem_chuyen_sau(cur, prev if so else None, gc)
+    if gsc_idx == 10:
+        huong_dan(
+            "**Phát hiện sớm nội dung suy giảm (Content Decay)**: khác với so sánh 1 kỳ thông thường, công cụ quét qua "
+            "**3 chu kỳ liên tiếp** để tìm các trang hoặc từ khoá có xu hướng giảm đều đặn về lượt nhấp, lượt hiển thị "
+            "hoặc tụt hạng liên tiếp (đã tự động loại trừ trang cố ý noindex và bài mới đăng < 28 ngày).\n\n"
+            "**Việc nên làm khi phát hiện trang suy giảm:**\n"
+            "- Mở trang trong `🔎 Hồ sơ trang` để xem từ khoá nào đang mất hiển thị.\n"
+            "- Cập nhật lại nội dung (Content Refresh): bổ sung thông tin mới, ví dụ thực tế, sửa đoạn mở bài và meta description.\n"
+            "- Tăng cường link nội bộ từ các bài Cluster liên quan trỏ về trang này, sau đó ghi lại vào **Nhật ký tối ưu SEO** để theo dõi phục hồi."
+        )
+        dc_col1, dc_col2 = st.columns([2.2, 2.8], vertical_alignment="center")
+        dc_days = dc_col1.segmented_control("Độ dài mỗi chu kỳ so sánh", [7, 14, 28],
+                                            format_func=lambda k: f"3 chu kỳ × {k} ngày",
+                                            default=14, key="gsc-decay-days") or 14
+        dc_en = dc_col2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="gsc-decay-en")
+        dc_data = sg.phan_tich_decay(cfg, so_ngay_moi_ky=dc_days, end_date=cur[1], crawl_run=_c_run_gsc, bao_gom_en=dc_en)
+        if not dc_data["du_du_lieu"]:
+            st.info("Kho dữ liệu Search Console chưa đủ số ngày lịch sử (cần tối thiểu 15 ngày) để phân tích 3 chu kỳ liên tiếp.")
+        else:
+            k1, k2, k3 = dc_data["ky_1"], dc_data["ky_2"], dc_data["ky_3"]
+            st.caption(
+                f"Đang phân tích **3 chu kỳ liên tiếp** ({dc_data['so_ngay_ky']} ngày/chu kỳ): "
+                f"**Kỳ 1 ({k1[0]:%d/%m}–{k1[1]:%d/%m})** → **Kỳ 2 ({k2[0]:%d/%m}–{k2[1]:%d/%m})** → "
+                f"**Kỳ 3 hiện tại ({k3[0]:%d/%m}–{k3[1]:%d/%m})**"
+            )
+            st.markdown(f"**Trang có xu hướng suy giảm ({len(dc_data['trang'])})**")
+            if not dc_data["trang"]:
+                st.success("Không phát hiện trang nào bị suy giảm liên tiếp qua 3 chu kỳ.")
+            else:
+                show_table(pd.DataFrame([{
+                    "Mức độ": MUC_DO_TEN.get(r["muc_do"], r["muc_do"]),
+                    "Trang": r["path"],
+                    "Loại trang": loai_trang(r["path"]),
+                    "Nhấp (Kỳ 1 → 2 → 3)": r["xu_huong_nhap"],
+                    "Hiển thị (Kỳ 1 → 2 → 3)": r["xu_huong_hien_thi"],
+                    "Vị trí TB (Kỳ 1 → 2 → 3)": r["xu_huong_vi_tri"],
+                    "Dấu hiệu suy giảm": r["ly_do"],
+                    "Việc nên làm": r["goi_y"],
+                } for r in dc_data["trang"]]), "g-decay-pages",
+                    column_config={"Dấu hiệu suy giảm": st.column_config.TextColumn(width="large"),
+                                   "Việc nên làm": st.column_config.TextColumn(width="large")})
+            st.markdown(f"**Từ khoá suy giảm qua 3 chu kỳ ({len(dc_data['tu_khoa'])})**")
+            show_table(pd.DataFrame([{
+                "Từ khoá": r["tu_khoa"],
+                "Trang chính": r["trang"],
+                "Nhấp (Kỳ 1 → 2 → 3)": r["xu_huong_nhap"],
+                "Hiển thị (Kỳ 1 → 2 → 3)": r["xu_huong_hien_thi"],
+                "Vị trí TB (Kỳ 1 → 2 → 3)": r["xu_huong_vi_tri"],
+                "Dấu hiệu": r["ly_do"],
+            } for r in dc_data["tu_khoa"]]), "g-decay-kw", empty="Không có từ khoá nào suy giảm liên tiếp qua 3 chu kỳ.")
 
     xl_name, xl_bytes = google_excel(str(cur[0]), str(cur[1]), cmp, stt["gsc"]["luc"], irun["id"] if irun else None,
                                      prev_a=str(prev[0]) if prev else "", prev_b=str(prev[1]) if prev else "")
-    st.download_button("Tải báo cáo Excel của kỳ này (chọn Tháng trước = báo cáo tháng)", xl_bytes, file_name=xl_name,
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    g_dl1, g_dl2 = st.columns([2.4, 2.2])
+    g_dl1.download_button("Tải báo cáo Excel của kỳ này (chọn Tháng trước = báo cáo tháng)", xl_bytes, file_name=xl_name,
+                          mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+    with g_dl2:
+        thanh_xuat_nhanh_trang("suy_giam" if gsc_idx == 10 else "gsc_ga4", "gsc-xbc", cur_range=cur, prev_range=prev)
 
 # ============================================================== Từ khoá mục tiêu
 elif page == "🎯 Từ khoá":
@@ -2927,7 +3319,7 @@ elif page == "🎯 Từ khoá":
                     op_all.append(r_)
                     op_bo[r_["tu_khoa"]] = bo["ten"]
         with st.container(border=True, key=f"card-bo-{bo['id']}"):
-            st.html(f'<div class="hdr-group"><b>🎯 {html_escape(bo["ten"])}</b>'
+            st.html(f'<div class="hdr-group"><b>{html_escape(bo["ten"])}</b>'
                     f'<span class="hdr-chip">{tt.ten(bo["thi_truong"])}</span>'
                     f'<span class="hdr-chip">Mục tiêu: {tk.MUC_TIEU.get(bo["muc_tieu"], bo["muc_tieu"])}</span>'
                     + (f'<span class="hdr-chip">{nn_tk}: {len(rows_tk)} / {n_bo} từ khoá</span>' if nn_tk != "Cả hai" else "")
@@ -2997,7 +3389,7 @@ elif page == "🎯 Từ khoá":
                                    "Các URL xếp hạng (GSC)": st.column_config.TextColumn(width="large")})
                 multi_kws = [k for k in rows_tk if (k["cur"].get("so_url") or 0) > 1]
                 if multi_kws:
-                    st.markdown(f"**🔗 Chi tiết từ khoá dẫn tới nhiều URL trong GSC ({len(multi_kws)} từ khoá)**")
+                    st.markdown(f"**Chi tiết từ khoá dẫn tới nhiều URL trong GSC ({len(multi_kws)} từ khoá)**")
                     multi_rows = []
                     for k in multi_kws:
                         tot_imp = max(k["cur"]["impressions"], 1)
@@ -3015,7 +3407,7 @@ elif page == "🎯 Từ khoá":
                 if al:
                     show_issues(sort_issues(al), f"tk-al-{bo['id']}", default_levels=("loi", "canh_bao", "thong_tin"))
 
-    with st.expander(f"Chấm điểm on-page theo từ khoá đích ({len(op_all)} từ khoá – mở khi cần)", expanded=False):
+    with st.expander(f"Chấm điểm on-page theo từ khoá đích ({len(op_all)} từ khoá)", expanded=False):
         huong_dan(
             "Mỗi từ khoá được chấm trên **trang đích** của nó (cột Trang đích trong Quản lý bộ từ khoá; chưa đặt thì lấy trang "
             "Google đang xếp cao nhất). 6 mục tính điểm, xếp theo mức quan trọng: H1 · meta description · 100 chữ đầu bài · "
@@ -3057,22 +3449,405 @@ elif page == "🎯 Từ khoá":
             st.caption("Chưa có số liệu cho từ khoá này trong kỳ.")
         else:
             vi_tri_chart(ser, unit, kw_pick)
+    thanh_xuat_nhanh_trang("tu_khoa", "tk-xbc", cur_range=cur, prev_range=prev)
 
 # ============================================================== Theo dõi URL
 elif page == "🔗 Theo dõi URL":
     first, last = data_bounds()
-    tieu_de("Theo dõi URL", "Theo dõi từng URL trên Google & GA4, gom theo **nhóm** – mỗi nhóm chọn một hoặc nhiều thị trường, "
-               "mục tiêu vị trí và **chỉ số chính** (vd. \"Trang bán hàng – VI\" theo Sự kiện chính).\n\n"
-               "- **4 chỉ số xem nhanh** hiện trên hàng thẻ đầu mỗi nhóm (chỉ số chính đứng đầu, viền xanh).\n"
-               "- Bấm **⚙️ Tuỳ chỉnh chỉ số hiển thị** ở mỗi nhóm để bật/tắt thêm chỉ số chuyên sâu (Lượt hiển thị, CTR, "
-               "Thời gian TB trên trang, Phiên truy cập, Tỷ lệ tương tác…) giống báo cáo GA4.\n\n"
-               "Tạo / sửa nhóm: khung **Quản lý nhóm URL**.",
+    tieu_de("Theo dõi URL & Cụm chủ đề", "Theo dõi từng URL trên Google & GA4, gom theo **Nhóm URL** hoặc xây dựng "
+               "**Ma trận Cụm chủ đề (Topic Cluster)** theo chiến lược nội dung riêng.\n\n"
+               "- **Nhóm URL**: gom các trang cùng mục đích (vd. Trang bán hàng, Blog), chọn thị trường, mục tiêu vị trí và **4 chỉ số xem nhanh**.\n"
+               "- **Ma trận Cụm chủ đề (Topic Cluster)**: thiết kế cho **30+ bộ chủ đề**, tách rõ **📌 Bài Pillar**, "
+               "**📂 URL Danh mục (Category)** và **📝 Các bài Cluster**, theo dõi toàn bộ URL, từ khoá, chỉ số theo thời gian "
+               "và kiểm tra liên kết nội bộ 2 chiều trong cụm.",
             tom_tat=(f"Nguồn: Search Console tới {last:%d/%m/%Y} · Hành vi & Sự kiện chính: GA4" if last else None))
     if not last:
         st.info("Chưa có dữ liệu Search Console – vào mục 📈 Search Console & GA4 bấm **Cập nhật từ Google**.")
         st.stop()
     groups = tdu.list_groups()
+    clusters_all = ccd.list_clusters()
     idx_paths = cwv_all_pages(site)
+    url_main_tab = tab_bar([f"Nhóm URL ({len(groups)})", f"Ma trận Cụm chủ đề – Topic Cluster ({len(clusters_all)})"],
+                           "url-main-tab", "url_main_tab")
+
+    if url_main_tab.startswith("Ma trận Cụm chủ đề"):
+        huong_dan(
+            "**Ma trận Cụm chủ đề (Topic Cluster)** – xây dựng và theo dõi chiến lược nội dung (hỗ trợ **30+ chủ đề** gọn gàng):\n"
+            "- **Bài Pillar**: Trang đích chính của chủ đề (vd. trang sản phẩm / Mode hoặc bài hướng dẫn tổng thể).\n"
+            "- **URL Danh mục (Category)**: Đường dẫn tới chuyên mục chứa các bài của chủ đề, bấm mở trực tiếp.\n"
+            "- **Các bài Cluster**: Các bài viết chuyên sâu bổ trợ và đặt link nội bộ trỏ về Bài Pillar.\n"
+            "- **Bộ từ khoá & Chỉ số theo thời gian**: Theo dõi đầy đủ Lượt nhấp, Hiển thị, CTR, Vị trí TB, Sự kiện chính (GA4), "
+            "Thời gian TB trên trang và biểu đồ xu hướng của cả cụm."
+        )
+        sets_tk_all = tk.list_sets()
+        with st.expander("Quản lý Cụm chủ đề" + (f" ({len(clusters_all)} chủ đề)" if clusters_all else ""),
+                         expanded=not clusters_all):
+            tc1, tc2, tc3 = st.tabs(["Tạo bộ chủ đề mới", "Thêm / sửa URL Cluster", "Sửa / xoá bộ chủ đề"])
+            with tc1:
+                r1a, r1b, r1c = st.columns([2.2, 2.2, 1.4])
+                c_ten = r1a.text_input("Tên bộ chủ đề *", key="tc-new-ten",
+                                       placeholder="vd. Chủ đề 01: HDR Merge Bất Động Sản")
+                c_qg = chon_thi_truong_multi("Thị trường mục tiêu (1 hoặc nhiều quốc gia)", "", "tc-new-qg", container=r1b)
+                c_mt = r1c.selectbox("Mục tiêu thứ hạng", list(tk.MUC_TIEU), index=1, format_func=tk.MUC_TIEU.get, key="tc-new-mt")
+
+                r2a, r2b = st.columns(2)
+                with r2a:
+                    pillar_opts = [""] + idx_paths
+                    c_pillar = st.selectbox("Bài Pillar", pillar_opts, key="tc-new-pillar",
+                                            format_func=lambda x: "— chọn từ website hoặc dán URL bên dưới —" if not x else f"{x} · {loai_trang(x)}")
+                    c_pillar_paste = st.text_input("Hoặc dán URL Bài Pillar", key="tc-new-pillar-p",
+                                                   placeholder="https://hdrmerge.com/hdr-merge-pro/")
+                with r2b:
+                    cat_only = [p for p in idx_paths if loai_trang(p) == "Blog – danh mục"]
+                    cat_opts = [""] + cat_only + [p for p in idx_paths if p not in cat_only]
+                    c_cat = st.selectbox("URL Danh mục (Category)", cat_opts, key="tc-new-cat",
+                                         format_func=lambda x: "— chọn chuyên mục hoặc dán URL bên dưới —" if not x else f"{x} · {loai_trang(x)}")
+                    c_cat_paste = st.text_input("Hoặc dán URL Danh mục (Category)", key="tc-new-cat-p",
+                                                placeholder="https://hdrmerge.com/blog/category/hdr-merge/")
+
+                r3a, r3b = st.columns([1.5, 2.5])
+                c_loai_loc = r3a.multiselect("Lọc bài Cluster theo loại trang", LOAI, default=["Bài blog"] if "Bài blog" in LOAI else [],
+                                             key="tc-new-loai")
+                cluster_avail = [p for p in idx_paths if not c_loai_loc or loai_trang(p) in c_loai_loc]
+                c_clusters_sel = r3b.multiselect("Chọn các bài Cluster có sẵn", cluster_avail, key="tc-new-cl-sel",
+                                                 format_func=lambda p: f"{p} · {loai_trang(p)}",
+                                                 placeholder="Gõ để tìm và chọn nhiều bài viết...")
+                c_clusters_paste = st.text_area("Hoặc dán danh sách URL bài Cluster (mỗi dòng 1 URL hoặc cách nhau dấu phẩy)",
+                                                height=80, key="tc-new-cl-paste",
+                                                placeholder="https://hdrmerge.com/blog/bai-1/\nhttps://hdrmerge.com/blog/bai-2/")
+
+                r4a, r4b, r4c = st.columns([1.8, 2.2, 1.6])
+                tk_bo_opts = [0] + [b["id"] for b in sets_tk_all]
+                c_bo_tk = r4a.selectbox("Gắn với Bộ từ khoá", tk_bo_opts, key="tc-new-botk",
+                                        format_func=lambda i: "— không gắn bộ có sẵn —" if i == 0 else next(
+                                            f"{b['ten']} ({b['n']} từ)" for b in sets_tk_all if b["id"] == i))
+                c_tk_rieng = r4b.text_area("Từ khoá riêng của chủ đề này (mỗi dòng 1 từ hoặc cách nhau dấu phẩy)",
+                                           height=68, key="tc-new-tkrieng",
+                                           placeholder="hdr merge bất động sản, ghép ảnh hdr nội thất")
+                c_cs = r4c.selectbox("Chỉ số chính", list(tdu.CHI_SO), index=list(tdu.CHI_SO).index(tdu.CHI_SO_MAC_DINH),
+                                     format_func=tdu.CHI_SO.get, key="tc-new-cs")
+                if st.button("Tạo Bộ chủ đề", type="primary", disabled=not c_ten.strip(), key="tc-new-btn"):
+                    pillar_final = ccd.join_paths([c_pillar, c_pillar_paste])
+                    cat_final = ccd.join_paths([c_cat, c_cat_paste])
+                    cl_final = ccd.parse_paths(list(c_clusters_sel) + [c_clusters_paste])
+                    new_cid = ccd.add_cluster(
+                        ten=c_ten, pillar_url=pillar_final, category_url=cat_final, cluster_urls=cl_final,
+                        thi_truong=c_qg, muc_tieu=c_mt, chi_so_chinh=c_cs, bo_tu_khoa_id=c_bo_tk, tu_khoa_rieng=c_tk_rieng
+                    )
+                    st.session_state["tc-active-id"] = new_cid
+                    st.toast(f"Đã tạo chủ đề \"{c_ten}\"")
+                    st.rerun()
+
+            with tc2:
+                if not clusters_all:
+                    st.caption("Hãy tạo bộ chủ đề đầu tiên ở tab bên cạnh.")
+                else:
+                    sel_cid_u = st.selectbox("Chọn chủ đề", [c["id"] for c in clusters_all], key="tc-ed-u-cid",
+                                             format_func=lambda i: next(f"{c['ten']} ({c['so_cluster']} bài Cluster)" for c in clusters_all if c["id"] == i))
+                    cur_c_u = next(c for c in clusters_all if c["id"] == sel_cid_u)
+                    have_cl = cur_c_u["clusters"]
+                    avail_cl = [p for p in idx_paths if p not in have_cl and p not in cur_c_u["pillars"] and p not in cur_c_u["categories"]]
+                    u_add_sel = st.multiselect("Chọn thêm bài Cluster từ website", avail_cl, key=f"tc-u-add-{sel_cid_u}",
+                                               format_func=lambda p: f"{p} · {loai_trang(p)}")
+                    u_add_paste = st.text_area("Hoặc dán nhanh danh sách URL bài Cluster", height=72, key=f"tc-u-paste-{sel_cid_u}",
+                                               placeholder="Mỗi dòng 1 URL hoặc cách nhau dấu phẩy...")
+                    to_add_cl = [p for p in ccd.parse_paths(list(u_add_sel) + [u_add_paste]) if p not in have_cl]
+                    if st.button(f"Thêm {len(to_add_cl)} bài Cluster" if to_add_cl else "Thêm bài Cluster",
+                                 type="primary", disabled=not to_add_cl, key=f"tc-u-add-btn-{sel_cid_u}"):
+                        ccd.add_cluster_urls(sel_cid_u, to_add_cl)
+                        st.toast(f"Đã thêm {len(to_add_cl)} bài Cluster")
+                        st.rerun()
+                    if have_cl:
+                        st.markdown(f"**Danh sách bài Cluster hiện có ({len(have_cl)})** – tích ô Xoá hoặc sửa đường dẫn rồi bấm Lưu")
+                        ed_cl = st.data_editor(
+                            pd.DataFrame([{"Xoá": False, "URL Cluster": p} for p in have_cl]),
+                            hide_index=True, width="stretch", num_rows="dynamic", key=f"tc-u-ed-{sel_cid_u}",
+                            column_config={"Xoá": st.column_config.CheckboxColumn(width="small"),
+                                           "URL Cluster": st.column_config.TextColumn(width="large", required=True)},
+                        )
+                        if st.button("Lưu danh sách bài Cluster", key=f"tc-u-save-{sel_cid_u}"):
+                            kept = [str(r["URL Cluster"]).strip() for _, r in ed_cl.iterrows()
+                                    if not r.get("Xoá") and str(r.get("URL Cluster") or "").strip()]
+                            ccd.replace_cluster_urls(sel_cid_u, kept)
+                            st.toast("Đã cập nhật danh sách bài Cluster")
+                            st.rerun()
+
+            with tc3:
+                if not clusters_all:
+                    st.caption("Chưa có bộ chủ đề nào.")
+                else:
+                    ed_cid = st.selectbox("Chọn chủ đề cần sửa / xoá", [c["id"] for c in clusters_all], key="tc-ed-cid",
+                                          format_func=lambda i: next(c["ten"] for c in clusters_all if c["id"] == i))
+                    ec = next(c for c in clusters_all if c["id"] == ed_cid)
+                    e1, e2, e3 = st.columns([2.2, 2.2, 1.4])
+                    e_ten = e1.text_input("Tên chủ đề", value=ec["ten"], key=f"tc-eten-{ed_cid}")
+                    e_qg = chon_thi_truong_multi("Thị trường mục tiêu", ec["thi_truong"], f"tc-eqg-{ed_cid}", container=e2)
+                    e_mt = e3.selectbox("Mục tiêu", list(tk.MUC_TIEU),
+                                        index=list(tk.MUC_TIEU).index(ec["muc_tieu"]) if ec["muc_tieu"] in tk.MUC_TIEU else 1,
+                                        format_func=tk.MUC_TIEU.get, key=f"tc-emt-{ed_cid}")
+                    e4, e5 = st.columns(2)
+                    e_pil = e4.text_input("Bài Pillar (URL hoặc đường dẫn, cách nhau dấu phẩy)",
+                                          value=ec.get("pillar_url") or "", key=f"tc-epil-{ed_cid}")
+                    e_cat = e5.text_input("URL Danh mục (Category)",
+                                          value=ec.get("category_url") or "", key=f"tc-ecat-{ed_cid}")
+                    e6, e7, e8 = st.columns([1.8, 2.2, 1.6])
+                    tk_bo_opts = [0] + [b["id"] for b in sets_tk_all]
+                    cur_bid = int(ec.get("bo_tu_khoa_id") or 0)
+                    e_botk = e6.selectbox("Bộ từ khoá liên kết", tk_bo_opts,
+                                          index=tk_bo_opts.index(cur_bid) if cur_bid in tk_bo_opts else 0,
+                                          format_func=lambda i: "— không gắn —" if i == 0 else next(
+                                              f"{b['ten']} ({b['n']} từ)" for b in sets_tk_all if b["id"] == i),
+                                          key=f"tc-ebotk-{ed_cid}")
+                    e_tkr = e7.text_area("Từ khoá riêng của chủ đề", value=ec.get("tu_khoa_rieng") or "",
+                                         height=68, key=f"tc-etkr-{ed_cid}")
+                    cs_cur = ec.get("chi_so_chinh") if ec.get("chi_so_chinh") in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
+                    e_cs = e8.selectbox("Chỉ số chính", list(tdu.CHI_SO), index=list(tdu.CHI_SO).index(cs_cur),
+                                        format_func=tdu.CHI_SO.get, key=f"tc-ecs-{ed_cid}")
+                    b_luu, b_xoa = st.columns([1.4, 3])
+                    if b_luu.button("Lưu thay đổi chủ đề", type="primary", key=f"tc-esave-{ed_cid}"):
+                        ccd.update_cluster(
+                            ed_cid, ten=e_ten, pillar_url=e_pil, category_url=e_cat, thi_truong=e_qg,
+                            muc_tieu=e_mt, chi_so_chinh=e_cs, bo_tu_khoa_id=e_botk, tu_khoa_rieng=e_tkr
+                        )
+                        st.toast("Đã cập nhật bộ chủ đề")
+                        st.rerun()
+                    sure_del = b_xoa.checkbox(f"Xác nhận xoá chủ đề \"{ec['ten']}\"", key=f"tc-edel-ok-{ed_cid}")
+                    if b_xoa.button("Xoá chủ đề", disabled=not sure_del, key=f"tc-edel-btn-{ed_cid}"):
+                        ccd.delete_cluster(ed_cid)
+                        st.rerun()
+
+        if not clusters_all:
+            st.info("Chưa có Bộ chủ đề (Topic Cluster) nào. Hãy mở khung **Quản lý Cụm chủ đề** phía trên để tạo bộ chủ đề đầu tiên theo chiến lược nội dung của bạn.")
+            st.stop()
+
+        cur_tc, prev_tc, unit_tc, nn_tc = ky_card("tc", nn=True)
+        full_runs_tc = [r for r in runs if r["mode"] == "full"]
+        crawl_tc = cached_run(full_runs_tc[0]["id"]) if full_runs_tc else None
+        base_tc = cfg["sites"][site]["base"].rstrip("/")
+
+        # Tính toán tổng hợp cho toàn bộ các chủ đề (hỗ trợ mượt 30+ chủ đề trong 1 bảng Master)
+        all_analyses = [ccd.phan_tich_cum(c, cur_tc, prev_tc, crawl_tc) for c in clusters_all]
+
+        tieu_de(f"Bảng Tổng quan các Cụm chủ đề ({len(clusters_all)} chủ đề)", sub=True,
+                tom_tat="Bấm chọn một dòng chủ đề trong bảng (hoặc chọn ở ô tìm nhanh bên dưới) để mở hồ sơ chi tiết của chủ đề đó.")
+        master_rows = []
+        for an_c in all_analyses:
+            c_info = an_c["cluster"]
+            sm_u = an_c["tom_tat_url"]
+            sm_k = an_c["tom_tat_tk"]
+            lk_i = an_c["lien_ket"]
+            cu_u, pr_u = sm_u["cur"], sm_u["prev"]
+            d_clk = (cu_u["clicks"] - pr_u["clicks"]) if prev_tc else None
+            master_rows.append({
+                "Chủ đề": c_info["ten"],
+                "Bài Pillar": ", ".join(c_info["pillars"]) or "— chưa đặt —",
+                "URL Danh mục (Category)": ", ".join(c_info["categories"]) or "—",
+                "Số bài Cluster": c_info["so_cluster"],
+                "Link Cluster → Pillar": f"{lk_i['da_link_pillar']} / {lk_i['so_cluster']}" if lk_i["so_cluster"] else "–",
+                "Từ khoá đạt Top": f"{sm_k['cur']['dat']} / {sm_k['n']}" if sm_k["n"] else "–",
+                "Lượt nhấp (GSC)": cu_u["clicks"],
+                "So kỳ trước": (f"{d_clk:+d}" if d_clk is not None else "–"),
+                "Lượt hiển thị": cu_u["impressions"],
+                "Vị trí TB": round(cu_u["vi_tri"], 1) if cu_u["vi_tri"] else None,
+                "Sự kiện chính (GA4)": cu_u["su_kien"],
+                "Thời gian TB": tdu.fmt_thoi_gian(cu_u["thoi_gian_tb"]) if cu_u.get("phien") else "–",
+            })
+        master_df = so_hoa(pd.DataFrame(master_rows), ["Vị trí TB", "Sự kiện chính (GA4)"])
+        _, sel_master_idx = show_table(
+            master_df, "tc-master-tbl", return_selected=True,
+            height=min(50 + 35 * len(master_df), 420),
+            column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
+        )
+        if sel_master_idx is not None and 0 <= sel_master_idx < len(clusters_all):
+            picked_cid = clusters_all[sel_master_idx]["id"]
+            if st.session_state.get("tc-active-id") != picked_cid:
+                st.session_state["tc-active-id"] = picked_cid
+
+        # ---- Khu vực xem chi tiết 1 Bộ chủ đề (Selectbox có tìm kiếm nhanh trong 30+ chủ đề)
+        cids_list = [c["id"] for c in clusters_all]
+        if st.session_state.get("tc-active-id") not in cids_list:
+            st.session_state["tc-active-id"] = cids_list[0]
+        active_cid = st.selectbox(
+            f"Chọn Cụm chủ đề để xem chi tiết ({len(clusters_all)} chủ đề)",
+            cids_list, key="tc-active-id",
+            format_func=lambda i: next(
+                f"{c['ten']}  ·  Pillar: {', '.join(c['pillars']) or '–'}  ·  Category: {', '.join(c['categories']) or '–'}  ·  {c['so_cluster']} bài Cluster"
+                for c in clusters_all if c["id"] == i
+            ),
+        )
+        active_an = next(a for a in all_analyses if a["cluster"]["id"] == active_cid)
+        ac = active_an["cluster"]
+        sm_u = active_an["tom_tat_url"]
+        c_u, p_u = sm_u["cur"], sm_u["prev"]
+        lk_i = active_an["lien_ket"]
+
+        with st.container(border=True, key=f"card-tc-detail-{active_cid}"):
+            hd1, hd2 = st.columns([4.4, 1.4], vertical_alignment="center")
+            hd1.html(
+                f'<div class="hdr-group"><b>{html_escape(ac["ten"])}</b>'
+                f'<span class="hdr-chip">{tt.ten(ac["thi_truong"])}</span>'
+                f'<span class="hdr-chip">Mục tiêu: Top {ac["muc_tieu"]}</span>'
+                f'<span class="hdr-chip">Tổng: {ac["n"]} URL ({len(ac["pillars"])} Pillar · {len(ac["categories"])} Category · {ac["so_cluster"]} Cluster)</span>'
+                f'<span class="hdr-chip">Liên kết về Pillar: {lk_i["da_link_pillar"]}/{lk_i["so_cluster"]} bài Cluster</span>'
+                '</div>'
+            )
+            cs_ac = ac.get("chi_so_chinh") if ac.get("chi_so_chinh") in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
+            hien_thi_ac = tdu.get_chi_so_hien_thi(ac)
+            with hd2.popover("Tuỳ chỉnh chỉ số"):
+                pick_cs_tc = st.selectbox("Chỉ số chính (đứng đầu)", list(tdu.CHI_SO),
+                                          index=list(tdu.CHI_SO).index(cs_ac),
+                                          format_func=tdu.CHI_SO.get, key=f"tc-pop-cs-{active_cid}")
+                other_tc = [k for k in tdu.CHI_SO if k != pick_cs_tc]
+                def_otc = [k for k in hien_thi_ac if k != pick_cs_tc and k in other_tc]
+                if len(def_otc) < 3:
+                    for k_ in tdu.mac_dinh_hien_thi(pick_cs_tc):
+                        if k_ != pick_cs_tc and k_ not in def_otc:
+                            def_otc.append(k_)
+                pick_otc = st.multiselect("Các chỉ số theo dõi thêm", other_tc, default=def_otc,
+                                          format_func=tdu.CHI_SO.get, key=f"tc-pop-ht-{active_cid}")
+                if st.button("Lưu hiển thị chủ đề này", type="primary", key=f"tc-pop-save-{active_cid}"):
+                    ccd.set_chi_so_hien_thi(active_cid, pick_cs_tc, [pick_cs_tc] + pick_otc)
+                    st.rerun()
+
+            # ---- Hiển thị TÁCH RIÊNG: Bài Pillar & URL Danh mục (Category) dẫn thẳng tới danh mục đó
+            p_col, cat_col = st.columns(2)
+            with p_col.container(border=True, key=f"card-tc-pil-{active_cid}"):
+                st.markdown("**Bài Pillar**")
+                if not ac["pillars"]:
+                    st.caption("Chưa đặt bài Pillar – thêm ở Quản lý Cụm chủ đề › Sửa bộ chủ đề.")
+                else:
+                    for pl in ac["pillars"]:
+                        pl_stat = next((r["cur"] for r in active_an["rows_url"] if r["path"] == pl), {})
+                        pl_title = (lk_i["chi_tiet"].get(pl) or {}).get("title") or ""
+                        st.markdown(
+                            f"- **[`{pl}`]({base_tc}{pl})**  [↗ Mở trang đích]({base_tc}{pl})  \n"
+                            + (f"  *{md_escape(pl_title)}*  \n" if pl_title else "")
+                            + f"  Nhấp: **{pl_stat.get('clicks', 0):,}** · Hiển thị: **{pl_stat.get('impressions', 0):,}** · "
+                            + f"Vị trí TB: **{pl_stat['position']:.1f}**" if pl_stat.get("position") else
+                            f"- **[`{pl}`]({base_tc}{pl})**  [↗ Mở trang đích]({base_tc}{pl}) · Nhấp: **{pl_stat.get('clicks', 0)}**"
+                        )
+            with cat_col.container(border=True, key=f"card-tc-cat-{active_cid}"):
+                st.markdown("**URL Danh mục (Category)**")
+                if not ac["categories"]:
+                    st.caption("Chưa đặt URL Danh mục (Category) – thêm ở Quản lý Cụm chủ đề › Sửa bộ chủ đề.")
+                else:
+                    for ct_p in ac["categories"]:
+                        ct_stat = next((r["cur"] for r in active_an["rows_url"] if r["path"] == ct_p), {})
+                        ct_title = (lk_i["chi_tiet"].get(ct_p) or {}).get("title") or ""
+                        st.markdown(
+                            f"- **[`{ct_p}`]({base_tc}{ct_p})**  [**↗ Mở danh mục Category này**]({base_tc}{ct_p})  \n"
+                            + (f"  *{md_escape(ct_title)}*  \n" if ct_title else "")
+                            + f"  Nhấp: **{ct_stat.get('clicks', 0):,}** · Hiển thị: **{ct_stat.get('impressions', 0):,}** · "
+                            + (f"Vị trí TB: **{ct_stat['position']:.1f}**" if ct_stat.get("position") else "Chưa có vị trí TB")
+                        )
+
+            # ---- 4 thẻ chỉ số xem nhanh của toàn Cụm chủ đề
+            the_tc = {
+                "su_kien": lambda col: col.metric("Sự kiện chính", c_u["su_kien"], delta=doi(c_u["su_kien"], p_u["su_kien"] if prev_tc else None)),
+                "nguoi_bam": lambda col: col.metric("Người bấm sự kiện", c_u["nguoi_bam"], delta=doi(c_u["nguoi_bam"], p_u["nguoi_bam"] if prev_tc else None)),
+                "clicks": lambda col: col.metric("Lượt nhấp (Cả cụm)", f"{c_u['clicks']:,}", delta=doi(c_u["clicks"], p_u["clicks"] if prev_tc else None)),
+                "impressions": lambda col: col.metric("Lượt hiển thị (Cả cụm)", f"{c_u['impressions']:,}", delta=doi(c_u["impressions"], p_u["impressions"] if prev_tc else None)),
+                "ctr": lambda col: col.metric("CTR %", f"{c_u['ctr']:.1f}%", delta=f"{c_u['ctr'] - p_u['ctr']:+.1f} điểm %" if (prev_tc and p_u.get("impressions")) else None),
+                "dat": lambda col: col.metric(f"URL đạt top {ac['muc_tieu']}", f"{c_u['dat']} / {sm_u['n']}", delta=doi(c_u["dat"], p_u["dat"] if prev_tc else None)),
+                "vi_tri": lambda col: vt_metric(col, "Vị trí TB", f"{c_u['vi_tri']:.1f}" if c_u["vi_tri"] else "–", c_u["vi_tri"], p_u["vi_tri"] if prev_tc else None),
+                "thoi_gian_tb": lambda col: col.metric("Thời gian TB trên trang", tdu.fmt_thoi_gian(c_u["thoi_gian_tb"]),
+                                                       delta=f"{c_u['thoi_gian_tb'] - p_u['thoi_gian_tb']:+.0f}s" if (prev_tc and p_u.get("phien") and c_u.get("phien")) else None),
+                "phien": lambda col: col.metric("Phiên truy cập (GA4)", f"{c_u['phien']:,}", delta=doi(c_u["phien"], p_u["phien"] if (prev_tc and p_u.get("phien")) else None)),
+                "ty_le_tuong_tac": lambda col: col.metric("Tỷ lệ tương tác", f"{c_u['ty_le_tuong_tac']:.1f}%" if c_u.get("phien") else "–",
+                                                          delta=f"{c_u['ty_le_tuong_tac'] - p_u['ty_le_tuong_tac']:+.1f} điểm %" if (prev_tc and p_u.get("phien") and c_u.get("phien")) else None),
+            }
+            q4_tc = (hien_thi_ac + [k for k in tdu.mac_dinh_hien_thi(cs_ac) if k not in hien_thi_ac])[:4]
+            m_tc = st.columns(4)
+            with m_tc[0].container(key=f"card-cs-tc-{active_cid}"):
+                the_tc[q4_tc[0]](st)
+            for col_, k_ in zip(m_tc[1:], q4_tc[1:4]):
+                the_tc[k_](col_)
+
+            # ---- Biểu đồ theo thời gian của cả Cụm chủ đề
+            ser_tc = ccd.cluster_series(ac["tat_ca_url"], *cur_tc, ac["thi_truong"], unit=unit_tc)
+            if ser_tc:
+                u_lbl = unit_tc.lower()
+                ch1, ch2, ch3 = st.columns(3)
+                with ch1:
+                    st.altair_chart(daily_chart(ser_tc, "clicks", f"Lượt nhấp cụm theo {u_lbl}"), width="stretch")
+                with ch2:
+                    st.altair_chart(daily_chart(ser_tc, "impressions", f"Hiển thị cụm theo {u_lbl}"), width="stretch")
+                with ch3:
+                    pos_ch = daily_chart(ser_tc, "position", f"Vị trí TB cụm theo {u_lbl}", reverse=True, fmt=".1f")
+                    if pos_ch is not None:
+                        st.altair_chart(pos_ch, width="stretch")
+
+            # ---- Bảng chi tiết tất cả URL trong cụm (Pillar, Category, Cluster) + Kiểm tra link nội bộ
+            st.markdown(f"**Bảng theo dõi tất cả URL trong cụm ({len(active_an['rows_url'])} URL: Pillar, Category & Cluster)**")
+            vt_order = {"pillar": 0, "category": 1, "cluster": 2}
+            url_tc_rows = []
+            for r in sorted(active_an["rows_url"], key=lambda x: (vt_order.get(x["vai_tro"], 9), -x["cur"]["clicks"])):
+                if nn_tc != "Cả hai" and ngon_ngu(r["path"]) != nn_tc.lower():
+                    continue
+                lk_status = "Trang đích Pillar" if r["vai_tro"] == "pillar" else (
+                    "✅ Đã trỏ về Pillar" if r["link_toi_pillar"] else "🔴 Chưa link về Pillar"
+                )
+                row_d = {
+                    "Vai trò": r["vai_tro_nhan"],
+                    "URL": r["path"],
+                    "Link → Pillar": lk_status,
+                    "Anchor text về Pillar": r.get("anchor_pillar") or "–",
+                    "Nhận link từ Pillar/Category": "✅ Có" if r.get("nhan_tu_pillar_cat") else "⚪ Chưa",
+                }
+                for code_m in hien_thi_ac:
+                    if code_m == "su_kien":
+                        row_d["Sự kiện chính"] = r["cur"]["su_kien"]
+                    elif code_m == "nguoi_bam":
+                        row_d["Người bấm sự kiện"] = r["cur"]["nguoi_bam"]
+                    elif code_m == "clicks":
+                        row_d["Lượt nhấp"] = r["cur"]["clicks"]
+                        if prev_tc:
+                            row_d["Nhấp kỳ trước"] = r["prev"]["clicks"]
+                    elif code_m == "impressions":
+                        row_d["Lượt hiển thị"] = r["cur"]["impressions"]
+                    elif code_m == "ctr":
+                        row_d["CTR %"] = r["cur"]["ctr"] if r["cur"]["impressions"] else None
+                    elif code_m == "vi_tri":
+                        row_d["Vị trí"] = round(r["cur"]["position"], 1) if r["cur"]["position"] else None
+                        if prev_tc:
+                            row_d["Kỳ trước"] = round(r["prev"]["position"], 1) if r["prev"]["position"] else None
+                    elif code_m == "dat":
+                        row_d["Đạt"] = "✅" if r["cur"]["position"] and r["cur"]["position"] <= ac["muc_tieu"] else ""
+                    elif code_m == "thoi_gian_tb":
+                        row_d["Thời gian TB"] = tdu.fmt_thoi_gian(r["cur"]["thoi_gian_tb"]) if r["cur"]["phien"] else "–"
+                    elif code_m == "phien":
+                        row_d["Phiên (GA4)"] = r["cur"]["phien"]
+                    elif code_m == "ty_le_tuong_tac":
+                        row_d["Tương tác %"] = r["cur"]["ty_le_tuong_tac"] if r["cur"]["phien"] else None
+                url_tc_rows.append(row_d)
+            show_table(so_hoa(pd.DataFrame(url_tc_rows), ["Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %"]),
+                       f"tc-urls-tbl-{active_cid}",
+                       column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
+                                      "Kỳ trước": st.column_config.NumberColumn(format="%.1f")})
+
+            # ---- Bảng theo dõi Từ khoá của Cụm chủ đề
+            st.markdown(f"**Từ khoá thuộc Cụm chủ đề ({len(active_an['rows_tk'])} từ khoá)**")
+            if not active_an["rows_tk"]:
+                st.caption("Chưa gắn Bộ từ khoá hoặc nhập Từ khoá riêng cho chủ đề này – vào Quản lý Cụm chủ đề › Sửa bộ chủ đề để thêm.")
+            else:
+                kw_tc_rows = []
+                for k in active_an["rows_tk"]:
+                    kw_tc_rows.append({
+                        "Từ khoá": k["tu_khoa"],
+                        "Vị trí": round(k["cur"]["position"], 1) if k["cur"]["position"] else None,
+                        "Kỳ trước": round(k["prev"]["position"], 1) if k["prev"].get("position") else None,
+                        "Đạt": "✅" if k["cur"]["position"] and k["cur"]["position"] <= ac["muc_tieu"] else "",
+                        "Lượt nhấp": k["cur"]["clicks"],
+                        "Lượt hiển thị": k["cur"]["impressions"],
+                        "Trang đang xếp hạng (GSC)": k["cur"]["top_page"] or "–",
+                        "Trang đích": k.get("trang_dich") or "",
+                    })
+                show_table(so_hoa(pd.DataFrame(kw_tc_rows), ["Vị trí", "Kỳ trước"]), f"tc-kw-tbl-{active_cid}",
+                           column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
+                                          "Kỳ trước": st.column_config.NumberColumn(format="%.1f")})
+        thanh_xuat_nhanh_trang("topic_cluster", "tc-xbc", cur_range=cur_tc, prev_range=prev_tc)
+        st.stop()
+
     with st.expander("Quản lý nhóm URL" + (f" ({len(groups)} nhóm)" if groups else ""), expanded=not groups):
         u1, u2, u3, u4 = st.tabs(["Tạo nhanh nhóm gợi ý", "Tạo nhóm", "Thêm / sửa / xoá URL", "Sửa / xoá nhóm"])
         with u1:
@@ -3202,7 +3977,7 @@ elif page == "🔗 Theo dõi URL":
         c_, p_ = sm["cur"], sm["prev"]
         with st.container(border=True, key=f"card-urlg-{grp['id']}"):
             hd1, hd2 = st.columns([4.4, 1.4], vertical_alignment="center")
-            hd1.html(f'<div class="hdr-group"><b>🔗 {html_escape(grp["ten"])}</b>'
+            hd1.html(f'<div class="hdr-group"><b>{html_escape(grp["ten"])}</b>'
                      f'<span class="hdr-chip">{tt.ten(grp["thi_truong"])}</span>'
                      f'<span class="hdr-chip">Mục tiêu: {tk.MUC_TIEU.get(grp["muc_tieu"], grp["muc_tieu"])}</span>'
                      f'<span class="hdr-chip">Chỉ số chính: {tdu.CHI_SO[cs]}</span>'
@@ -3210,7 +3985,7 @@ elif page == "🔗 Theo dõi URL":
                      + (f'<span class="hdr-chip">{nn_url}: {len(paths_g)} / {len(paths_all_g)} URL</span>'
                         if nn_url != "Cả hai" else "")
                      + (f'<span class="hdr-chip">⚠️ {len(al)} cảnh báo</span>' if al else "") + "</div>")
-            with hd2.popover("⚙️ Tuỳ chỉnh chỉ số"):
+            with hd2.popover("Tuỳ chỉnh chỉ số"):
                 st.markdown("**Chọn các chỉ số hiển thị** (4 chỉ số đầu tiên hiện trên thẻ xem nhanh, toàn bộ hiện trong bảng chi tiết giống GA4):")
                 pick_cs_main = st.selectbox("Chỉ số chính (đứng đầu)", list(tdu.CHI_SO),
                                             index=list(tdu.CHI_SO).index(cs),
@@ -3344,6 +4119,7 @@ elif page == "🔗 Theo dõi URL":
             st.caption("URL chưa có lượt hiển thị nào trong kỳ (trên thị trường này).")
         else:
             vi_tri_chart(ser, unit, up)
+    thanh_xuat_nhanh_trang("nhom_url", "url-xbc", cur_range=cur, prev_range=prev)
 
 # ============================================================== Báo cáo
 elif page == "📑 Báo cáo":
@@ -3403,6 +4179,101 @@ elif page == "📑 Báo cáo":
         period_data.clear()
         st.toast("Đã đồng bộ Google & cập nhật: " + (", ".join(done) if done else "đã kiểm tra đầy đủ"))
         st.rerun()
+
+    # ---------- Ghép báo cáo nhiều trang (HTML · PDF · Excel · Gửi Email)
+    _gio_bc = st.session_state.get("gio_ghep_bc")
+    if not isinstance(_gio_bc, list):
+        _gio_bc = list(pref("gio_ghep_bc", xbc.MAC_DINH_GHEP) or xbc.MAC_DINH_GHEP)
+        st.session_state["gio_ghep_bc"] = _gio_bc
+    _mo_ghep = bool(st.session_state.pop("bc-mo-ghep", False))
+    with st.expander(f"Ghép báo cáo nhiều trang ({len(_gio_bc)} phần)", expanded=_mo_ghep):
+        huong_dan(
+            "**Ghép kết quả của nhiều trang thành 1 bản báo cáo hoàn chỉnh duy nhất**:\n"
+            "- **File HTML độc lập**: Mở trực tiếp trên mọi trình duyệt máy tính / điện thoại không cần cài phần mềm, có sẵn bảng biểu và nút In PDF.\n"
+            "- **File PDF chuẩn A4**: Tạo tự động từ bố cục báo cáo, sẵn sàng đính kèm gửi khách hàng / cấp trên.\n"
+            "- **File Excel đa sheet**: Mỗi phần được chọn sẽ nằm ở một sheet riêng biệt trong cùng 1 file `.xlsx`.\n"
+            "- **Gửi thẳng qua Email**: Gửi ngay bản báo cáo tổng hợp này (kèm file HTML & PDF) tới danh sách người nhận đã cài trong `⚙️ Cài đặt › Thông báo Email / Telegram`."
+        )
+        g_all_keys = list(xbc.CAC_PHAN_GHEP.keys())
+        g_sel_default = [k for k in _gio_bc if k in g_all_keys] or list(xbc.MAC_DINH_GHEP)
+        g_chon = st.multiselect(
+            "Các trang / hạng mục muốn đưa vào Báo cáo tổng hợp (theo đúng thứ tự chọn)",
+            g_all_keys,
+            default=g_sel_default,
+            format_func=lambda k: xbc.CAC_PHAN_GHEP.get(k, k),
+            key="bc-ghep-sections",
+        )
+        if g_chon != _gio_bc:
+            st.session_state["gio_ghep_bc"] = g_chon
+            set_pref("gio_ghep_bc", g_chon)
+        gc1, gc2, gc3 = st.columns([1.6, 1.8, 2.2])
+        g_first, g_last = data_bounds()
+        g_preset = gc1.selectbox("Kỳ số liệu Google / URL / Từ khoá", PRESETS, index=1 if "28 ngày gần nhất" in PRESETS else 0, key="bc-ghep-ky")
+        if g_last:
+            if g_preset == "Tuỳ chỉnh":
+                g_rng = gc1.date_input("Khoảng ngày", value=(max(g_first, g_last - timedelta(days=27)), g_last),
+                                       min_value=g_first, max_value=g_last, format="DD/MM/YYYY", key="bc-ghep-rng")
+                g_cur = (min(g_rng[0], g_rng[1]), max(g_rng[0], g_rng[1])) if isinstance(g_rng, (tuple, list)) and len(g_rng) >= 2 else (g_last - timedelta(days=27), g_last)
+            else:
+                g_cur = preset_range(g_preset, g_last, g_first)
+            g_prev = compare_range(g_cur, SO_SANH[0], g_first)
+        else:
+            g_cur = (date.today() - timedelta(days=27), date.today())
+            g_prev = None
+        g_title = gc2.text_input("Tiêu đề báo cáo (tuỳ chọn)", placeholder="Báo cáo Tổng hợp SEO & Tăng trưởng", key="bc-ghep-title")
+        g_note = gc3.text_input("Ghi chú tóm tắt đầu báo cáo (tuỳ chọn)",
+                                placeholder="Điểm nhấn trong kỳ, đề xuất ưu tiên...", key="bc-ghep-note")
+        gb1, gb2 = st.columns([2, 2.2])
+        if gb1.button(f"Tạo báo cáo ghép ({len(g_chon)} phần)", type="primary",
+                      disabled=not g_chon, width="stretch", key="bc-ghep-build-btn"):
+            with st.spinner("Đang tổng hợp dữ liệu từ các trang và kết xuất HTML, PDF, Excel…"):
+                built = xbc.tao_bao_cao_ghep(
+                    g_chon, cur_range=g_cur, prev_range=g_prev, cfg=cfg, site=site,
+                    tieu_de_rieng=g_title, ghi_chu_mo_dau=g_note
+                )
+                pdf_bytes, pdf_err = xbc.html_sang_pdf(built["html"], cfg=cfg)
+                slug_g = f"bao-cao-tong-hop-{site}-{datetime.now():%Y%m%d-%H%M}"
+                st.session_state["bc-ghep-result"] = {
+                    "html_str": built["html"],
+                    "html_bytes": built["html"].encode("utf-8"),
+                    "pdf_bytes": pdf_bytes,
+                    "pdf_err": pdf_err,
+                    "excel_bytes": built["excel_bytes"],
+                    "slug": slug_g,
+                    "tieu_de": built["tieu_de"],
+                    "ky_nhan": built["ky_nhan"],
+                }
+            st.toast("Đã tạo xong Báo cáo ghép đa trang")
+        g_res = st.session_state.get("bc-ghep-result")
+        if g_res:
+            dl1, dl2, dl3, dl4 = st.columns([1.3, 1.3, 1.3, 1.7])
+            dl1.download_button("Tải HTML", g_res["html_bytes"],
+                                file_name=f"{g_res['slug']}.html", mime="text/html",
+                                width="stretch", key="bc-ghep-dl-html")
+            if g_res.get("pdf_bytes"):
+                dl2.download_button("Tải PDF", g_res["pdf_bytes"],
+                                    file_name=f"{g_res['slug']}.pdf", mime="application/pdf",
+                                    width="stretch", key="bc-ghep-dl-pdf")
+            else:
+                dl2.caption(g_res.get("pdf_err") or "Mở file HTML rồi bấm In PDF")
+            dl3.download_button("Tải Excel", g_res["excel_bytes"],
+                                file_name=f"{g_res['slug']}.xlsx",
+                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                width="stretch", key="bc-ghep-dl-xlsx")
+            if dl4.button("Gửi qua Email", width="stretch", key="bc-ghep-send-mail"):
+                atts = [(f"{g_res['slug']}.html", g_res["html_bytes"], "text/html")]
+                if g_res.get("pdf_bytes"):
+                    atts.append((f"{g_res['slug']}.pdf", g_res["pdf_bytes"], "application/pdf"))
+                ok_m, msg_m = tb.gui_email(
+                    subject=f"[Báo cáo SEO] {g_res['tieu_de']} ({g_res['ky_nhan']})",
+                    html_body=g_res["html_str"],
+                    cfg=cfg,
+                    attachments=atts,
+                )
+                if ok_m:
+                    st.success(msg_m)
+                else:
+                    st.error(msg_m)
     ds = bc.danh_sach(loai)
     if not ds:
         st.info("Chưa có báo cáo nào – bấm **Cập nhật báo cáo**, hoặc chờ lần chạy tự động sáng mai.")
@@ -3426,7 +4297,7 @@ elif page == "📑 Báo cáo":
 
     # ---------- đầu báo cáo
     with st.container(border=True, key="card-bc-head"):
-        b1, b2 = st.columns([5, 1.6], vertical_alignment="center")
+        b1, b2 = st.columns([4.2, 2.4], vertical_alignment="center")
         with b1:
             nhan_ = f":{LOAI_MAU[rep['loai']]}-badge[{bc.LOAI_TEN[rep['loai']]}]"
             nhan_ += (" :orange-badge[Đang cập nhật]" if rep["trang_thai"] == "tam_tinh" else " :green-badge[Đã chốt]")
@@ -3441,18 +4312,42 @@ elif page == "📑 Báo cáo":
                            + f" · cập nhật {fmt_time(rep['cap_nhat'])}")
             else:
                 st.caption(f"Tạo lúc {fmt_time(rep['cap_nhat'])}")
-        if rep["loai"] != "ngay" and d.get("google"):
-            xk = f"bc-xlsx-{rep['id']}"
-            if b2.button("Tạo file Excel", width="stretch", key=f"{xk}-btn",
-                         help="Số liệu Search Console + GA4 của kỳ này (dùng số liệu đã lưu trên máy)"):
-                from seo.excel import export_google
-                g_ky = [date.fromisoformat(x) for x in d["google"]["ky"]]
-                data_, an_ = google_search(cur=tuple(g_ky), do_sync=False)
-                st.session_state[xk] = str(export_google(data_, an_))
-            if st.session_state.get(xk) and Path(st.session_state[xk]).exists():
-                b2.download_button("Tải Excel", Path(st.session_state[xk]).read_bytes(), Path(st.session_state[xk]).name,
-                                   width="stretch", key=f"{xk}-dl",
-                                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        with b2:
+            rep_html_str = xbc.bao_cao_ky_sang_html(rep, cfg=cfg)
+            rep_xl_bytes = xbc.bao_cao_ky_sang_excel(rep)
+            rep_slug = f"bao-cao-{rep['loai']}-{rep['ky_tu']}"
+            x1, x2 = st.columns(2)
+            x1.download_button("Xuất HTML", rep_html_str.encode("utf-8"),
+                               file_name=f"{rep_slug}.html", mime="text/html",
+                               width="stretch", key=f"bc-html-dl-{rep['id']}")
+            x2.download_button("Xuất Excel", rep_xl_bytes,
+                               file_name=f"{rep_slug}.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               width="stretch", key=f"bc-xl-dl-{rep['id']}")
+            x3, x4 = st.columns(2)
+            pdf_cache_k = f"bc-pdf-cache-{rep['id']}"
+            if x3.button("Tạo PDF", width="stretch", key=f"bc-pdf-btn-{rep['id']}"):
+                with st.spinner("Đang tạo PDF…"):
+                    p_bytes, p_err = xbc.html_sang_pdf(rep_html_str, cfg=cfg)
+                    st.session_state[pdf_cache_k] = (p_bytes, p_err)
+            if st.session_state.get(pdf_cache_k):
+                p_b, p_e = st.session_state[pdf_cache_k]
+                if p_b:
+                    x3.download_button("Tải PDF", p_b, file_name=f"{rep_slug}.pdf",
+                                       mime="application/pdf", width="stretch", key=f"bc-pdf-dl-{rep['id']}")
+                else:
+                    st.caption(p_e or "Mở file HTML rồi bấm In PDF")
+            if x4.button("Gửi Email", width="stretch", key=f"bc-mail-btn-{rep['id']}"):
+                ok_e, msg_e = tb.gui_email(
+                    subject=f"[Báo cáo SEO] {ten} {ky_nhan(meta)} – {ACTIVE_HOST}",
+                    html_body=rep_html_str,
+                    cfg=cfg,
+                    attachments=[(f"{rep_slug}.html", rep_html_str.encode("utf-8"), "text/html")],
+                )
+                if ok_e:
+                    st.toast(msg_e)
+                else:
+                    st.error(msg_e)
 
     nguon = {x["ma"]: x for x in d.get("nguon") or []}
     if nguon:
@@ -3789,7 +4684,7 @@ else:
         return [str(x).strip() for x in ed[label].tolist() if x is not None and str(x).strip()]
 
     tab = tab_bar(["Dự án & Website", "Trang theo dõi", "Quy tắc nội dung", "Ngưỡng & Google", "Quét & tốc độ", "Lịch & lưu trữ",
-                   "Kết nối Google", "Sao lưu"], "cd-tab", "cd_tab")
+                   "Thông báo Email / Telegram", "Kết nối Google", "Sao lưu"], "cd-tab", "cd_tab")
     cwv_cfg = cfg.get("cwv") or {}
 
     if tab == "Dự án & Website":
@@ -3815,9 +4710,23 @@ else:
             e_sk = d5.text_input("Sự kiện chuyển đổi chính GA4",
                                  value=g_cfg.get("su_kien_chinh_ga4") or cur_p.get("su_kien_chinh_ga4") or "cta_click",
                                  key="cd-da-sk")
-            e_local = d6.text_input("URL bản thử nghiệm (Local / Staging – tuỳ chọn)",
-                                    value=((cfg.get("sites") or {}).get("local") or {}).get("base") or "",
+            _cur_local_base = ((cfg.get("sites") or {}).get("local") or {}).get("base") or ""
+            e_local = d6.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
+                                    value=_cur_local_base,
                                     key="cd-da-local")
+            _valid_env = [k for k, v in cfg["sites"].items() if (v.get("base") or "").strip()] or ["live"]
+            if len(_valid_env) > 1 or _cur_local_base.strip():
+                if st.session_state.get("cd-da-env-radio") not in _valid_env:
+                    st.session_state["cd-da-env-radio"] = st.session_state.get("site") if st.session_state.get("site") in _valid_env else "live"
+                sel_env = st.radio(
+                    "Môi trường đang xem dữ liệu (mặc định luôn là Website chính – chỉ đổi khi cần kiểm tra bản Local)",
+                    _valid_env,
+                    format_func=lambda k: f"{cfg['sites'][k]['ten']} ({cfg['sites'][k].get('base')})",
+                    horizontal=True, key="cd-da-env-radio",
+                )
+                if sel_env != st.session_state.get("site", "live"):
+                    st.session_state["site"] = sel_env
+                    st.rerun()
             b_save, b_add = st.columns([1.6, 1.4])
             if b_save.button("Lưu thông tin Website này", type="primary", width="stretch", key="cd-da-save"):
                 if cur_p.get("ma"):
@@ -3836,7 +4745,7 @@ else:
                     st.cache_data.clear()
                     st.session_state["cd-msg"] = "Đã cập nhật thông tin dự án Website."
                     st.rerun()
-            if b_add.button("➕ Thêm Website / Dự án mới", width="stretch", key="cd-da-add"):
+            if b_add.button("Thêm Website / Dự án mới", width="stretch", key="cd-da-add"):
                 them_du_an_dialog()
 
         all_projs = du_an.danh_sach()
@@ -3867,7 +4776,7 @@ else:
             st.info("Chưa kết nối Google – làm theo hướng dẫn bên dưới.")
         ket_noi_google_ui(mo=not _gs["email"])
     elif tab == "Trang theo dõi":
-        huong_dan(f"Dán đường dẫn (`/bang-gia/`) hoặc URL đầy đủ của {ACTIVE_HOST} – công cụ tự đổi thành đường dẫn, bỏ dòng "
+        huong_dan("Dán đường dẫn (`/bang-gia/`) hoặc URL đầy đủ của hdrmerge.com – công cụ tự đổi thành đường dẫn, bỏ dòng "
                   "trùng. **Thêm**: gõ vào dòng trống cuối bảng. **Xoá**: tick ô đầu dòng rồi bấm phím Delete (hoặc biểu "
                   "tượng thùng rác trên bảng).\n\n- **Trang chính**: dùng cho *Kiểm tra nhanh* sau upload và cảnh báo mạnh "
                   "hơn khi trang chính có vấn đề.\n- **Đo tốc độ hằng tuần**: lịch tự động đo các trang này mỗi tuần "
@@ -4092,6 +5001,155 @@ else:
         if c1.button("Mở thư mục báo cáo", width="stretch"):
             REPORT_DIR.mkdir(exist_ok=True)
             os.startfile(REPORT_DIR)
+
+    elif tab == "Thông báo Email / Telegram":
+        huong_dan(
+            "**Tự động gửi thông báo kết quả quét & báo cáo SEO qua Email / Telegram** – hoàn toàn chủ động, an toàn bảo mật:\n\n"
+            "1. **Về bảo mật (Security)**:\n"
+            "   - Công cụ gửi trực tiếp từ máy tính của bạn tới máy chủ Gmail (`smtp.gmail.com:587`) qua kết nối mã hoá **TLS**, không đi qua bất kỳ bên thứ ba nào.\n"
+            "   - Bạn dùng **Mật khẩu ứng dụng Google (App Password 16 ký tự)** thay vì mật khẩu Gmail chính.\n"
+            "   - Mật khẩu ứng dụng và Token Telegram **chỉ lưu trong file `.env` trên máy bạn** (đã chặn tuyệt đối trong `.gitignore`, không bao giờ lọt vào `cau-hinh.yaml` hay GitHub).\n\n"
+            "2. **Cách lấy Mật khẩu ứng dụng Gmail (1 phút)**:\n"
+            "   - Mở [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) (cần bật Xác minh 2 bước trên Gmail).\n"
+            "   - Đặt tên ứng dụng `HDRMerge SEO Tool` → bấm **Tạo** → copy 16 ký tự dán vào ô **Mật khẩu ứng dụng** bên dưới.\n\n"
+            "3. **Hỗ trợ nhiều Email người nhận**:\n"
+            "   - Thêm không giới hạn email nhận (của bạn, Sếp, đồng nghiệp), có nút **Đang nhận** để bật / tắt từng người nhận bất kỳ lúc nào."
+        )
+        tb_cfg = tb.get_config(cfg)
+        with st.container(border=True, key="card-cd-email"):
+            st.markdown("#### Cấu hình gửi thông báo & báo cáo qua Email")
+            e1, e2, e3 = st.columns([1.4, 2.2, 1.8])
+            bat_em = e1.toggle("Bật gửi thông báo qua Email", value=tb_cfg["bat_email"], key=f"cd-tb-bat-em-{cd_ver}")
+            che_do_em = e2.selectbox(
+                "Khi nào tự động gửi (sau khi lịch sáng chạy xong)",
+                list(tb.CHE_DO_GUI),
+                index=list(tb.CHE_DO_GUI).index(tb_cfg["che_do"]) if tb_cfg["che_do"] in tb.CHE_DO_GUI else 0,
+                format_func=tb.CHE_DO_GUI.get,
+                key=f"cd-tb-chedo-{cd_ver}",
+            )
+            ten_gui = e3.text_input("Tên hiển thị người gửi", value=tb_cfg["ten_nguoi_gui"], key=f"cd-tb-tengui-{cd_ver}")
+
+            s1, s2, s3, s4 = st.columns([2.2, 2.2, 1.4, 1.0])
+            em_gui = s1.text_input("Email dùng để gửi đi (Gmail)", value=tb_cfg["email_gui"],
+                                   placeholder="ten-ban@gmail.com", key=f"cd-tb-emgui-{cd_ver}")
+            pw_hint = "Đã lưu trong .env – để trống nếu giữ nguyên" if tb_cfg["co_mat_khau_email"] else "Nhập 16 ký tự App Password của Google"
+            em_pass = s2.text_input("Mật khẩu ứng dụng Google (chỉ lưu vào .env)", type="password",
+                                    placeholder=pw_hint, key=f"cd-tb-empass-{cd_ver}",
+                                    help="Chỉ lưu riêng trong file .env trên máy, không ghi vào cau-hinh.yaml.")
+            smtp_h = s3.text_input("Máy chủ SMTP", value=tb_cfg["smtp_host"], key=f"cd-tb-host-{cd_ver}")
+            smtp_p = s4.number_input("Cổng", 1, 65535, int(tb_cfg["smtp_port"] or 587), key=f"cd-tb-port-{cd_ver}")
+
+            st.markdown("**Danh sách Email người nhận** *(thêm nhiều email ở dòng cuối bảng · tích/bỏ tích cột **Đang nhận** để bật/tắt từng người)*")
+            rec_rows = [{
+                "Đang nhận": bool(r.get("bat", True)),
+                "Email người nhận": r.get("email") or "",
+                "Tên / Vai trò (tuỳ chọn)": r.get("ten") or "",
+            } for r in tb_cfg["danh_sach_nhan"]]
+            rec_ed = st.data_editor(
+                pd.DataFrame(rec_rows, columns=["Đang nhận", "Email người nhận", "Tên / Vai trò (tuỳ chọn)"]),
+                num_rows="dynamic", hide_index=True, width="stretch", key=f"cd-tb-rec-{cd_ver}",
+                column_config={
+                    "Đang nhận": st.column_config.CheckboxColumn("Đang nhận", default=True, width="small"),
+                    "Email người nhận": st.column_config.TextColumn("Email người nhận", width="large", required=True,
+                                                                    help="VD: sep@congty.com hoặc ban@gmail.com"),
+                    "Tên / Vai trò (tuỳ chọn)": st.column_config.TextColumn("Tên / Vai trò (tuỳ chọn)", width="medium",
+                                                                            help="VD: Sếp Tổng, Trưởng nhóm SEO..."),
+                },
+            )
+            add_fast = st.text_input("Hoặc dán nhanh nhiều Email cách nhau dấu phẩy / chấm phẩy",
+                                     placeholder="sep@congty.com, dongnghiep@congty.com", key=f"cd-tb-fast-{cd_ver}")
+
+        with st.container(border=True, key="card-cd-tele"):
+            st.markdown("#### Thông báo qua Telegram Bot (tuỳ chọn)")
+            t1, t2, t3 = st.columns([1.4, 2.3, 1.8])
+            bat_tg = t1.toggle("Bật gửi Telegram", value=tb_cfg["bat_telegram"], key=f"cd-tb-bat-tg-{cd_ver}")
+            tg_hint = "Đã lưu trong .env – để trống nếu giữ nguyên" if tb_cfg["co_token_telegram"] else "Dán Bot Token từ @BotFather"
+            tg_tok = t2.text_input("Telegram Bot Token (chỉ lưu vào .env)", type="password",
+                                   placeholder=tg_hint, key=f"cd-tb-tgtok-{cd_ver}")
+            tg_chat = t3.text_input("Telegram Chat ID", value=tb_cfg["telegram_chat_id"],
+                                    placeholder="VD: -100123456789 hoặc 987654321", key=f"cd-tb-tgchat-{cd_ver}")
+
+        def _collect_rec_items():
+            items = [{
+                "bat": bool(r.get("Đang nhận", True)),
+                "email": str(r.get("Email người nhận") or "").strip(),
+                "ten": str(r.get("Tên / Vai trò (tuỳ chọn)") or "").strip(),
+            } for r in rec_ed.to_dict("records") if str(r.get("Email người nhận") or "").strip()]
+            if add_fast.strip():
+                for part in add_fast.replace(";", ",").split(","):
+                    part = part.strip()
+                    if part:
+                        items.append({"email": part, "ten": "", "bat": True})
+            return tb.parse_recipients(items)
+
+        b_sv, b_test_em, b_test_tg = st.columns([1.8, 1.6, 1.6])
+        if b_sv.button("Lưu cài đặt Thông báo", type="primary", width="stretch", key="cd-tb-save"):
+            clean_recs, errs_r = _collect_rec_items()
+            if bat_em and not em_gui.strip():
+                errs_r.append("Vui lòng nhập Email dùng để gửi đi (Gmail).")
+            if errs_r:
+                for er in errs_r:
+                    st.error(er)
+            else:
+                if em_pass.strip() or tg_tok.strip():
+                    tb.luu_mat_khau_env(smtp_app_password=em_pass.strip() or None, telegram_bot_token=tg_tok.strip() or None)
+                old_tb = cfg.get("thong_bao") or {}
+                new_tb = {
+                    "bat_email": bool(bat_em),
+                    "che_do": che_do_em,
+                    "smtp_host": smtp_h.strip() or "smtp.gmail.com",
+                    "smtp_port": int(smtp_p or 587),
+                    "email_gui": em_gui.strip(),
+                    "ten_nguoi_gui": ten_gui.strip() or "Công cụ SEO",
+                    "danh_sach_nhan": clean_recs,
+                    "bat_telegram": bool(bat_tg),
+                    "telegram_chat_id": tg_chat.strip(),
+                }
+                if cd._thuan(old_tb) != cd._thuan(new_tb):
+                    cd_luu({("thong_bao",): (old_tb, new_tb)}, [], "thong-bao")
+                else:
+                    st.session_state["cd-ver"] = cd_ver + 1
+                    st.session_state["cd-msg"] = "Đã cập nhật mật khẩu / token thông báo vào file .env."
+                    st.rerun()
+
+        if b_test_em.button("Gửi thử Email", width="stretch", key="cd-tb-test-em"):
+            if em_pass.strip():
+                tb.luu_mat_khau_env(smtp_app_password=em_pass.strip())
+            clean_recs, _ = _collect_rec_items()
+            active_to = [r["email"] for r in clean_recs if r.get("bat", True)]
+            tmp_cfg = dict(cfg)
+            tmp_cfg["thong_bao"] = {
+                "bat_email": True,
+                "smtp_host": smtp_h.strip() or "smtp.gmail.com",
+                "smtp_port": int(smtp_p or 587),
+                "email_gui": em_gui.strip(),
+                "ten_nguoi_gui": ten_gui.strip() or "Công cụ SEO",
+                "danh_sach_nhan": clean_recs,
+            }
+            hist_td = tu_dong.history(limit=1)
+            sample_entry = hist_td[0] if hist_td else {"bat_dau": datetime.now().isoformat(timespec="seconds"), "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": [{"ten": "Kiểm tra gửi Email", "ket_qua": "ok", "tom_tat": "Kết nối SMTP hoạt động tốt"}]}
+            _, subj, html_b, txt_b = tb.tao_noi_dung_tu_dong(sample_entry, cfg=tmp_cfg)
+            with st.spinner("Đang kết nối SMTP và gửi thử Email…"):
+                ok_t, msg_t = tb.gui_email(f"[Gửi thử] {subj}", html_b, text_body=txt_b, recipients=active_to, cfg=tmp_cfg)
+            if ok_t:
+                st.success(msg_t)
+            else:
+                st.error(msg_t)
+
+        if b_test_tg.button("Gửi thử Telegram", width="stretch", key="cd-tb-test-tg"):
+            if tg_tok.strip():
+                tb.luu_mat_khau_env(telegram_bot_token=tg_tok.strip())
+            tmp_cfg = dict(cfg)
+            tmp_cfg["thong_bao"] = {"bat_telegram": True, "telegram_chat_id": tg_chat.strip()}
+            hist_td = tu_dong.history(limit=1)
+            sample_entry = hist_td[0] if hist_td else {"bat_dau": datetime.now().isoformat(timespec="seconds"), "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": [{"ten": "Kiểm tra Telegram", "ket_qua": "ok", "tom_tat": "Kết nối Telegram hoạt động tốt"}]}
+            _, _, _, txt_b = tb.tao_noi_dung_tu_dong(sample_entry, cfg=tmp_cfg)
+            with st.spinner("Đang gửi thử tin nhắn Telegram…"):
+                ok_tg, msg_tg = tb.gui_telegram(f"🧪 <b>[Gửi thử]</b>\n{txt_b}", cfg=tmp_cfg)
+            if ok_tg:
+                st.success(msg_tg)
+            else:
+                st.error(msg_tg)
 
     else:
         huong_dan("Mỗi lần bấm **Lưu** ở các tab, công cụ chép file cài đặt cũ vào đây trước (giữ 50 bản gần nhất). "

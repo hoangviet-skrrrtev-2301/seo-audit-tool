@@ -43,8 +43,10 @@ def history_chart(history, metric, title, thresholds):
         strokeWidth=0).configure_title(fontSize=13, anchor="start")
 
 
-def daily_chart(rows, metric, title, reverse=False, fmt=","):
-    """Search Console theo ngày – một chỉ số, một chuỗi (lượt nhấp và hiển thị vẽ 2 biểu đồ riêng, không 2 trục)."""
+def daily_chart(rows, metric, title, reverse=False, fmt=",", annotations=None):
+    """Search Console theo ngày – một chỉ số, một chuỗi (lượt nhấp và hiển thị vẽ 2 biểu đồ riêng, không 2 trục).
+    Nếu có `annotations` (danh sách mốc Nhật ký tối ưu SEO `[{"ngay": "YYYY-MM-DD", "mo_ta": ..., "nguon_nhan": ...}]`),
+    hiển thị thêm các vạch dọc đứt nét đánh dấu thời điểm tối ưu trên biểu đồ."""
     df = pd.DataFrame([{"Ngày": datetime.fromisoformat(r["date"]), "Giá trị": r[metric]} for r in rows
                        if r.get(metric) is not None])
     if df.empty:
@@ -63,5 +65,27 @@ def daily_chart(rows, metric, title, reverse=False, fmt=","):
     dot = base.mark_point(color=SERIES, filled=True, size=64, strokeWidth=0).encode(
         x=x, y=y, opacity=alt.condition(hover, alt.value(1), alt.value(0)))
     rule = base.mark_rule(color=RULE, strokeWidth=1).encode(x=x, opacity=alt.condition(hover, alt.value(1), alt.value(0)))
-    return (rule + line + dot + hit).properties(title=title, height=190).configure_view(
+    layers = rule + line + dot + hit
+    if annotations:
+        d_min, d_max = df["Ngày"].min(), df["Ngày"].max()
+        ann_rows = []
+        for a in annotations:
+            try:
+                dt = datetime.fromisoformat(str(a["ngay"])[:10])
+            except Exception:
+                continue
+            if d_min <= dt <= d_max:
+                ann_rows.append({
+                    "Ngày": dt,
+                    "Mốc tối ưu": str(a.get("mo_ta") or ""),
+                    "Nguồn": str(a.get("nguon_nhan") or ""),
+                })
+        if ann_rows:
+            adf = pd.DataFrame(ann_rows)
+            ann_rule = alt.Chart(adf).mark_rule(color="#f59e0b", strokeDash=[4, 3], strokeWidth=1.5).encode(
+                x="Ngày:T",
+                tooltip=[alt.Tooltip("Ngày:T", format="%d/%m/%Y"), alt.Tooltip("Nguồn:N"), alt.Tooltip("Mốc tối ưu:N")],
+            )
+            layers = layers + ann_rule
+    return layers.properties(title=title, height=190).configure_view(
         strokeWidth=0).configure_title(fontSize=13, anchor="start")

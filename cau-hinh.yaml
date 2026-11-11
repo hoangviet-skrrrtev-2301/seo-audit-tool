@@ -107,3 +107,15 @@ luu_tru:
 # ---------- Cặp trang VI ↔ EN (khi trang không có hreflang) ----------
 cap_vi_en:
   "/": "/en/"
+
+# ---------- Thông báo tự động qua Email & Telegram (sửa ở ⚙️ Cài đặt › Thông báo Email / Telegram) ----------
+thong_bao:
+  bat_email: false
+  che_do: khi_co_loi_do   # khi_co_loi_do | khi_co_van_de | moi_ngay
+  smtp_host: smtp.gmail.com
+  smtp_port: 587
+  email_gui: ""
+  ten_nguoi_gui: "Công cụ SEO"
+  danh_sach_nhan: []
+  bat_telegram: false
+  telegram_chat_id: ""

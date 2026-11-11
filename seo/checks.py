@@ -262,6 +262,47 @@ def run_checks(run, cfg):
         if heavy:
             add(url, CANH_BAO, "Ảnh", "anh-nang", f"{len(heavy)} ảnh nặng hơn {limit // 1024} KB", "\n".join(heavy))
 
+        # Ảnh SEO chuyên sâu: ảnh đầu tiên gắn lazy (chậm LCP), thiếu width/height (dễ nhảy CLS), định dạng cũ (JPG/PNG > 100 KB)
+        lcp_lazy, no_dim, old_fmt = [], [], []
+        old_fmt_limit = ng.get("anh_dinh_dang_cu_kb", 100) * 1024
+        for img_item in imgs:
+            src = img_item["src"]
+            p_low = urlparse(src).path.lower()
+            if p_low.endswith(".svg"):
+                continue
+            if img_item.get("vi_tri_anh") == 1 and img_item.get("loading") == "lazy":
+                if src not in lcp_lazy:
+                    lcp_lazy.append(src)
+            if img_item.get("trong_main") and img_item.get("co_kich_thuoc") is False:
+                if src not in no_dim:
+                    no_dim.append(src)
+        for src in dict.fromkeys(i["src"] for i in imgs):
+            info = run.get("images", {}).get(src)
+            if not info or info.get("status") != 200 or info.get("bytes", 0) <= old_fmt_limit:
+                continue
+            p_low = urlparse(info.get("final_url") or src).path.lower()
+            ctype = (info.get("type") or "").lower()
+            is_modern = ("webp" in ctype or "avif" in ctype or "svg" in ctype
+                         or p_low.endswith((".webp", ".avif", ".svg")))
+            is_legacy = (not is_modern) and (
+                "jpeg" in ctype or "jpg" in ctype or "png" in ctype
+                or p_low.endswith((".jpg", ".jpeg", ".png"))
+            )
+            if is_legacy and info["bytes"] <= limit:
+                old_fmt.append(f"{_path(src)} ({info['bytes'] // 1024} KB)")
+        if lcp_lazy:
+            add(url, CANH_BAO, "Ảnh", "anh-lcp-lazy",
+                "Ảnh nội dung đầu trang gắn loading=\"lazy\" (làm chậm LCP)",
+                "\n".join(_path(s) for s in lcp_lazy))
+        if no_dim:
+            add(url, THONG_TIN, "Ảnh", "anh-thieu-kich-thuoc",
+                f"{len(no_dim)} ảnh nội dung thiếu thuộc tính width/height (dễ gây nhảy bố cục CLS)",
+                "\n".join(_path(s) for s in no_dim))
+        if old_fmt:
+            add(url, THONG_TIN, "Ảnh", "anh-dinh-dang-cu",
+                f"{len(old_fmt)} ảnh dùng định dạng cũ (JPG/PNG > {old_fmt_limit // 1024} KB, nên chuyển WebP/AVIF)",
+                "\n".join(old_fmt))
+
         # Link nội bộ gãy / qua chuyển hướng
         for target in rec.get("internal_links", []):
             tst, tchain, tfinal = _status_of(run, target)

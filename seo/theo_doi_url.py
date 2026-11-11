@@ -215,7 +215,7 @@ def chuan_path(p, base=None):
             from .config import load_config, site_base
             base = site_base(load_config(), "live")
         except Exception:
-            base = ""
+            base = "https://hdrmerge.com"
     p = (p or "").strip()
     if "://" in p:
         u = urlparse(p)

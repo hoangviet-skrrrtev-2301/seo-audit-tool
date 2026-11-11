@@ -52,10 +52,58 @@ def issues_table(issues):
 
 
 def images_table(run):
+    from urllib.parse import urlparse
+    usage = {}
+    for rec in (run.get("pages") or {}).values():
+        p_path = rec.get("path") or ""
+        for img in rec.get("images") or []:
+            src = img.get("src")
+            if not src:
+                continue
+            u_info = usage.setdefault(src, {"pages": [], "no_alt": 0, "no_dim": 0, "lcp_lazy": False})
+            if p_path and p_path not in u_info["pages"]:
+                u_info["pages"].append(p_path)
+            if not img.get("co_alt") or (img.get("alt_rong") and not urlparse(src).path.lower().endswith(".svg")):
+                u_info["no_alt"] += 1
+            if img.get("trong_main") and img.get("co_kich_thuoc") is False and not urlparse(src).path.lower().endswith(".svg"):
+                u_info["no_dim"] += 1
+            if img.get("vi_tri_anh") == 1 and img.get("loading") == "lazy":
+                u_info["lcp_lazy"] = True
     rows = []
     for u, d in run.get("images", {}).items():
-        rows.append({"Ảnh": u, "Mã": d["status"], "Dung lượng (KB)": round(d["bytes"] / 1024) if d["bytes"] else "",
-                     "Loại": d["type"]})
+        kb = round(d["bytes"] / 1024) if d.get("bytes") else ""
+        ctype = d.get("type") or ""
+        p_low = urlparse(u).path.lower()
+        u_info = usage.get(u, {"pages": [], "no_alt": 0, "no_dim": 0, "lcp_lazy": False})
+        notes = []
+        if d.get("status", 200) >= 400 or d.get("status") == 0:
+            notes.append(f"🔴 Lỗi {d.get('status')}")
+        if isinstance(kb, (int, float)) and kb > 300:
+            notes.append("🟡 Nặng (>300 KB)")
+        elif isinstance(kb, (int, float)) and kb > 100 and (
+            any(x in ctype.lower() for x in ("jpeg", "jpg", "png")) or p_low.endswith((".jpg", ".jpeg", ".png"))
+        ):
+            notes.append("🔵 Nên chuyển WebP")
+        if u_info["lcp_lazy"]:
+            notes.append("🟡 Ảnh đầu gắn lazy")
+        if u_info["no_alt"]:
+            notes.append("🟡 Thiếu alt")
+        if u_info["no_dim"]:
+            notes.append("🔵 Thiếu width/height")
+        pages_list = u_info["pages"]
+        if len(pages_list) <= 3:
+            pages_str = ", ".join(pages_list)
+        else:
+            pages_str = ", ".join(pages_list[:3]) + f" (+{len(pages_list) - 3} trang)"
+        rows.append({
+            "Ảnh": urlparse(u).path or u,
+            "Mã": d["status"],
+            "Dung lượng (KB)": kb,
+            "Loại": ctype.split(";")[0].replace("image/", ""),
+            "Số trang": len(pages_list),
+            "Trang chứa ảnh": pages_str or "–",
+            "Đánh giá SEO": " · ".join(notes) if notes else "✅ Chuẩn",
+        })
     return pd.DataFrame(rows).sort_values("Dung lượng (KB)", key=lambda s: pd.to_numeric(s, errors="coerce"),
                                           ascending=False) if rows else pd.DataFrame()
 

@@ -1,6 +1,7 @@
 """Kho dữ liệu: mỗi lần quét = một "bản chụp" lưu trong du-lieu/seo.db (SQLite)."""
 import json
 import sqlite3
+import zlib
 from collections import Counter
 
 from .config import DATA_DIR
@@ -23,6 +24,10 @@ CREATE TABLE IF NOT EXISTS issues (
 );
 CREATE TABLE IF NOT EXISTS images (
     run_id INTEGER, url TEXT, data_json TEXT,
+    PRIMARY KEY (run_id, url)
+);
+CREATE TABLE IF NOT EXISTS page_sources (
+    run_id INTEGER, url TEXT, text_z BLOB, html_z BLOB,
     PRIMARY KEY (run_id, url)
 );
 CREATE INDEX IF NOT EXISTS idx_issues_run ON issues(run_id);
@@ -81,6 +86,16 @@ def save_run(run, issues):
                          for i in issues])
         con.executemany("INSERT INTO images VALUES (?,?,?)",
                         [(run_id, u, json.dumps(d, ensure_ascii=False)) for u, d in run.get("images", {}).items()])
+        src_rows = []
+        for u, r in run["pages"].items():
+            txt = r.get("_text") or ""
+            htm = r.get("_html") or ""
+            if txt or htm:
+                src_rows.append((run_id, u,
+                                 zlib.compress(txt.encode("utf-8", errors="ignore")) if txt else None,
+                                 zlib.compress(htm.encode("utf-8", errors="ignore")) if htm else None))
+        if src_rows:
+            con.executemany("INSERT OR REPLACE INTO page_sources VALUES (?,?,?,?)", src_rows)
     return run_id
 
 
@@ -184,9 +199,20 @@ def delete_cwv_run(run_id):
 
 def delete_run(run_id):
     with connect() as con:
-        for t in ("pages", "issues", "images"):
+        for t in ("pages", "issues", "images", "page_sources"):
             con.execute(f"DELETE FROM {t} WHERE run_id = ?", (run_id,))
         con.execute("DELETE FROM runs WHERE id = ?", (run_id,))
+
+
+def get_page_sources(run_id):
+    """Đọc nội dung chữ toàn trang và mã HTML gốc đã nén của một bản quét → {url: {'text': str, 'html': str}}."""
+    out = {}
+    with connect() as con:
+        for r in con.execute("SELECT url, text_z, html_z FROM page_sources WHERE run_id = ?", (run_id,)):
+            txt = zlib.decompress(r["text_z"]).decode("utf-8", errors="ignore") if r["text_z"] else ""
+            htm = zlib.decompress(r["html_z"]).decode("utf-8", errors="ignore") if r["html_z"] else ""
+            out[r["url"]] = {"text": txt, "html": htm}
+    return out
 
 
 # ---------------------------------------------------------------- Search Console + GA4

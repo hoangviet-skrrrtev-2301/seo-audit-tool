@@ -37,5 +37,28 @@ def load_env():
     return env
 
 
+def save_env_vars(updates: dict):
+    """Cập nhật một hoặc nhiều biến trong file .env (giữ nguyên các dòng và chú thích khác).
+    Khoá mật khẩu chỉ lưu tại .env trên máy, tuyệt đối không lưu vào cau-hinh.yaml hay đẩy lên GitHub."""
+    path = Path(os.environ.get("SEO_ENV_FILE") or ROOT / ".env")
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    remaining = {k: str(v or "").strip() for k, v in updates.items()}
+    new_lines = []
+    for line in lines:
+        s = line.strip()
+        if s and not s.startswith("#") and "=" in s:
+            k = s.split("=", 1)[0].strip()
+            if k in remaining:
+                val = remaining.pop(k)
+                if val:
+                    new_lines.append(f'{k}="{val}"')
+                continue
+        new_lines.append(line)
+    for k, val in remaining.items():
+        if val:
+            new_lines.append(f'{k}="{val}"')
+    path.write_text("\n".join(new_lines) + ("\n" if new_lines else ""), encoding="utf-8")
+
+
 def site_base(cfg, site_key):
     return cfg["sites"][site_key]["base"].rstrip("/")

@@ -28,8 +28,18 @@ CREATE TABLE IF NOT EXISTS tu_khoa_bo (
 MUC_TIEU = {3: "Top 3", 10: "Top 10 (trang 1)", 20: "Top 20"}
 
 
-# Gợi ý từ khoá chiến lược cho các trang chính (có thể cấu hình riêng theo từng dự án).
-GOI_Y_CHIEN_LUOC = []
+# Gợi ý từ khoá chiến lược cho các trang chính (chưa chắc đã có lượt hiển thị) – chỉ là gợi ý, người dùng duyệt mới thêm.
+GOI_Y_CHIEN_LUOC = [
+    ("hdr merge", "chinh_xac", "/en/", "thuật ngữ chung + tên thương hiệu"),
+    ("phần mềm chỉnh ảnh bất động sản", "chua", "/san-pham/", ""),
+    ("chỉnh màu ảnh nội thất", "chua", "/san-pham/chinh-mau-noi-that/", "Mode 1"),
+    ("ghép ảnh hdr bất động sản", "chua", "/san-pham/hdr-ket-hop-chinh-mau/", "Mode 2"),
+    ("thay trời ảnh bất động sản", "chua", "/san-pham/thay-troi-hang-loat/", "Mode 3"),
+    ("hậu kỳ ảnh bất động sản", "chua", "", "2 bài blog cùng chủ đề – theo dõi xem Google chọn bài nào"),
+    ("real estate photo editing", "chua", "/en/products/", ""),
+    ("sky replacement", "chua", "/en/products/sky-replacement/", ""),
+    ("hdr photo editing", "chua", "", ""),
+]
 
 
 def _db():
@@ -82,7 +92,7 @@ def list_keywords(bo_id=None):
                                              (bo_id,))]
 
 
-def parse_trang_dich(val, base=None):
+def parse_trang_dich(val, base="https://hdrmerge.com"):
     """Chuỗi 1 hoặc nhiều URL đích (phân tách bằng phẩy / chấm phẩy / xuống dòng, hoặc dán URL đầy đủ)
     → list đường dẫn chuẩn hoá bắt đầu bằng '/' không trùng."""
     if not val:
@@ -97,7 +107,7 @@ def parse_trang_dich(val, base=None):
     return out
 
 
-def join_trang_dich(val, base=None):
+def join_trang_dich(val, base="https://hdrmerge.com"):
     return ", ".join(parse_trang_dich(val, base=base))
 
 

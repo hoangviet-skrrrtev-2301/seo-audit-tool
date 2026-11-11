@@ -30,7 +30,7 @@ def settings():
         base_live = site_base(cfg, "live")
     except Exception:
         g_cfg, base_live = {}, ""
-    gsc_default = f"{base_live}/" if base_live else ""
+    gsc_default = f"{base_live}/" if base_live else "sc-domain:hdrmerge.com"
     gsc_site = (g_cfg.get("gsc_site_url") or env.get("GSC_SITE_URL") or gsc_default).strip()
     ga4_prop = str(g_cfg.get("ga4_property_id") or env.get("GA4_PROPERTY_ID") or "").replace("properties/", "").strip()
     out = {"file": None, "email": None, "project": None,

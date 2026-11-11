@@ -212,7 +212,8 @@ document.getElementById("btn").onclick = () => { net.unselectAll(); reset(); net
 
 
 # ---------------------------------------------------------------- gợi ý thêm link
-_STOP = set("và của cho các với một những là có được trong khi này đó để từ theo bằng như the and for with your how what".split())
+_STOP = set("và của cho các với một những là có được trong khi này đó để từ theo bằng như the and for with your how what "
+            "hdr merge tools hdrmerge bất động sản ảnh".split())
 
 
 def _words(rec):

@@ -18,14 +18,20 @@ Phiên bản mã nguồn chuẩn (**Template Edition**) chưa gắn sẵn bất 
 3. **Đồng bộ Google Search Console & GA4 thông minh – Tự động ghi đè số liệu trễ**:
    - Lưu dữ liệu theo từng ngày vào SQLite trên máy, cho phép tra cứu và so sánh **kỳ tuỳ chỉnh bất kỳ** mà không cần gọi lại API.
    - Do Google trả số liệu trễ 2–3 ngày, các báo cáo **Ngày / Tuần / Tháng** khi mới tạo sẽ mang trạng thái `🟡 Đang cập nhật`. Vào các phiên chạy định kỳ hôm sau (hoặc khi bấm **🔄 Đồng bộ Google & Cập nhật** vào chiều/tối), công cụ tự động lấy lại 7 ngày gần nhất, **ghi đè tại chỗ** bản báo cáo đó và chuyển sang `🟢 Đã chốt` khi đủ dữ liệu — **không bao giờ tạo ra bản báo cáo trùng lặp**.
-4. **Theo dõi Từ khoá & Nhóm URL chuyên sâu (chuẩn GA4 & GSC)**:
+4. **Theo dõi Từ khoá, Nhóm URL & Ma trận Cụm chủ đề (Topic Cluster – hỗ trợ 30+ chủ đề)**:
    - Chọn **nhiều quốc gia mục tiêu** cho từng bộ từ khoá / nhóm URL; tự động phát hiện và gợi ý quốc gia mới phát sinh lượt tìm kiếm.
    - Nhập **nhiều từ khoá cùng lúc** (chống trùng lặp 2 lớp); theo dõi **1 từ khoá dẫn tới nhiều URL** trên Google.
    - Theo dõi **10 chỉ số cho nhóm URL** (Sự kiện chuyển đổi chính GA4, Lượt nhấp, Lượt hiển thị, CTR, Vị trí TB, Số URL đạt mục tiêu, Thời gian TB trên trang, Phiên truy cập, Tỷ lệ tương tác, Người bấm sự kiện) với **4 thẻ xem nhanh** và tuỳ chỉnh cột hiển thị giống GA4.
-5. **Giao diện Sáng / Tối (Light / Dark Mode) & Trải nghiệm trực quan**:
+   - **Ma trận Cụm chủ đề (`seo/cum_chu_de.py`)**: Thiết kế chuyên biệt cho 30+ bộ chủ đề; tách rõ **📌 Bài Pillar**, **📂 URL Danh mục (Category – để riêng)** và **📝 Các bài Cluster (Vệ tinh)**; kiểm tra liên kết nội bộ 2 chiều trong cụm và theo dõi toàn bộ chỉ số & từ khoá theo thời gian.
+5. **Phát hiện sớm Suy giảm nội dung (Content Decay) & Nhật ký tối ưu SEO Trước/Sau**:
+   - **Content Decay (`seo/suy_giam.py`)**: Quét qua 3 chu kỳ liên tiếp (7 / 14 / 28 ngày) để cảnh báo sớm các trang và từ khoá đang giảm liên tiếp trước khi mất top nặng.
+   - **Nhật ký tối ưu SEO (`seo/nhat_ky_seo.py`)**: Kết hợp tự động phát hiện thay đổi trên trang qua các bản quét + ghi chú tối ưu thủ công; tự động đo lường hiệu quả Trước vs Sau tối ưu và đánh dấu vạch mốc trên biểu đồ thời gian.
+6. **Xuất Báo cáo Đa trang (HTML xem nhanh · PDF · Excel) & Tự động gửi Email / Telegram**:
+   - **Xuất HTML (Sếp mở xem nhanh trên mọi trình duyệt/điện thoại)**, **PDF chuẩn A4** và **Excel đa sheet** ở từng trang hoặc dùng **Trình ghép Báo cáo đa trang (`seo/xuat_bao_cao.py`)** để gộp kết quả của nhiều trang vào 1 bản báo cáo duy nhất.
+   - **Tự gửi thông báo qua Email (SMTP STARTTLS) & Telegram (`seo/thong_bao.py`)**: Quản lý danh sách nhiều Email người nhận (bật/tắt từng người), mật khẩu ứng dụng Gmail chỉ lưu trong `.env` bảo mật tuyệt đối.
+7. **Giao diện Sáng / Tối (Light / Dark Mode) & Trải nghiệm trực quan**:
    - Chuyển đổi **🌙 Tối / ☀️ Sáng** tức thì ngay trên thanh bên.
-   - Ô tìm kiếm / chọn URL ở mọi trang đều hỗ trợ **dán URL đầy đủ**, **lọc theo Loại trang** và tự gợi ý khớp dữ liệu đã có.
-   - Thẻ **🔴 Lỗi / 🟡 Cảnh báo / 🔵 Ghi nhận** trên trang Báo cáo hỗ trợ bấm mở **Popup xem nhanh** và nhảy thẳng sang trang báo cáo chi tiết đã lọc sẵn.
+   - Tự cắt bỏ phần tên miền khi dán link đầy đủ vào ô tìm kiếm bảng (`Type to search`); tìm kiếm toàn văn / Regex trong mã nguồn HTML (`seo/tim_ma_nguon.py`); kiểm toán SEO hình ảnh chuyên sâu kèm xem trước ảnh thật và danh sách trang chứa ảnh.
 
 ---
 
@@ -86,8 +92,14 @@ Trình duyệt sẽ tự mở địa chỉ `http://localhost:8501`. Tại màn h
 │   ├── bao_cao.py            # Báo cáo Ngày / Tuần / Tháng (tự ghi đè từ Đang cập nhật → Đã chốt)
 │   ├── tu_khoa.py            # Quản lý bộ từ khoá đa quốc gia, nhập hàng loạt, 1 từ khoá → nhiều URL
 │   ├── onpage.py             # Chấm điểm On-page 6 tiêu chí theo từ khoá đích
-│   └── theo_doi_url.py       # Theo dõi nhóm URL với 10 chỉ số chuyên sâu kiểu GA4
-└── tests/                    # 14 bộ kiểm thử tự động (chạy: .venv\Scripts\python tests\kiem_thu.py)
+│   ├── theo_doi_url.py       # Theo dõi nhóm URL với 10 chỉ số chuyên sâu kiểu GA4
+│   ├── cum_chu_de.py         # Ma trận Cụm chủ đề (Topic Cluster 30+ chủ đề: Pillar, Category, Cluster)
+│   ├── suy_giam.py           # Phát hiện sớm Suy giảm nội dung (Content Decay) qua 3 chu kỳ liên tiếp
+│   ├── nhat_ky_seo.py        # Nhật ký tối ưu SEO (Tự động + Thủ công) & đo lường hiệu quả Trước/Sau
+│   ├── tim_ma_nguon.py       # Tìm kiếm toàn văn / Regex trong mã nguồn & lưu thành quy tắc tự động
+│   ├── thong_bao.py          # Tự gửi thông báo Email (SMTP STARTTLS, nhiều người nhận) & Telegram
+│   └── xuat_bao_cao.py       # Xuất báo cáo HTML xem nhanh, PDF chuẩn A4, Excel & Trình ghép đa trang
+└── tests/                    # Bộ kiểm thử tự động toàn diện (chạy: .venv\Scripts\python tests\kiem_thu.py)
 ```
 
 ---
