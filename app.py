@@ -2582,6 +2582,8 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
         tl, n_hist = timeline(path, site)
         st.caption(f"Trang có trong {n_hist} lần quét. Đối chiếu với biểu đồ Google: lượt nhấp tụt có trùng lúc sửa trang không.")
         show_table(pd.DataFrame(tl), "tt-tl", empty="Chưa có thay đổi nào giữa các lần quét.")
+    if site == "live":
+        nguon_dong_cuoi("hs")
 
 # ============================================================== Liên kết nội bộ
 elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
@@ -2696,13 +2698,16 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
                                       "Nên link sang": " · ".join(lk.goi_y(lrun, lk_rows, r["url"], "dich"))}
                                      for r in deadends]), "lk-dead")
     else:
-        f1, f2 = st.columns([1.2, 4])
-        b_lang = f1.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="lk-b-lang") or []
-        b_types = f2.multiselect("Loại trang", LOAI, key="lk-b-type", placeholder="Tất cả loại")
+        with st.container(key="loc-lk-b"):
+            f1, f2 = st.columns([1.2, 4])
+            b_lang = f1.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="lk-b-lang") or []
+            b_types = f2.multiselect("Loại trang", LOAI, key="lk-b-type", placeholder="Tất cả loại")
         huong_dan("**Sức mạnh nội bộ**: kiểu PageRank (trang mạnh nhất = 100). Link trong nội dung tính nặng nhất, khối phụ "
                    "vừa, menu / chân trang nhẹ.")
         show_table(lk.table([r for r in lk_rows if (not b_lang or r["lang"] in b_lang)
                              and (not b_types or r["loai"] in b_types)]), "lk-table", column_config=strength_col)
+    if site == "live":
+        nguon_dong_cuoi("lk")
 
 # ============================================================== Thay đổi
 elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
@@ -2877,6 +2882,8 @@ elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)"):
                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
     with c_dl2:
         thanh_xuat_nhanh_trang("toc_do", "cwv-xbc")
+    if site == "live":
+        nguon_dong_cuoi("cwv")
 
 # ============================================================== Search Console & GA4
 elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
@@ -3219,6 +3226,8 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
     with g_dl2:
         thanh_xuat_nhanh_trang("suy_giam" if gsc_idx == 10 else "gsc_ga4", "gsc-xbc", cur_range=cur, prev_range=prev)
+    if site == "live":
+        nguon_dong_cuoi("gsc")
 
 # ============================================================== Từ khoá mục tiêu
 elif page in ("🎯 Từ khoá", "Từ khoá"):
@@ -3533,6 +3542,8 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
         else:
             vi_tri_chart(ser, unit, kw_pick)
     thanh_xuat_nhanh_trang("tu_khoa", "tk-xbc", cur_range=cur, prev_range=prev)
+    if site == "live":
+        nguon_dong_cuoi("tk")
 
 # ============================================================== Theo dõi URL
 elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
@@ -3932,6 +3943,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                            column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
                                           "Kỳ trước": st.column_config.NumberColumn(format="%.1f")})
         thanh_xuat_nhanh_trang("topic_cluster", "tc-xbc", cur_range=cur_tc, prev_range=prev_tc)
+        if site == "live":
+            nguon_dong_cuoi("tc")
         st.stop()
 
     with st.expander("Quản lý nhóm URL" + (f" ({len(groups)} nhóm)" if groups else ""), expanded=not groups):
@@ -4206,6 +4219,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
         else:
             vi_tri_chart(ser, unit, up)
     thanh_xuat_nhanh_trang("nhom_url", "url-xbc", cur_range=cur, prev_range=prev)
+    if site == "live":
+        nguon_dong_cuoi("url")
 
 # ============================================================== Báo cáo
 elif page in ("📑 Báo cáo", "Báo cáo"):

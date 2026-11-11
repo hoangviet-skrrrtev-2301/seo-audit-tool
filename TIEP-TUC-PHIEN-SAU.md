@@ -67,9 +67,16 @@ Người dùng đã xem qua đề xuất cải tiến và bổ sung thêm yêu c
   3. **Tối ưu triệt để hiện tượng giật lag khi chuyển tab (Performance Caching)**:
      - Thêm bộ nhớ đệm `@st.cache_data(show_spinner=False)` cho 4 tác vụ phân tích: `cached_decay` (Content Decay), `cached_phan_tich_cum` (Topic Cluster), `cached_mocs` & `cached_danh_gia_truoc_sau` (Nhật ký SEO).
      - Tốc độ tải lại khi chuyển tab hoặc đổi kỳ lọc giảm từ 200–500ms xuống <1ms, chuyển tab mượt mà ngay tức thì.
-  4. **Kiểm thử & Đồng bộ kho GitHub**:
+  4. **Tạo điểm nhấn thị giác tinh tế (Single-Accent SaaS UI) & Chuẩn hoá bố cục 5 tầng trên toàn bộ các trang**:
+     - Giữ nguyên bảng màu đơn sắc trung tính (Slate) kết hợp **1 màu nhấn thương hiệu duy nhất** (`--hdr-accent`: `#2563eb` trên nền sáng / `#60a5fa` trên nền tối), không dùng nhiều màu sặc sỡ.
+     - **Thẻ tổng kết (`stMetric`)**: thêm viền đỉnh mảnh `2.5px` (`--hdr-accent-line`) tạo điểm nhấn chuyên nghiệp và hiệu ứng nổi nhẹ khi di chuột; thẻ chỉ số chính (`st-key-card-cs-`) có viền nhấn `3.5px` rõ ràng.
+     - **Đồng bộ 100% thanh Tab (`st.tabs` & `segmented_control`)**: chuyển toàn bộ các tab con sang dạng **Segmented Pill Bar** (khung nền xám dịu, nút tab đang chọn nổi khối có bóng đổ nhẹ, ẩn gạch chân đỏ mặc định của Streamlit).
+     - **Tiêu đề phân khu & Nhóm (`h2`, `h3`, `.hdr-group b`)**: thêm thanh dọc màu nhấn `3px` bên trái giúp phân tách rõ các phần trên trang.
+     - **Khung bộ lọc (`st-key-loc-`, `st-key-card-ky-`) & Khung chi tiết dòng chọn (`st-key-card-row-`)**: đóng khung nền dịu đồng bộ, khung chi tiết dòng bảng có viền trái `3.5px` màu nhấn.
+     - **Chuẩn hoá bố cục 5 tầng & chân trang**: bổ sung dải trạng thái nguồn dữ liệu (`nguon_dong_cuoi`) ở cuối tất cả các trang (`Tổng quan`, `Website`, `Liên kết nội bộ`, `Tốc độ CWV`, `Search Console & GA4`, `Từ khoá`, `Theo dõi URL`, `Hồ sơ trang`, `Quét & lịch sử`).
+  5. **Kiểm thử & Đồng bộ kho GitHub**:
      - Toàn bộ 14 bộ kiểm thử tự động đạt 100% (`TẤT CẢ ĐẠT`).
-     - Script kiểm tra giao diện không trình duyệt (`AppTest`) quét toàn bộ 11 trang navigation đạt `0 exceptions`.
+     - Script kiểm tra giao diện (`AppTest`) quét toàn bộ 11 trang navigation + 5 tab con `Website` ở cả **Chế độ Sáng (`LIGHT`)** và **Chế độ Tối (`DARK`)** đạt `0 exceptions`.
      - Đã đồng bộ mã nguồn sạch sang `D:\HDRM SEO\Tool source code` và đẩy lên GitHub (`origin/main`).
 
 - **Kiểm tra phiên chạy tự động sáng Thứ Tư 11/11/2026 (08:48) – ✅ ĐẠT CHUẨN**:
