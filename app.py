@@ -1769,8 +1769,8 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
         st.markdown("**Quét mới**")
         b1, b2, b3 = st.columns([1, 1, 2])
         note = b3.text_input("Ghi chú cho lần quét (tuỳ chọn)", key="scan-note", label_visibility="collapsed",
-                             placeholder="📌 Ghi chú (tuỳ chọn), vd. sau upload bảng giá")
-        if b1.button("▶ Quét toàn bộ site", type="primary", width="stretch",
+                             placeholder="Ghi chú (tuỳ chọn), vd. sau upload bảng giá")
+        if b1.button("Quét toàn bộ site", type="primary", width="stretch",
                      help="Mọi URL trong sitemap + URL tìm thấy qua link – khoảng 3–5 phút"):
             run_id, _, _ = do_scan(site, "full", ghi_chu=note)
             st.toast(f"Đã quét xong (lần #{run_id}) – xem Tổng quan / Vấn đề")
@@ -1789,7 +1789,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
         l_ok, l_bad = parse_url_list(ltxt or "", cfg["sites"][site]["base"])
         if l_bad:
             st.warning(f"Bỏ qua {len(l_bad)} dòng không thuộc website đang chọn: " + ", ".join(l_bad[:5]))
-        if st.button(f"▶ Quét {min(len(l_ok), 50)} URL", disabled=not l_ok, key="scan-list-btn"):
+        if st.button(f"Quét {min(len(l_ok), 50)} URL", disabled=not l_ok, key="scan-list-btn"):
             base_ = cfg["sites"][site]["base"].rstrip("/")
             rid_, _, _ = do_scan(site, "url", urls=[base_ + x for x in l_ok[:50]], ghi_chu=note)
             st.session_state["scan-list-res"] = rid_
@@ -1815,7 +1815,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                "site mới nhất** với **bản toàn site ngay trước nó**.\n\n"
                f"Tự dọn: giữ mọi bản trong {pol.get('giu_moi_ban_ngay', 30)} ngày; cũ hơn thì "
                f"{dict(tuan='mỗi tuần giữ 1 bản', thang='mỗi tháng giữ 1 bản', tat_ca='không xoá').get(pol.get('sau_do', 'tuan'))}; "
-               "luôn giữ bản có 📌 ghi chú và 2 bản mới nhất.\n\n**Tick ô đầu dòng** để xem vấn đề / ghi chú / xoá.",
+               "luôn giữ bản có ghi chú và 2 bản mới nhất.\n\n**Tick ô đầu dòng** để xem vấn đề / ghi chú / xoá.",
             tom_tat="Tick ô đầu dòng để xem vấn đề, ghi chú hoặc xoá bản quét.")
     if not runs:
         st.info("Chưa có lần quét nào.")
@@ -1828,7 +1828,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
         "URL": r["n_pages"],
         "🔴 Lỗi": hcnt[r["id"]]["loi"], "🟡 Cảnh báo": hcnt[r["id"]]["canh_bao"],
         "🔵 Ghi nhận": hcnt[r["id"]]["thong_tin"],
-        "📌 Ghi chú": r.get("ghi_chu") or "", "Số": f"#{r['id']}",
+        "Ghi chú": r.get("ghi_chu") or "", "Số": f"#{r['id']}",
     } for r in runs])
     ev = st.dataframe(hdf, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
                       key="hist-tbl", height=min(40 + 35 * len(hdf), 460))
@@ -1841,7 +1841,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                 a1.button("Xem vấn đề bản này", width="stretch", on_click=goto,
                           args=("🧩 Vấn đề",), kwargs={"vd-run": sel[0]["id"]})
                 with a3:
-                    txt = st.text_input("📌 Ghi chú (để trống = bỏ ghi chú; bản có ghi chú không bị tự dọn)",
+                    txt = st.text_input("Ghi chú (để trống = bỏ ghi chú; bản có ghi chú không bị tự dọn)",
                                         value=sel[0].get("ghi_chu") or "", key=f"note-{sel[0]['id']}")
                     if st.button("Lưu ghi chú", key="note-save"):
                         store.set_note(sel[0]["id"], txt)
@@ -2629,18 +2629,18 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
         sales = [r for r in lk_rows if r["loai"] in ("Sản phẩm / Mode", "Bảng giá") and r["index"]]
         c1, c2 = st.columns(2)
         with c1:
-            st.markdown("**🏆 10 trang mạnh nhất**")
+            st.markdown("**10 trang mạnh nhất**")
             show_table(pd.DataFrame([{"URL": r["path"], "Loại trang": r["loai"], "Sức mạnh nội bộ": r["suc_manh"],
                                       "Link vào – nội dung": r["vao_nd"]} for r in lk_rows[:10]]),
                        "lk-top", hint=False, column_config=strength_col)
         with c2:
-            st.markdown("**💰 Trang bán hàng (Sản phẩm, Bảng giá)**")
+            st.markdown("**Trang bán hàng (Sản phẩm, Bảng giá)**")
             show_table(pd.DataFrame([{"URL": r["path"], "Hạng": lk_rows.index(r) + 1, "Sức mạnh nội bộ": r["suc_manh"],
                                       "Link vào – nội dung": r["vao_nd"]} for r in sales]),
                        "lk-sales", hint=False, column_config=strength_col)
         weak = [r for r in lk_rows if r["index"] and not r["mo_coi"] and 0 < r["vao_nd"] + r["vao_phu"] <= 2
                 and r["loai"] not in ("Chính sách",)]
-        st.markdown(f"**🔗 Trang chỉ có 1–2 link trong nội dung trỏ tới** ({len(weak)}) – nên thêm link nếu là trang quan trọng")
+        st.markdown(f"**Trang chỉ có 1–2 link trong nội dung trỏ tới** ({len(weak)}) – nên thêm link nếu là trang quan trọng")
         show_table(pd.DataFrame([{"URL": r["path"], "Loại trang": r["loai"], "Link vào – nội dung": r["vao_nd"],
                                   "Link vào – khối phụ": r["vao_phu"], "Sức mạnh nội bộ": r["suc_manh"]} for r in weak]),
                    "lk-weak", empty="Không có.", column_config=strength_col)
@@ -3153,7 +3153,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
             st.download_button("Tải Excel", buf.getvalue(), f"index-{datetime.now():%Y-%m-%d-%H%M}.xlsx",
                                key="idx-bulk-xlsx")
 
-        st.markdown("##### 🆕 URL mới trong sitemap")
+        st.markdown("##### URL mới trong sitemap")
         huong_dan("Lịch tự động mỗi sáng so sitemap với các URL đã biết. URL mới được kiểm tra index ngay, rồi sau 3, 7 và "
                    "14 ngày cho tới khi Google index. Quá 14 ngày chưa index → nên vào Search Console bấm "
                    "\"Yêu cầu lập chỉ mục\".")
