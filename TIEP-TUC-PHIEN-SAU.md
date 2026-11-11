@@ -82,6 +82,10 @@ Người dùng đã xem qua đề xuất cải tiến và bổ sung thêm yêu c
        + Thay vì gán cứng mọi từ khoá riêng của cụm về Bài Pillar đầu tiên, thêm bảng `cum_tu_khoa` và thuật toán `goi_y_trang_dich_cho_tu_khoa` tự động khớp thông minh từng từ khoá với đúng URL bài Pillar hoặc bài Cluster tương ứng (tự động chuyển đổi cả 4 cụm chủ đề đã tạo trước đó).
        + Ở tab **`Tạo bộ chủ đề mới`**: ngay khi nhập danh sách từ khoá, hiển thị **Bảng phân bổ Trang đích** cho phép xem trước và chọn đổi URL đích (Pillar / Cluster) cho từng từ khoá trước khi tạo.
        + Bổ sung tab **`Từ khoá & Trang đích của cụm`** trong `Quản lý Cụm chủ đề` và khung **`Chỉnh sửa nhanh từ khoá & Trang đích`** ngay dưới bảng từ khoá của cụm: hỗ trợ thêm từ khoá mới, chọn đổi URL đích từng từ bằng menu thả xuống, đổi kiểu khớp, xoá từ khoá hoặc bấm nút **`Tự động khớp lại Trang đích theo tên bài trong cụm`**.
+     - **Lưu cố định cột hiển thị bảng Từ khoá · Đóng khung phân nhóm Form · Thêm từ khoá mượt không tải lại trang (`seo/tu_khoa.py`, `app.py`, `giao-dien.css`)**:
+       + Thêm cột `cot_hien_thi` vào bảng `bo_tu_khoa` và nút popover **`Tuỳ chỉnh cột`** trên từng thẻ bộ từ khoá để lưu vĩnh viễn các cột người dùng muốn hiện/ẩn vào cơ sở dữ liệu (không bị reset khi đổi kỳ hay tải lại trang như nút mắt `👁️` tạm thời của bảng).
+       + Đóng khung phân nhóm theo bước (`1`, `2`, `3` với `.hdr-form-head` và `card-form-...`) cho toàn bộ khung **`Quản lý bộ từ khoá`**, **`Quản lý nhóm URL`** và **`Quản lý Cụm chủ đề`**.
+       + Bọc khu vực thêm/sửa/xoá từ khoá bằng `@st.fragment` (`st.rerun(scope="fragment")`) giúp thêm lần lượt từng từ khoá (kèm URL đích riêng) hoặc thêm hàng loạt nhiều từ khoá ngay tức thì mà không làm tải lại (reload) toàn bộ trang.
   5. **Kiểm thử & Đồng bộ kho GitHub**:
      - Toàn bộ 14 bộ kiểm thử tự động đạt 100% (`TẤT CẢ ĐẠT`).
      - Script kiểm tra giao diện (`AppTest`) quét toàn bộ 11 trang navigation + 5 tab con `Website` ở cả **Chế độ Sáng (`LIGHT`)** và **Chế độ Tối (`DARK`)** đạt `0 exceptions`.

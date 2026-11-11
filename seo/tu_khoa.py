@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS tu_khoa (
     tu_khoa TEXT PRIMARY KEY, kieu TEXT, trang_dich TEXT, ghi_chu TEXT, them_luc TEXT
 );
 CREATE TABLE IF NOT EXISTS bo_tu_khoa (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, ten TEXT, thi_truong TEXT, muc_tieu INTEGER, ghi_chu TEXT, them_luc TEXT
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ten TEXT, thi_truong TEXT, muc_tieu INTEGER, ghi_chu TEXT, them_luc TEXT,
+    cot_hien_thi TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS tu_khoa_bo (
     bo_id INTEGER, tu_khoa TEXT, kieu TEXT, trang_dich TEXT, ghi_chu TEXT, them_luc TEXT, PRIMARY KEY (bo_id, tu_khoa)
@@ -26,6 +27,26 @@ CREATE TABLE IF NOT EXISTS tu_khoa_bo (
 # Bộ từ khoá: mỗi bộ một thị trường (mã quốc gia Search Console, "" = mọi thị trường) + mục tiêu (top 3 / 10 / 20).
 # Một từ khoá có thể nằm ở nhiều bộ (vd. cùng từ cho thị trường Việt Nam và Mỹ). Bảng tu_khoa cũ chỉ để chuyển dữ liệu.
 MUC_TIEU = {3: "Top 3", 10: "Top 10 (trang 1)", 20: "Top 20"}
+
+COT_BANG_TU_KHOA = [
+    "Từ khoá",
+    "Vị trí",
+    "Kỳ trước",
+    "Xu hướng",
+    "Đạt",
+    "Lượt nhấp",
+    "Lượt hiển thị",
+    "Số URL (GSC)",
+    "Google xếp trang",
+    "Các URL xếp hạng (GSC)",
+    "Trang đích",
+    "Đúng trang",
+    "On-page",
+    "Khớp",
+    "Cách tìm khớp",
+]
+
+COT_MAC_DINH_TU_KHOA = list(COT_BANG_TU_KHOA)
 
 
 # Gợi ý từ khoá chiến lược cho các trang chính (chưa chắc đã có lượt hiển thị) – chỉ là gợi ý, người dùng duyệt mới thêm.
@@ -45,6 +66,10 @@ GOI_Y_CHIEN_LUOC = [
 def _db():
     con = _con()
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(bo_tu_khoa)")}
+    if "cot_hien_thi" not in cols:
+        con.execute("ALTER TABLE bo_tu_khoa ADD COLUMN cot_hien_thi TEXT DEFAULT ''")
+        con.commit()
     # chuyển danh sách phẳng cũ (trước 06/11/2026) vào bộ "Chung"
     if con.execute("SELECT 1 FROM tu_khoa LIMIT 1").fetchone() and not con.execute(
             "SELECT 1 FROM tu_khoa_bo LIMIT 1").fetchone():
@@ -57,6 +82,32 @@ def _db():
     return con
 
 
+def get_cot_hien_thi(bo):
+    """Danh sách cột hiển thị trong bảng từ khoá của bộ `bo` (luôn giữ cột 'Từ khoá' đứng đầu)."""
+    raw = (bo.get("cot_hien_thi") or "").strip() if isinstance(bo, dict) else ""
+    if not raw:
+        return list(COT_MAC_DINH_TU_KHOA)
+    picked = [c.strip() for c in raw.split("|") if c.strip() in COT_BANG_TU_KHOA]
+    if not picked:
+        return list(COT_MAC_DINH_TU_KHOA)
+    out = ["Từ khoá"]
+    for c in picked:
+        if c not in out:
+            out.append(c)
+    return out
+
+
+def set_cot_hien_thi(bo_id, cols):
+    """Lưu danh sách cột hiển thị cho bộ `bo_id` vào DB để giữ cố định qua các lần mở sau."""
+    valid = ["Từ khoá"]
+    for c in (cols or []):
+        c = str(c or "").strip()
+        if c in COT_BANG_TU_KHOA and c not in valid:
+            valid.append(c)
+    with _db() as con:
+        con.execute("UPDATE bo_tu_khoa SET cot_hien_thi = ? WHERE id = ?", ("|".join(valid), int(bo_id)))
+
+
 def list_sets():
     with _db() as con:
         return [dict(r) for r in con.execute(
@@ -66,9 +117,9 @@ def list_sets():
 def add_set(ten, thi_truong="", muc_tieu=10, ghi_chu=""):
     from .thi_truong import join_codes
     with _db() as con:
-        return con.execute("INSERT INTO bo_tu_khoa (ten, thi_truong, muc_tieu, ghi_chu, them_luc) VALUES (?,?,?,?,?)",
+        return con.execute("INSERT INTO bo_tu_khoa (ten, thi_truong, muc_tieu, ghi_chu, them_luc, cot_hien_thi) VALUES (?,?,?,?,?,?)",
                            ((ten or "").strip() or "Bộ mới", join_codes(thi_truong), int(muc_tieu), ghi_chu or "",
-                            datetime.now().isoformat(timespec="seconds"))).lastrowid
+                            datetime.now().isoformat(timespec="seconds"), "")).lastrowid
 
 
 def update_set(bo_id, ten, thi_truong, muc_tieu, ghi_chu=""):
