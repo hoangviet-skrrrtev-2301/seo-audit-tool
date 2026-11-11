@@ -768,6 +768,40 @@ def doi(cur_v, prev_v, nguoc=False, fmt_s="{:+d}"):
     return None if not d else (fmt_s.format(d) if isinstance(d, int) else f"{d:+.1f}")
 
 
+def chon_url_multi_co_loc(label, paths, key, default=None, placeholder="Gõ tên bài hoặc dán URL..."):
+    """Chọn nhiều URL hỗ trợ: lọc nhanh theo Loại trang + ô tìm kiếm/dán URL (hỗ trợ dán cả URL đầy đủ https://...)."""
+    clean_paths = [p for p in paths if p]
+    c1, c2 = st.columns([1.4, 2.2])
+    f_loai = c1.multiselect("Lọc loại trang", LOAI, key=f"{key}-loai", placeholder="Tất cả loại")
+    q_raw = c2.text_input("Tìm kiếm hoặc dán URL", key=f"{key}-q",
+                          placeholder="vd. retouch, bang-gia hoặc dán https://...")
+    qp = chuan_url_tim(q_raw)
+    pasted_exact = tdu.chuan_path(q_raw) if (q_raw and ("/" in q_raw or q_raw.startswith("http"))) else ""
+
+    matched = [p for p in clean_paths if (not f_loai or loai_trang(p) in f_loai)
+               and (not qp or qp.lower() in p.lower() or p.lower() in qp.lower())]
+    if pasted_exact and pasted_exact not in matched:
+        matched = [pasted_exact] + matched
+
+    # Đảm bảo các URL đã được chọn từ trước không bị mất khỏi options
+    cur_selected = st.session_state.get(key) or (default or [])
+    all_opts = list(dict.fromkeys(list(cur_selected) + matched))
+
+    # Tự động tick thêm vào danh sách chọn nếu người dùng dán đúng 1 URL đầy đủ
+    if pasted_exact and pasted_exact in all_opts and st.session_state.get(f"{key}-last-q") != q_raw:
+        if pasted_exact not in cur_selected:
+            cur_selected = list(cur_selected) + [pasted_exact]
+            st.session_state[key] = cur_selected
+    st.session_state[f"{key}-last-q"] = q_raw
+
+    lbl = f"{label} ({len(matched)} bài khớp)" if (f_loai or qp) else label
+    return st.multiselect(
+        lbl, all_opts, default=cur_selected, key=key,
+        format_func=lambda p: f"{p} · {loai_trang(p)}",
+        placeholder=placeholder,
+    )
+
+
 VT_HELP = "Vị trí trên Google: số càng nhỏ càng tốt (1 = đứng đầu). Số giảm = lên hạng (xanh), số tăng = tụt hạng (đỏ)."
 
 
@@ -3505,13 +3539,10 @@ elif page == "🔗 Theo dõi URL":
                     c_cat_paste = st.text_input("Hoặc dán URL Danh mục (Category)", key="tc-new-cat-p",
                                                 placeholder="https://hdrmerge.com/blog/category/hdr-merge/")
 
-                r3a, r3b = st.columns([1.5, 2.5])
-                c_loai_loc = r3a.multiselect("Lọc bài Cluster theo loại trang", LOAI, default=["Bài blog"] if "Bài blog" in LOAI else [],
-                                             key="tc-new-loai")
-                cluster_avail = [p for p in idx_paths if not c_loai_loc or loai_trang(p) in c_loai_loc]
-                c_clusters_sel = r3b.multiselect("Chọn các bài Cluster có sẵn", cluster_avail, key="tc-new-cl-sel",
-                                                 format_func=lambda p: f"{p} · {loai_trang(p)}",
-                                                 placeholder="Gõ để tìm và chọn nhiều bài viết...")
+                c_clusters_sel = chon_url_multi_co_loc(
+                    "Chọn các bài Cluster có sẵn", idx_paths, "tc-new-cl",
+                    default=[], placeholder="Gõ tìm bài viết hoặc dán URL..."
+                )
                 c_clusters_paste = st.text_area("Hoặc dán danh sách URL bài Cluster (mỗi dòng 1 URL hoặc cách nhau dấu phẩy)",
                                                 height=80, key="tc-new-cl-paste",
                                                 placeholder="https://hdrmerge.com/blog/bai-1/\nhttps://hdrmerge.com/blog/bai-2/")
@@ -3547,8 +3578,10 @@ elif page == "🔗 Theo dõi URL":
                     cur_c_u = next(c for c in clusters_all if c["id"] == sel_cid_u)
                     have_cl = cur_c_u["clusters"]
                     avail_cl = [p for p in idx_paths if p not in have_cl and p not in cur_c_u["pillars"] and p not in cur_c_u["categories"]]
-                    u_add_sel = st.multiselect("Chọn thêm bài Cluster từ website", avail_cl, key=f"tc-u-add-{sel_cid_u}",
-                                               format_func=lambda p: f"{p} · {loai_trang(p)}")
+                    u_add_sel = chon_url_multi_co_loc(
+                        "Chọn thêm bài Cluster từ website", avail_cl, f"tc-u-add-{sel_cid_u}",
+                        default=[], placeholder="Gõ tìm bài viết hoặc dán URL..."
+                    )
                     u_add_paste = st.text_area("Hoặc dán nhanh danh sách URL bài Cluster", height=72, key=f"tc-u-paste-{sel_cid_u}",
                                                placeholder="Mỗi dòng 1 URL hoặc cách nhau dấu phẩy...")
                     to_add_cl = [p for p in ccd.parse_paths(list(u_add_sel) + [u_add_paste]) if p not in have_cl]
