@@ -3318,8 +3318,8 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                         st.html(
                             '<div class="hdr-form-head">'
                             '<span class="hdr-form-step">1</span>'
-                            '<span class="hdr-form-title">Thêm 1 hoặc nhiều từ khoá (thêm nhanh liên tiếp không tải lại trang)</span>'
-                            '<span class="hdr-form-sub">Nhập từng từ với trang đích riêng hoặc dán hàng loạt từ khoá một lần</span>'
+                            '<span class="hdr-form-title">Thêm từ khoá & gắn Trang đích</span>'
+                            '<span class="hdr-form-sub">Nhập 1 từ khoá hoặc dán danh sách nhiều từ khoá</span>'
                             '</div>'
                         )
                         a1, a2 = st.columns([2.2, 2.8])
@@ -3332,9 +3332,9 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                                 help="Đúng từ khoá: chỉ đúng cụm đó. Có chứa: gộp mọi cách tìm có chứa cụm đó.")
                         with a2:
                             new_page = chon_url_co_loc(
-                                "Trang đích mong muốn (tuỳ chọn – áp dụng cho lần thêm này)", [p for p in paths_all if p], f"tk-page-{bid}",
+                                "Trang đích mong muốn (tuỳ chọn)", [p for p in paths_all if p], f"tk-page-{bid}",
                                 allow_empty=True, empty_label="— không đặt —",
-                                help="Đặt trang đích → công cụ báo khi Google xếp trang khác cho từ khoá này. Bạn có thể chọn URL rồi bấm Thêm từng từ khoá một liên tiếp mà không bị tải lại cả trang.")
+                                help="Đặt trang đích → công cụ báo khi Google xếp trang khác cho từ khoá này.")
                         parsed_kws = tk.parse_keywords_input(new_kw_raw)
                         btn_lbl = f"Thêm {len(parsed_kws)} từ khoá vào bộ" if len(parsed_kws) > 1 else "Thêm từ khoá vào bộ"
                         if st.button(btn_lbl, type="primary", disabled=not parsed_kws, key=f"tk-add-{bid}"):
@@ -3346,7 +3346,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                 msg_parts.append(f"bỏ qua {res_b.get('bo_qua', res_b.get('skipped', 0))} trùng")
                             st.session_state[f"tk-in-ver-{bid}"] = in_ver + 1
                             st.session_state[f"tk-ed-ver-{bid}"] = st.session_state.get(f"tk-ed-ver-{bid}", 0) + 1
-                            st.session_state[f"tk-msg-{bid}"] = f"Đã lưu vào **{bo['ten']}**: " + ", ".join(msg_parts) + " — bạn có thể nhập tiếp từ khoá khác ngay."
+                            st.session_state[f"tk-msg-{bid}"] = f"Đã lưu vào **{bo['ten']}**: " + ", ".join(msg_parts)
                             st.rerun(scope="fragment")
                         if st.session_state.get(f"tk-msg-{bid}"):
                             st.success(st.session_state.pop(f"tk-msg-{bid}"))
@@ -3911,7 +3911,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                             st.html(
                                 '<div class="hdr-form-head">'
                                 '<span class="hdr-form-step">1</span>'
-                                '<span class="hdr-form-title">Thêm 1 hoặc nhiều từ khoá vào chủ đề (thêm nhanh liên tiếp không tải lại trang)</span>'
+                                '<span class="hdr-form-title">Thêm từ khoá & gắn Trang đích</span>'
                                 '<span class="hdr-form-sub">Tự động khớp URL trong cụm hoặc chọn 1 trang đích cụ thể</span>'
                                 '</div>'
                             )
@@ -3944,8 +3944,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                 st.session_state[f"tc-k-in-ver-{sel_cid_k}"] = in_ver_ck + 1
                                 st.session_state[f"tc-ck-ver-{sel_cid_k}"] = st.session_state.get(f"tc-ck-ver-{sel_cid_k}", 0) + 1
                                 st.session_state[f"tc-k-msg-{sel_cid_k}"] = (
-                                    f"Đã thêm {res_ck['them_moi']} từ khoá, cập nhật {res_ck['cap_nhat']} từ khoá vào **{cur_c_k['ten']}** — "
-                                    f"bạn có thể chọn URL khác và nhập tiếp ngay."
+                                    f"Đã thêm {res_ck['them_moi']} từ khoá, cập nhật {res_ck['cap_nhat']} từ khoá vào **{cur_c_k['ten']}**"
                                 )
                                 st.rerun(scope="fragment")
                             if kws_c_k and b_add_k2.button("Tự động khớp lại Trang đích theo tên bài trong cụm", key=f"tc-k-automap-{sel_cid_k}"):
