@@ -178,11 +178,11 @@ def add_keywords_bulk(bo_id, items, default_kieu="chinh_xac", default_trang_dich
     """Thêm nhiều từ khoá cùng lúc vào bộ `bo_id`, chống trùng lặp tuyệt đối (PRIMARY KEY bo_id, tu_khoa).
     Trả về {them_moi, cap_nhat, bo_qua, danh_sach}."""
     if bo_id is None:
-        return {"them_moi": 0, "cap_nhat": 0, "bo_qua": 0, "danh_sach": []}
+        return {"them_moi": 0, "cap_nhat": 0, "bo_qua": 0, "danh_sach": [], "added": 0, "updated": 0, "skipped": 0}
     parsed = parse_keywords_input(items, default_kieu=default_kieu, default_trang_dich=default_trang_dich,
                                   default_ghi_chu=default_ghi_chu)
     if not parsed:
-        return {"them_moi": 0, "cap_nhat": 0, "bo_qua": 0, "danh_sach": []}
+        return {"them_moi": 0, "cap_nhat": 0, "bo_qua": 0, "danh_sach": [], "added": 0, "updated": 0, "skipped": 0}
     now = datetime.now().isoformat(timespec="seconds")
     them_moi = cap_nhat = bo_qua = 0
     with _db() as con:
@@ -203,7 +203,10 @@ def add_keywords_bulk(bo_id, items, default_kieu="chinh_xac", default_trang_dich
                 cap_nhat += 1
             else:
                 bo_qua += 1
-    return {"them_moi": them_moi, "cap_nhat": cap_nhat, "bo_qua": bo_qua, "danh_sach": parsed}
+    return {
+        "them_moi": them_moi, "cap_nhat": cap_nhat, "bo_qua": bo_qua, "danh_sach": parsed,
+        "added": them_moi, "updated": cap_nhat, "skipped": bo_qua,
+    }
 
 
 def remove_keywords(kws, bo_id):

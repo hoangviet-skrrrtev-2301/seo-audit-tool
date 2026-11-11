@@ -3315,11 +3315,11 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                 btn_lbl = f"Thêm {len(parsed_kws)} từ khoá" if len(parsed_kws) > 1 else "Thêm từ khoá"
                 if st.button(btn_lbl, type="primary", disabled=not parsed_kws, key="tk-add"):
                     res_b = tk.add_keywords_bulk(bid, parsed_kws, new_kind, new_page)
-                    msg_parts = [f"thêm mới {res_b['added']}"]
-                    if res_b["updated"]:
-                        msg_parts.append(f"cập nhật {res_b['updated']}")
-                    if res_b["skipped"]:
-                        msg_parts.append(f"bỏ qua {res_b['skipped']} trùng")
+                    msg_parts = [f"thêm mới {res_b.get('them_moi', res_b.get('added', 0))}"]
+                    if res_b.get("cap_nhat") or res_b.get("updated"):
+                        msg_parts.append(f"cập nhật {res_b.get('cap_nhat', res_b.get('updated', 0))}")
+                    if res_b.get("bo_qua") or res_b.get("skipped"):
+                        msg_parts.append(f"bỏ qua {res_b.get('bo_qua', res_b.get('skipped', 0))} trùng")
                     st.toast(f"Đã xử lý vào {bo['ten']}: " + ", ".join(msg_parts))
                     st.rerun()
                 st.markdown(f"**Gợi ý cho bộ này** ({tt.ten(bo['thi_truong'])}, 28 ngày gần nhất)")
@@ -4735,9 +4735,10 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
                 if c0 is None and "su_kien" not in x["tom_tat"]["cur"]:
                     return "–"      # báo cáo tạo trước 09/11 (chưa có chỉ số này)
                 return f"{'–' if p0 is None else p0} → {c0}"
+            _cs_map_bc = tdu.danh_sach_chi_so(cfg)
             show_table(pd.DataFrame([{
                 "Nhóm": x["ten"], "Thị trường": x["thi_truong"],
-                "Chỉ số chính": tdu.CHI_SO.get(x.get("chi_so_chinh"), "–"),
+                "Chỉ số chính": _cs_map_bc.get(x.get("chi_so_chinh"), tdu.CHI_SO.get(x.get("chi_so_chinh"), "–")),
                 "Sự kiện chính (GA4)": _sk(x),
                 "URL có số": f"{x['tom_tat']['cur']['co_so']} / {x['tom_tat']['n']}",
                 "Đạt mục tiêu": f"{x['tom_tat']['prev']['dat']} → {x['tom_tat']['cur']['dat']} (top {x['muc_tieu']})",
