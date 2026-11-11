@@ -324,7 +324,12 @@ def op_ban_quet(site_key):
 
 def op_cap_tat_ca():
     """Mọi cặp (từ khoá, trang đích) trong các bộ – để biết từ khoá có bị gán cho trang khác không."""
-    return [(k["tu_khoa"], k["trang_dich"]) for b in tk.list_sets() for k in tk.list_keywords(b["id"]) if k.get("trang_dich")]
+    out = []
+    for b in tk.list_sets():
+        for k in tk.list_keywords(b["id"]):
+            for p in tk.parse_trang_dich(k.get("trang_dich")):
+                out.append((k["tu_khoa"], p))
+    return out
 
 
 def op_ghi_chu_quet(run_):
@@ -3319,31 +3324,33 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                             '<div class="hdr-form-head">'
                             '<span class="hdr-form-step">1</span>'
                             '<span class="hdr-form-title">Thêm từ khoá & gắn Trang đích</span>'
-                            '<span class="hdr-form-sub">Nhập 1 từ khoá hoặc dán danh sách nhiều từ khoá</span>'
+                            '<span class="hdr-form-sub">Nhập 1 từ khoá hoặc dán danh sách nhiều từ khoá (1 từ khoá có thể gắn 1 hoặc nhiều trang đích)</span>'
                             '</div>'
                         )
                         a1, a2 = st.columns([2.2, 2.8])
                         in_ver = st.session_state.get(f"tk-in-ver-{bid}", 0)
                         new_kw_raw = a1.text_area(
-                            "Nhập một hoặc nhiều từ khoá (mỗi dòng 1 từ, ngăn cách phẩy/chấm phẩy, hoặc `từ khoá | /url-dich/`)",
+                            "Nhập một hoặc nhiều từ khoá (mỗi dòng 1 từ, ngăn cách phẩy/chấm phẩy, hoặc `từ khoá | /url-1/, /url-2/`)",
                             key=f"tk-new-{bid}-{in_ver}", height=104,
                             placeholder="chỉnh màu ảnh nội thất\nhdr merge bất động sản\nchỉnh ảnh kiến trúc")
                         new_kind = a1.selectbox("Kiểu khớp", list(tk.KIEU_KHOP), format_func=tk.KIEU_KHOP.get, key=f"tk-kind-{bid}",
                                                 help="Đúng từ khoá: chỉ đúng cụm đó. Có chứa: gộp mọi cách tìm có chứa cụm đó.")
                         with a2:
-                            new_page = chon_url_co_loc(
-                                "Trang đích mong muốn (tuỳ chọn)", [p for p in paths_all if p], f"tk-page-{bid}",
-                                allow_empty=True, empty_label="— không đặt —",
-                                help="Đặt trang đích → công cụ báo khi Google xếp trang khác cho từ khoá này.")
+                            new_pages_sel = chon_url_multi_co_loc(
+                                "Trang đích mong muốn (tuỳ chọn – chọn 1 hoặc nhiều URL)",
+                                [p for p in paths_all if p], f"tk-page-{bid}-{in_ver}",
+                                default=[], placeholder="— để trống hoặc chọn 1 / nhiều URL đích —"
+                            )
+                        new_page = tk.join_trang_dich(new_pages_sel)
                         parsed_kws = tk.parse_keywords_input(new_kw_raw)
                         btn_lbl = f"Thêm {len(parsed_kws)} từ khoá vào bộ" if len(parsed_kws) > 1 else "Thêm từ khoá vào bộ"
                         if st.button(btn_lbl, type="primary", disabled=not parsed_kws, key=f"tk-add-{bid}"):
-                            res_b = tk.add_keywords_bulk(bid, parsed_kws, new_kind, new_page, cap_nhat_neu_co=True)
+                            res_b = tk.add_keywords_bulk(bid, parsed_kws, new_kind, new_page, cap_nhat_neu_co=True, gop_trang_dich=True)
                             msg_parts = [f"thêm mới {res_b.get('them_moi', res_b.get('added', 0))}"]
                             if res_b.get("cap_nhat") or res_b.get("updated"):
-                                msg_parts.append(f"cập nhật {res_b.get('cap_nhat', res_b.get('updated', 0))}")
+                                msg_parts.append(f"gộp thêm URL đích / cập nhật {res_b.get('cap_nhat', res_b.get('updated', 0))}")
                             if res_b.get("bo_qua") or res_b.get("skipped"):
-                                msg_parts.append(f"bỏ qua {res_b.get('bo_qua', res_b.get('skipped', 0))} trùng")
+                                msg_parts.append(f"giữ nguyên {res_b.get('bo_qua', res_b.get('skipped', 0))} từ đã có")
                             st.session_state[f"tk-in-ver-{bid}"] = in_ver + 1
                             st.session_state[f"tk-ed-ver-{bid}"] = st.session_state.get(f"tk-ed-ver-{bid}", 0) + 1
                             st.session_state[f"tk-msg-{bid}"] = f"Đã lưu vào **{bo['ten']}**: " + ", ".join(msg_parts)
@@ -3499,10 +3506,9 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
         c_, p_ = sm["cur"], sm["prev"]
         onp = {}
         if op_pages and rows_tk:
-            # Dùng trang đích đầu tiên để chấm on-page (hoặc trang Google đang xếp cao nhất nếu chưa đặt)
-            rows_op = [{**k, "trang_dich": (tk.parse_trang_dich(k.get("trang_dich"))[:1] or [""])[0]} for k in rows_tk]
-            for r_ in op.cham_bo(rows_op, op_pages, {k["tu_khoa"]: k["cur"]["top_page"] for k in rows_tk}, op_cap):
-                onp[r_["tu_khoa"]] = r_
+            for r_ in op.cham_bo(rows_tk, op_pages, {k["tu_khoa"]: k["cur"]["top_page"] for k in rows_tk}, op_cap):
+                if r_["tu_khoa"] not in onp or (r_.get("diem", 0) > onp[r_["tu_khoa"]].get("diem", 0)):
+                    onp[r_["tu_khoa"]] = r_
                 if r_["path"] and (r_["tu_khoa"], r_["path"]) not in {(x["tu_khoa"], x["path"]) for x in op_all}:
                     op_all.append(r_)
                     op_bo[r_["tu_khoa"]] = bo["ten"]
@@ -3912,24 +3918,24 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                 '<div class="hdr-form-head">'
                                 '<span class="hdr-form-step">1</span>'
                                 '<span class="hdr-form-title">Thêm từ khoá & gắn Trang đích</span>'
-                                '<span class="hdr-form-sub">Tự động khớp URL trong cụm hoặc chọn 1 trang đích cụ thể</span>'
+                                '<span class="hdr-form-sub">Tự động khớp URL trong cụm hoặc chọn 1 / nhiều trang đích cụ thể</span>'
                                 '</div>'
                             )
                             ka1, ka2 = st.columns([2.2, 2.8])
                             in_ver_ck = st.session_state.get(f"tc-k-in-ver-{sel_cid_k}", 0)
                             kw_add_raw = ka1.text_area(
-                                "Nhập thêm 1 hoặc nhiều từ khoá (mỗi dòng 1 từ, hoặc `từ khoá | /url-dich/`)",
+                                "Nhập thêm 1 hoặc nhiều từ khoá (mỗi dòng 1 từ, hoặc `từ khoá | /url-1/, /url-2/`)",
                                 height=92, key=f"tc-k-add-raw-{sel_cid_k}-{in_ver_ck}",
                                 placeholder="chỉnh màu ảnh nội thất\ncân bằng trắng ảnh nội thất"
                             )
                             kw_add_kieu = ka1.selectbox("Kiểu khớp", list(tk.KIEU_KHOP), format_func=tk.KIEU_KHOP.get, key=f"tc-k-add-kieu-{sel_cid_k}")
                             with ka2:
-                                kw_add_page = chon_url_co_loc(
-                                    "Trang đích cho từ khoá mới (ưu tiên các bài trong cụm)",
-                                    all_url_opts_k, f"tc-k-add-page-{sel_cid_k}",
-                                    allow_empty=True, empty_label=KDAT_K,
-                                    help="Để mặc định sẽ tự động gợi ý bài Pillar hoặc bài Cluster khớp sát nhất với từng từ khoá; hoặc chọn 1 URL cụ thể."
+                                kw_add_pages_sel = chon_url_multi_co_loc(
+                                    "Trang đích cho từ khoá mới (ưu tiên các bài trong cụm – chọn 1 hoặc nhiều URL)",
+                                    all_url_opts_k, f"tc-k-add-page-{sel_cid_k}-{in_ver_ck}",
+                                    default=[], placeholder="— để trống = tự động khớp theo URL trong cụm —"
                                 )
+                            kw_add_page = tk.join_trang_dich(kw_add_pages_sel)
                             parsed_add_k = tk.parse_keywords_input(kw_add_raw)
                             b_add_k1, b_add_k2 = st.columns([1.8, 2.2])
                             if b_add_k1.button(
@@ -3938,13 +3944,13 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                             ):
                                 res_ck = ccd.add_cluster_keywords_bulk(
                                     sel_cid_k, parsed_add_k, default_kieu=kw_add_kieu,
-                                    default_trang_dich=kw_add_page, auto_match=(not kw_add_page)
+                                    default_trang_dich=kw_add_page, auto_match=(not kw_add_page), gop_trang_dich=True
                                 )
                                 cached_phan_tich_cum.clear()
                                 st.session_state[f"tc-k-in-ver-{sel_cid_k}"] = in_ver_ck + 1
                                 st.session_state[f"tc-ck-ver-{sel_cid_k}"] = st.session_state.get(f"tc-ck-ver-{sel_cid_k}", 0) + 1
                                 st.session_state[f"tc-k-msg-{sel_cid_k}"] = (
-                                    f"Đã thêm {res_ck['them_moi']} từ khoá, cập nhật {res_ck['cap_nhat']} từ khoá vào **{cur_c_k['ten']}**"
+                                    f"Đã thêm {res_ck['them_moi']} từ khoá, gộp URL / cập nhật {res_ck['cap_nhat']} từ khoá vào **{cur_c_k['ten']}**"
                                 )
                                 st.rerun(scope="fragment")
                             if kws_c_k and b_add_k2.button("Tự động khớp lại Trang đích theo tên bài trong cụm", key=f"tc-k-automap-{sel_cid_k}"):
@@ -3963,14 +3969,10 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                     f'<div class="hdr-form-head">'
                                     f'<span class="hdr-form-step">2</span>'
                                     f'<span class="hdr-form-title">Danh sách từ khoá riêng của cụm ({len(kws_c_k)})</span>'
-                                    f'<span class="hdr-form-sub">Bấm vào cột Trang đích để đổi sang bài Pillar / Cluster bất kỳ, tích Xoá để bỏ</span>'
+                                    f'<span class="hdr-form-sub">Sửa trực tiếp Trang đích (1 hoặc nhiều URL cách nhau dấu phẩy), tích Xoá để bỏ rồi bấm Lưu</span>'
                                     f'</div>'
                                 )
                                 KDAT_ED = "— không đặt —"
-                                opts_ed_td = [KDAT_ED] + all_url_opts_k
-                                for k_it in kws_c_k:
-                                    if k_it.get("trang_dich") and k_it["trang_dich"] not in opts_ed_td:
-                                        opts_ed_td.append(k_it["trang_dich"])
                                 ed_ck_ver = st.session_state.get(f"tc-ck-ver-{sel_cid_k}", 0)
                                 ed_ck_df = pd.DataFrame([
                                     {
@@ -3989,9 +3991,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                         "Xoá": st.column_config.CheckboxColumn(width="small"),
                                         "Từ khoá": st.column_config.TextColumn(required=True),
                                         "Kiểu khớp": st.column_config.SelectboxColumn(options=list(tk.KIEU_KHOP.values()), required=True),
-                                        "Trang đích": st.column_config.SelectboxColumn(
-                                            options=opts_ed_td, required=True,
-                                            help="Chọn bài Pillar, Category hoặc bài Cluster tương ứng với từ khoá này"
+                                        "Trang đích": st.column_config.TextColumn(
+                                            help="Nhập 1 hoặc nhiều đường dẫn (cách nhau bằng dấu phẩy, vd: /bai-1/, /bai-2/) hoặc dùng khung Thêm ở trên để chọn thêm URL"
                                         ),
                                         "Ghi chú": st.column_config.TextColumn(),
                                     },
@@ -4328,10 +4329,6 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 if kws_inline:
                     with st.expander(f"Chỉnh sửa nhanh từ khoá & Trang đích của chủ đề \"{ac['ten']}\" ({len(kws_inline)} từ khoá)"):
                         KDAT_INL = "— không đặt —"
-                        urls_inl_opts = [KDAT_INL] + list(dict.fromkeys(ac["pillars"] + ac["clusters"] + ac["categories"] + idx_paths))
-                        for k_it in kws_inline:
-                            if k_it.get("trang_dich") and k_it["trang_dich"] not in urls_inl_opts:
-                                urls_inl_opts.append(k_it["trang_dich"])
                         inl_ver = st.session_state.get(f"tc-inl-ver-{active_cid}", 0)
                         inl_df = pd.DataFrame([
                             {
@@ -4350,7 +4347,9 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                 "Xoá": st.column_config.CheckboxColumn(width="small"),
                                 "Từ khoá": st.column_config.TextColumn(required=True),
                                 "Kiểu khớp": st.column_config.SelectboxColumn(options=list(tk.KIEU_KHOP.values()), required=True),
-                                "Trang đích": st.column_config.SelectboxColumn(options=urls_inl_opts, required=True),
+                                "Trang đích": st.column_config.TextColumn(
+                                    help="Nhập 1 hoặc nhiều đường dẫn đích (cách nhau dấu phẩy, vd: /bai-1/, /bai-2/)"
+                                ),
                                 "Ghi chú": st.column_config.TextColumn(),
                             },
                         )

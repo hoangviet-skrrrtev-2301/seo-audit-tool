@@ -176,21 +176,31 @@ def nhan_diem(r):
 
 
 def cham_bo(keywords, pages, top_pages=None, cap_khac=None):
-    """Chấm cả bộ từ khoá. Từ khoá chưa đặt trang đích → dùng trang Google đang xếp cao nhất (top_pages[kw]),
-    ghi rõ nguon_trang = 'gsc'. Không có cả hai → bỏ qua (nguon_trang = '')."""
+    """Chấm cả bộ từ khoá. Nếu 1 từ khoá có nhiều trang đích (cách nhau dấu phẩy), chấm riêng từng cặp (từ khoá, trang đích).
+    Từ khoá chưa đặt trang đích → dùng trang Google đang xếp cao nhất (top_pages[kw]), ghi rõ nguon_trang = 'gsc'.
+    Không có cả hai → bỏ qua (nguon_trang = '')."""
     out = []
     for k in keywords:
         kw = k["tu_khoa"]
-        path, nguon = (k.get("trang_dich") or "").strip(), "dat"
-        if path.startswith("http"):
-            path = _path(path)
-        if not path:
-            path, nguon = (top_pages or {}).get(kw) or "", "gsc"
-        if not path:
+        raw_td = (k.get("trang_dich") or "").strip()
+        if raw_td:
+            parts = [p.strip() for p in raw_td.replace("\n", ",").replace(";", ",").split(",") if p.strip()]
+            paths = []
+            for p in parts:
+                cp = _path(p) if p.startswith("http") else (p if p.startswith("/") else "/" + p)
+                if cp not in paths:
+                    paths.append(cp)
+            nguon = "dat"
+        else:
+            gp = (top_pages or {}).get(kw) or ""
+            paths = [gp] if gp else []
+            nguon = "gsc" if gp else ""
+        if not paths:
             out.append({"tu_khoa": kw, "path": "", "nguon_trang": "", "en": False, "diem": 0, "toi_da": 0, "muc": [],
                         "loi": "Chưa đặt trang đích và Google chưa xếp trang nào cho từ khoá này"})
             continue
-        r = cham(kw, path, pages, cap_khac)
-        r["nguon_trang"] = nguon
-        out.append(r)
+        for path in paths:
+            r = cham(kw, path, pages, cap_khac)
+            r["nguon_trang"] = nguon
+            out.append(r)
     return out

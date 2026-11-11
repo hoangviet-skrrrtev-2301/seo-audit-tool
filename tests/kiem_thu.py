@@ -379,6 +379,21 @@ try:
         "sửa trang đích, kiểu khớp và xoá bớt từ khoá trong Cụm chủ đề hoạt động chính xác",
     )
 
+    # Kiểm thử 1 từ khoá gắn nhiều trang đích (gộp thêm URL đích mới, không ghi đè mất URL cũ và chống trùng lặp)
+    from seo import tu_khoa as tk_mod
+    bid_multi = tk_mod.add_set("Bộ Đa Trang Đích", "us", 10)
+    tk_mod.add_keywords_bulk(bid_multi, "informational", "chinh_xac", "/blog/, /blog/bai-1/", cap_nhat_neu_co=True, gop_trang_dich=True)
+    r_merge = tk_mod.add_keywords_bulk(bid_multi, "informational", "chinh_xac", "/blog/bai-1/, /blog/bai-2/", cap_nhat_neu_co=True, gop_trang_dich=True)
+    r_dup = tk_mod.add_keywords_bulk(bid_multi, "informational", "chinh_xac", "/blog/bai-2/", cap_nhat_neu_co=True, gop_trang_dich=True)
+    kws_multi = tk_mod.list_keywords(bid_multi)
+    expect(
+        len(kws_multi) == 1
+        and kws_multi[0]["trang_dich"] == "/blog/, /blog/bai-1/, /blog/bai-2/"
+        and r_merge["cap_nhat"] == 1
+        and r_dup["bo_qua"] == 1 and r_dup["cap_nhat"] == 0,
+        "1 từ khoá dẫn tới nhiều trang đích: gộp thêm URL đích mới, không ghi đè mất URL cũ và không trùng lặp",
+    )
+
     # 3. Phát hiện sớm Suy giảm nội dung (Content Decay qua 3 chu kỳ liên tiếp)
     with nk._gcon() as _c:
         # Thêm 1 trang giảm liên tiếp qua 3 chu kỳ 10 ngày: Kỳ 1 (20 nhấp/ngày), Kỳ 2 (12 nhấp/ngày), Kỳ 3 (5 nhấp/ngày)

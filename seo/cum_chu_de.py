@@ -246,9 +246,10 @@ def list_cluster_keywords(cum_id):
 
 
 def add_cluster_keywords_bulk(cum_id, raw_or_items, default_kieu="chinh_xac", default_trang_dich="",
-                              default_ghi_chu="", auto_match=True, cap_nhat_neu_co=True):
+                              default_ghi_chu="", auto_match=True, cap_nhat_neu_co=True, gop_trang_dich=True):
     """Thêm nhiều từ khoá vào Cụm chủ đề `cum_id`.
     Nếu `default_trang_dich` trống và `auto_match=True`, tự động gợi ý URL phù hợp nhất trong cụm (Pillar / Cluster).
+    Khi từ khoá đã có và `gop_trang_dich=True`, tự động gộp thêm URL đích mới vào danh sách trang đích mà không ghi đè hay trùng lặp.
     Trả về {them_moi, cap_nhat, bo_qua, added, updated, skipped}."""
     cid = int(cum_id)
     cl = get_cluster(cid)
@@ -267,7 +268,7 @@ def add_cluster_keywords_bulk(cum_id, raw_or_items, default_kieu="chinh_xac", de
         for it in parsed:
             kw = it["tu_khoa"]
             td = it.get("trang_dich") or ""
-            if not td and auto_match:
+            if not td and auto_match and kw not in existing:
                 td = goi_y_trang_dich_cho_tu_khoa(
                     kw, pillars=cl["pillars"], clusters=cl["clusters"], categories=cl["categories"], ten_cum=cl["ten"]
                 )
@@ -278,15 +279,23 @@ def add_cluster_keywords_bulk(cum_id, raw_or_items, default_kieu="chinh_xac", de
                     "INSERT INTO cum_tu_khoa (cum_id, tu_khoa, kieu, trang_dich, ghi_chu, them_luc) VALUES (?,?,?,?,?,?)",
                     (cid, kw, kieu, td, gc, now),
                 )
+                existing[kw] = {"tu_khoa": kw, "kieu": kieu, "trang_dich": td, "ghi_chu": gc}
                 them_moi += 1
             elif cap_nhat_neu_co:
-                new_td = td or existing[kw].get("trang_dich") or ""
+                old_td = existing[kw].get("trang_dich") or ""
+                new_td = tk.merge_trang_dich(old_td, td) if gop_trang_dich else (td or old_td)
                 new_gc = gc if gc else (existing[kw].get("ghi_chu") or "")
-                con.execute(
-                    "UPDATE cum_tu_khoa SET kieu=?, trang_dich=?, ghi_chu=? WHERE cum_id=? AND tu_khoa=?",
-                    (kieu, new_td, new_gc, cid, kw),
-                )
-                cap_nhat += 1
+                if new_td == old_td and new_gc == (existing[kw].get("ghi_chu") or "") and kieu == (existing[kw].get("kieu") or "chinh_xac"):
+                    bo_qua += 1
+                else:
+                    con.execute(
+                        "UPDATE cum_tu_khoa SET kieu=?, trang_dich=?, ghi_chu=? WHERE cum_id=? AND tu_khoa=?",
+                        (kieu, new_td, new_gc, cid, kw),
+                    )
+                    existing[kw]["trang_dich"] = new_td
+                    existing[kw]["ghi_chu"] = new_gc
+                    existing[kw]["kieu"] = kieu
+                    cap_nhat += 1
             else:
                 bo_qua += 1
         _sync_tu_khoa_rieng_text(con, cid)
@@ -297,20 +306,24 @@ def add_cluster_keywords_bulk(cum_id, raw_or_items, default_kieu="chinh_xac", de
 
 
 def replace_cluster_keywords(cum_id, items):
-    """Cập nhật toàn bộ danh sách từ khoá riêng của Cụm chủ đề `cum_id` từ bảng chỉnh sửa (hỗ trợ sửa từ khoá, kiểu khớp, trang đích, ghi chú, xoá)."""
+    """Cập nhật toàn bộ danh sách từ khoá riêng của Cụm chủ đề `cum_id` từ bảng chỉnh sửa (hỗ trợ sửa từ khoá, kiểu khớp, nhiều trang đích, ghi chú, xoá)."""
     cid = int(cum_id)
     now = datetime.now().isoformat(timespec="seconds")
-    clean_rows = []
-    seen = set()
+    by_kw = {}
     for it in (items or []):
         kw = " ".join(str(it.get("tu_khoa") or "").lower().split())
-        if not kw or kw in seen:
+        if not kw:
             continue
-        seen.add(kw)
         kieu = it.get("kieu") if it.get("kieu") in tk.KIEU_KHOP else "chinh_xac"
         td = tk.join_trang_dich(it.get("trang_dich") or "")
         gc = str(it.get("ghi_chu") or "").strip()
-        clean_rows.append((cid, kw, kieu, td, gc, now))
+        if kw not in by_kw:
+            by_kw[kw] = {"kieu": kieu, "td": td, "gc": gc}
+        else:
+            by_kw[kw]["td"] = tk.merge_trang_dich(by_kw[kw]["td"], td)
+            if gc and not by_kw[kw]["gc"]:
+                by_kw[kw]["gc"] = gc
+    clean_rows = [(cid, kw, v["kieu"], v["td"], v["gc"], now) for kw, v in by_kw.items()]
     with _db() as con:
         con.execute("DELETE FROM cum_tu_khoa WHERE cum_id = ?", (cid,))
         if clean_rows:

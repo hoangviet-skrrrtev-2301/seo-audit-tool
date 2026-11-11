@@ -162,7 +162,18 @@ def join_trang_dich(val, base="https://hdrmerge.com"):
     return ", ".join(parse_trang_dich(val, base=base))
 
 
-def add_keyword(kw, kieu="chinh_xac", trang_dich="", ghi_chu="", bo_id=None):
+def merge_trang_dich(old_val, new_val, base="https://hdrmerge.com"):
+    """Gộp danh sách URL đích cũ và mới, giữ nguyên thứ tự và chống trùng lặp tuyệt đối."""
+    old_list = parse_trang_dich(old_val, base=base)
+    new_list = parse_trang_dich(new_val, base=base)
+    out = list(old_list)
+    for p in new_list:
+        if p not in out:
+            out.append(p)
+    return ", ".join(out)
+
+
+def add_keyword(kw, kieu="chinh_xac", trang_dich="", ghi_chu="", bo_id=None, gop_trang_dich=True):
     kw = " ".join((kw or "").lower().split())
     if not kw or bo_id is None:
         return False
@@ -170,15 +181,25 @@ def add_keyword(kw, kieu="chinh_xac", trang_dich="", ghi_chu="", bo_id=None):
         kieu = "chinh_xac"
     td = join_trang_dich(trang_dich) if trang_dich else ""
     with _db() as con:
-        con.execute("INSERT OR REPLACE INTO tu_khoa_bo VALUES (?,?,?,?,?,?)",
-                    (bo_id, kw, kieu, td, ghi_chu or "", datetime.now().isoformat(timespec="seconds")))
+        old = con.execute("SELECT * FROM tu_khoa_bo WHERE bo_id = ? AND tu_khoa = ?", (bo_id, kw)).fetchone()
+        if old:
+            old_td = old["trang_dich"] or ""
+            final_td = merge_trang_dich(old_td, td) if gop_trang_dich else (td or old_td)
+            final_gc = ghi_chu if ghi_chu else (old["ghi_chu"] or "")
+            con.execute(
+                "UPDATE tu_khoa_bo SET kieu = ?, trang_dich = ?, ghi_chu = ? WHERE bo_id = ? AND tu_khoa = ?",
+                (kieu, final_td, final_gc, bo_id, kw),
+            )
+        else:
+            con.execute("INSERT INTO tu_khoa_bo VALUES (?,?,?,?,?,?)",
+                        (bo_id, kw, kieu, td, ghi_chu or "", datetime.now().isoformat(timespec="seconds")))
     return True
 
 
 def parse_keywords_input(raw, default_kieu="chinh_xac", default_trang_dich="", default_ghi_chu=""):
     """Phân tích danh sách nhiều từ khoá nhập cùng lúc (mỗi dòng 1 từ khoá, hoặc phân tách bằng dấu phẩy / chấm phẩy).
-    Hỗ trợ cú pháp mở rộng trên từng dòng: `từ khoá | /trang-dich/ | chinh_xac/chua | ghi chú`.
-    Tự động chuẩn hoá chữ thường và loại bỏ trùng lặp trong cùng lần nhập."""
+    Hỗ trợ cú pháp mở rộng trên từng dòng: `từ khoá | /trang-dich-1/, /trang-dich-2/ | chinh_xac/chua | ghi chú`.
+    Tự động chuẩn hoá chữ thường, gộp nhiều trang đích nếu cùng từ khoá xuất hiện nhiều dòng và chống trùng lặp URL."""
     if not raw:
         return []
     default_kieu = default_kieu if default_kieu in KIEU_KHOP else "chinh_xac"
@@ -215,18 +236,18 @@ def parse_keywords_input(raw, default_kieu="chinh_xac", default_trang_dich="", d
         if kw not in seen:
             seen[kw] = {"tu_khoa": kw, "kieu": kieu, "trang_dich": td, "ghi_chu": gc}
         else:
-            if td and not seen[kw]["trang_dich"]:
-                seen[kw]["trang_dich"] = td
-            elif td and td not in seen[kw]["trang_dich"]:
-                seen[kw]["trang_dich"] = join_trang_dich(seen[kw]["trang_dich"] + ", " + td)
+            if td:
+                seen[kw]["trang_dich"] = merge_trang_dich(seen[kw]["trang_dich"], td)
             if gc and not seen[kw]["ghi_chu"]:
                 seen[kw]["ghi_chu"] = gc
     return list(seen.values())
 
 
 def add_keywords_bulk(bo_id, items, default_kieu="chinh_xac", default_trang_dich="", default_ghi_chu="",
-                      cap_nhat_neu_co=False):
+                      cap_nhat_neu_co=False, gop_trang_dich=True):
     """Thêm nhiều từ khoá cùng lúc vào bộ `bo_id`, chống trùng lặp tuyệt đối (PRIMARY KEY bo_id, tu_khoa).
+    Nếu từ khoá đã có và `gop_trang_dich=True`, tự động nối thêm trang đích mới vào danh sách trang đích của từ khoá đó
+    (không ghi đè mất trang đích cũ và không trùng lặp URL).
     Trả về {them_moi, cap_nhat, bo_qua, danh_sach}."""
     if bo_id is None:
         return {"them_moi": 0, "cap_nhat": 0, "bo_qua": 0, "danh_sach": [], "added": 0, "updated": 0, "skipped": 0}
@@ -244,14 +265,25 @@ def add_keywords_bulk(bo_id, items, default_kieu="chinh_xac", default_trang_dich
             if kw not in existing:
                 con.execute("INSERT INTO tu_khoa_bo VALUES (?,?,?,?,?,?)",
                             (bo_id, kw, it["kieu"], it["trang_dich"], it["ghi_chu"], now))
+                existing[kw] = {"tu_khoa": kw, "kieu": it["kieu"], "trang_dich": it["trang_dich"], "ghi_chu": it["ghi_chu"]}
                 them_moi += 1
             elif cap_nhat_neu_co or (it["trang_dich"] and not existing[kw].get("trang_dich")):
-                td = it["trang_dich"] or existing[kw].get("trang_dich") or ""
+                old_td = existing[kw].get("trang_dich") or ""
+                if gop_trang_dich:
+                    td = merge_trang_dich(old_td, it["trang_dich"])
+                else:
+                    td = it["trang_dich"] or old_td
                 gc = it["ghi_chu"] or existing[kw].get("ghi_chu") or ""
                 kieu = it["kieu"] or existing[kw].get("kieu") or "chinh_xac"
-                con.execute("UPDATE tu_khoa_bo SET kieu = ?, trang_dich = ?, ghi_chu = ? WHERE bo_id = ? AND tu_khoa = ?",
-                            (kieu, td, gc, bo_id, kw))
-                cap_nhat += 1
+                if td == old_td and gc == (existing[kw].get("ghi_chu") or "") and kieu == (existing[kw].get("kieu") or "chinh_xac"):
+                    bo_qua += 1
+                else:
+                    con.execute("UPDATE tu_khoa_bo SET kieu = ?, trang_dich = ?, ghi_chu = ? WHERE bo_id = ? AND tu_khoa = ?",
+                                (kieu, td, gc, bo_id, kw))
+                    existing[kw]["trang_dich"] = td
+                    existing[kw]["ghi_chu"] = gc
+                    existing[kw]["kieu"] = kieu
+                    cap_nhat += 1
             else:
                 bo_qua += 1
     return {
