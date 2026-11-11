@@ -43,6 +43,44 @@ CHI_SO_MAC_DINH = "clicks"
 SO_CHI_SO_NHANH = 4
 
 
+def _danh_sach_su_kien_cfg(cfg=None):
+    """Đọc danh sách sự kiện chính từ cau-hinh.yaml hiện tại."""
+    try:
+        if cfg is None:
+            from .config import load_config
+            cfg = load_config()
+        from .google_data import gcfg
+        return gcfg(cfg).get("su_kien_chinh_list") or ["cta_click"]
+    except Exception:
+        return ["cta_click"]
+
+
+def danh_sach_chi_so(cfg=None) -> dict:
+    """Trả về dict mã chỉ số → nhãn hiển thị, tự động cập nhật theo các sự kiện GA4 trong Cài đặt.
+    - Nếu chỉ có 1 sự kiện (vd: cta_click) → 'su_kien': 'Sự kiện chính (cta_click)'
+    - Nếu có nhiều sự kiện (vd: cta_click, contact_click, generate_lead) →
+      + 'su_kien': 'Tổng sự kiện chính (cta_click, contact_click...)'
+      + 'ev:cta_click': 'Sự kiện: cta_click'
+      + 'ev:contact_click': 'Sự kiện: contact_click'
+      + 'ev:generate_lead': 'Sự kiện: generate_lead'
+    """
+    sk_list = _danh_sach_su_kien_cfg(cfg)
+    lbl_all = f"Sự kiện chính ({sk_list[0]})" if len(sk_list) == 1 else f"Tổng sự kiện chính ({', '.join(sk_list)})"
+    out = {"su_kien": lbl_all}
+    if len(sk_list) > 1:
+        for ev in sk_list:
+            out[f"ev:{ev}"] = f"Sự kiện: {ev}"
+    for k, v in CHI_SO.items():
+        if k != "su_kien":
+            out[k] = v
+    return out
+
+
+def hop_le_chi_so(code: str, cfg=None) -> bool:
+    code = str(code or "").strip()
+    return bool(code and (code in CHI_SO or code in danh_sach_chi_so(cfg) or code.startswith("ev:")))
+
+
 def fmt_thoi_gian(sec):
     """Định dạng số giây thành chuỗi dễ đọc (vd: 45s, 1p 20s)."""
     if sec is None:
@@ -56,16 +94,16 @@ def fmt_thoi_gian(sec):
 
 def mac_dinh_hien_thi(chi_so_chinh=CHI_SO_MAC_DINH):
     """4 chỉ số xem nhanh mặc định của nhóm (luôn đặt chỉ số chính lên đầu)."""
-    c = chi_so_chinh if chi_so_chinh in CHI_SO else CHI_SO_MAC_DINH
-    if c == "su_kien":
-        base = ["su_kien", "clicks", "impressions", "thoi_gian_tb"]
+    c = chi_so_chinh if hop_le_chi_so(chi_so_chinh) else CHI_SO_MAC_DINH
+    if c == "su_kien" or c.startswith("ev:"):
+        base = [c, "clicks", "impressions", "thoi_gian_tb"]
     elif c in ("thoi_gian_tb", "phien", "ty_le_tuong_tac"):
         base = [c, "clicks", "impressions", "ty_le_tuong_tac" if c != "ty_le_tuong_tac" else "thoi_gian_tb"]
     else:
         base = [c, "clicks", "impressions", "vi_tri", "dat"]
     out = []
     for k in base:
-        if k in CHI_SO and k not in out:
+        if hop_le_chi_so(k) and k not in out:
             out.append(k)
         if len(out) == SO_CHI_SO_NHANH:
             break
@@ -84,7 +122,7 @@ def _db():
 
 
 def set_chi_so(nhom_id, chi_so):
-    c = chi_so if chi_so in CHI_SO else CHI_SO_MAC_DINH
+    c = chi_so if hop_le_chi_so(chi_so) else CHI_SO_MAC_DINH
     with _db() as con:
         con.execute("UPDATE nhom_url SET chi_so_chinh = ? WHERE id = ?", (c, nhom_id))
 
@@ -92,10 +130,10 @@ def set_chi_so(nhom_id, chi_so):
 def get_chi_so_hien_thi(grp):
     """Danh sách chỉ số hiển thị của nhóm (tối thiểu 4 chỉ số, chỉ số chính luôn đứng đầu; người dùng tuỳ chỉnh được)."""
     c = (grp.get("chi_so_chinh") if isinstance(grp, dict) else None) or CHI_SO_MAC_DINH
-    if c not in CHI_SO:
+    if not hop_le_chi_so(c):
         c = CHI_SO_MAC_DINH
     raw = (grp.get("chi_so_hien_thi") if isinstance(grp, dict) else "") or ""
-    custom = [x.strip() for x in raw.split(",") if x.strip() in CHI_SO]
+    custom = [x.strip() for x in raw.split(",") if hop_le_chi_so(x.strip())]
     if not custom:
         return mac_dinh_hien_thi(c)
     out = [c] + [x for x in custom if x != c]
@@ -107,7 +145,7 @@ def set_chi_so_hien_thi(nhom_id, codes):
     valid = []
     for c in (codes or []):
         c = str(c or "").strip()
-        if c in CHI_SO and c not in valid:
+        if hop_le_chi_so(c) and c not in valid:
             valid.append(c)
     with _db() as con:
         con.execute("UPDATE nhom_url SET chi_so_hien_thi = ? WHERE id = ?", (",".join(valid), nhom_id))
@@ -116,7 +154,7 @@ def set_chi_so_hien_thi(nhom_id, codes):
 def cta_tu():
     """Ngày đầu có sự kiện chính theo trang (None = chưa lấy về) – kỳ so sánh trước ngày này thì không so."""
     with _db() as con:
-        r = con.execute("SELECT MIN(date) d FROM ga4_ngay WHERE kieu = 'cta'").fetchone()
+        r = con.execute("SELECT MIN(date) d FROM ga4_ngay WHERE kieu IN ('cta', 'cta_ev')").fetchone()
     return r["d"] if r else None
 
 
@@ -128,7 +166,7 @@ def trang_ga4_tu():
 
 
 def _cta(paths, a, b):
-    """{path: {su_kien, nguoi_bam}} – số lần bấm sự kiện chính trên từng trang trong kỳ."""
+    """{path: {su_kien, nguoi_bam, 'ev:<ten>': count}} – số lần bấm sự kiện chính (tổng & từng sự kiện) trên từng trang."""
     want = set(paths)
     out = {}
     with _db() as con:
@@ -139,6 +177,13 @@ def _cta(paths, a, b):
                 x = out.setdefault(p, {"su_kien": 0, "nguoi_bam": 0})
                 x["su_kien"] += int(r["k"] or 0)
                 x["nguoi_bam"] += int(r["u"] or 0)
+        for r in con.execute("SELECT a, b, SUM(key_events) k FROM ga4_ngay WHERE kieu = 'cta_ev' "
+                             "AND date BETWEEN ? AND ? GROUP BY a, b", (str(a), str(b))):
+            p = _path(r["a"] or "/")
+            ev = (r["b"] or "").strip()
+            if p in want and ev:
+                x = out.setdefault(p, {"su_kien": 0, "nguoi_bam": 0})
+                x[f"ev:{ev}"] = x.get(f"ev:{ev}", 0) + int(r["k"] or 0)
     return out
 
 
@@ -313,6 +358,9 @@ def tom_tat(rows, muc_tieu=10):
         ph_sum = sum(x or 0 for x in ph) if has_ga else None
         eng_sum = sum(r[key].get("engaged") or 0 for r in rows) if has_ga else None
         tg_sum = sum(r[key].get("tg_tong") or 0.0 for r in rows) if has_ga else None
+        has_cta = not any(x is None for x in sk)
+        ev_keys = {k for r in rows for k in r[key] if k.startswith("ev:")} | {f"ev:{ev}" for ev in _danh_sach_su_kien_cfg()}
+        ev_totals = {ek: (sum(r[key].get(ek) or 0 for r in rows) if has_cta else None) for ek in ev_keys}
         return {
             "clicks": clicks,
             "impressions": imp,
@@ -320,13 +368,14 @@ def tom_tat(rows, muc_tieu=10):
             "vi_tri": ps / imp if imp else None,
             "co_so": len(pos),
             "dat": sum(p <= muc_tieu for p in pos),
-            "su_kien": None if any(x is None for x in sk) else sum(sk),
-            "nguoi_bam": None if any(x is None for x in sk) else sum(r[key].get("nguoi_bam") or 0 for r in rows),
+            "su_kien": None if not has_cta else sum(sk),
+            "nguoi_bam": None if not has_cta else sum(r[key].get("nguoi_bam") or 0 for r in rows),
             "phien": ph_sum,
             "engaged": eng_sum,
             "tg_tong": tg_sum,
             "thoi_gian_tb": (tg_sum / ph_sum) if (has_ga and ph_sum) else None,
             "ty_le_tuong_tac": (eng_sum / ph_sum * 100.0) if (has_ga and ph_sum) else None,
+            **ev_totals,
         }
     return {"n": len(rows), "cur": part("cur"), "prev": part("prev")}
 

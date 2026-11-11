@@ -201,21 +201,32 @@ def sync(cfg, progress=None, today=None):
                     sk_sig = "|".join(sk_list)
                     prev_cta_sync = con.execute("SELECT site FROM dong_bo WHERE nguon = 'ga4_cta'").fetchone()
                     co = con.execute("SELECT 1 FROM ga4_ngay WHERE kieu = 'cta' LIMIT 1").fetchone()
-                    sk_changed = bool(not prev_cta_sync or prev_cta_sync["site"] != sk_sig)
+                    co_ev = con.execute("SELECT 1 FROM ga4_ngay WHERE kieu = 'cta_ev' LIMIT 1").fetchone()
+                    sk_changed = bool(not prev_cta_sync or prev_cta_sync["site"] != sk_sig or (len(sk_list) > 1 and not co_ev))
                     c_start = date.fromisoformat(first) if (not co or sk_changed) else start
                     if progress:
                         progress(6, 7, f"GA4: {gc['su_kien_chinh']} theo trang {c_start:%d/%m/%Y} → {end:%d/%m/%Y}")
                     ev_filter = ("eventName", "exact", sk_list[0]) if len(sk_list) == 1 else ("eventName", "regex", gc["su_kien_chinh_regex"])
-                    c_rows = [(f"{r['date'][:4]}-{r['date'][4:6]}-{r['date'][6:]}", "cta", r.get("pagePath", ""), "",
-                               0, r["totalUsers"], 0, r["eventCount"])
-                              for r in g.ga4_report(sess, s, c_start, end, ["date", "pagePath"],
-                                                    ["eventCount", "totalUsers"],
-                                                    filters=[host_f, ev_filter],
-                                                    limit=100000)]
+                    c_rows = []
+                    for r in g.ga4_report(sess, s, c_start, end, ["date", "pagePath", "eventName"],
+                                          ["eventCount", "totalUsers"],
+                                          filters=[host_f, ev_filter],
+                                          limit=100000):
+                        d_str = f"{r['date'][:4]}-{r['date'][4:6]}-{r['date'][6:]}"
+                        p_str = r.get("pagePath", "")
+                        ev_name = r.get("eventName", "")
+                        c_rows.append((d_str, "cta_ev", p_str, ev_name, 0, r["totalUsers"], 0, r["eventCount"]))
+                    # Gộp sẵn tổng mọi sự kiện chính theo (date, pagePath) vào kieu='cta' để giữ nguyên tốc độ cho Tổng quan / Báo cáo
+                    agg_cta = defaultdict(lambda: [0, 0])
+                    for d_str, _, p_str, _, _, u_cnt, _, e_cnt in c_rows:
+                        agg_cta[(d_str, p_str)][0] += u_cnt
+                        agg_cta[(d_str, p_str)][1] += e_cnt
+                    for (d_str, p_str), (u_sum, e_sum) in agg_cta.items():
+                        c_rows.append((d_str, "cta", p_str, "", 0, u_sum, 0, e_sum))
                     if sk_changed:
-                        con.execute("DELETE FROM ga4_ngay WHERE kieu = 'cta'")
+                        con.execute("DELETE FROM ga4_ngay WHERE kieu IN ('cta', 'cta_ev')")
                     else:
-                        con.execute("DELETE FROM ga4_ngay WHERE kieu = 'cta' AND date >= ?", (str(c_start),))
+                        con.execute("DELETE FROM ga4_ngay WHERE kieu IN ('cta', 'cta_ev') AND date >= ?", (str(c_start),))
                     con.executemany("INSERT OR REPLACE INTO ga4_ngay VALUES (?,?,?,?,?,?,?,?)", c_rows)
                     con.execute("INSERT OR REPLACE INTO dong_bo VALUES ('ga4_cta', ?, ?, ?, ?)",
                                 (str(c_start), str(end), datetime.now().isoformat(timespec="seconds"), sk_sig))

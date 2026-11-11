@@ -3598,6 +3598,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
     groups = tdu.list_groups()
     clusters_all = ccd.list_clusters()
     idx_paths = cwv_all_pages(site)
+    chi_so_map = tdu.danh_sach_chi_so(cfg)
     url_main_tab = tab_bar([f"Nhóm URL ({len(groups)})", f"Ma trận Cụm chủ đề – Topic Cluster ({len(clusters_all)})"],
                            "url-main-tab", "url_main_tab")
 
@@ -3652,8 +3653,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 c_tk_rieng = r4b.text_area("Từ khoá riêng của chủ đề này (mỗi dòng 1 từ hoặc cách nhau dấu phẩy)",
                                            height=68, key="tc-new-tkrieng",
                                            placeholder="hdr merge bất động sản, ghép ảnh hdr nội thất")
-                c_cs = r4c.selectbox("Chỉ số chính", list(tdu.CHI_SO), index=list(tdu.CHI_SO).index(tdu.CHI_SO_MAC_DINH),
-                                     format_func=tdu.CHI_SO.get, key="tc-new-cs")
+                c_cs = r4c.selectbox("Chỉ số chính", list(chi_so_map), index=list(chi_so_map).index(tdu.CHI_SO_MAC_DINH) if tdu.CHI_SO_MAC_DINH in chi_so_map else 0,
+                                     format_func=lambda k: chi_so_map.get(k, k), key="tc-new-cs")
                 if st.button("Tạo Bộ chủ đề", type="primary", disabled=not c_ten.strip(), key="tc-new-btn"):
                     pillar_final = ccd.join_paths([c_pillar, c_pillar_paste])
                     cat_final = ccd.join_paths([c_cat, c_cat_paste])
@@ -3733,9 +3734,9 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                           key=f"tc-ebotk-{ed_cid}")
                     e_tkr = e7.text_area("Từ khoá riêng của chủ đề", value=ec.get("tu_khoa_rieng") or "",
                                          height=68, key=f"tc-etkr-{ed_cid}")
-                    cs_cur = ec.get("chi_so_chinh") if ec.get("chi_so_chinh") in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
-                    e_cs = e8.selectbox("Chỉ số chính", list(tdu.CHI_SO), index=list(tdu.CHI_SO).index(cs_cur),
-                                        format_func=tdu.CHI_SO.get, key=f"tc-ecs-{ed_cid}")
+                    cs_cur = ec.get("chi_so_chinh") if ec.get("chi_so_chinh") in chi_so_map else tdu.CHI_SO_MAC_DINH
+                    e_cs = e8.selectbox("Chỉ số chính", list(chi_so_map), index=list(chi_so_map).index(cs_cur) if cs_cur in chi_so_map else 0,
+                                        format_func=lambda k: chi_so_map.get(k, k), key=f"tc-ecs-{ed_cid}")
                     b_luu, b_xoa = st.columns([1.4, 3])
                     if b_luu.button("Lưu thay đổi chủ đề", type="primary", key=f"tc-esave-{ed_cid}"):
                         ccd.update_cluster(
@@ -3825,20 +3826,20 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 f'<span class="hdr-chip">Liên kết về Pillar: {lk_i["da_link_pillar"]}/{lk_i["so_cluster"]} bài Cluster</span>'
                 '</div>'
             )
-            cs_ac = ac.get("chi_so_chinh") if ac.get("chi_so_chinh") in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
+            cs_ac = ac.get("chi_so_chinh") if ac.get("chi_so_chinh") in chi_so_map else tdu.CHI_SO_MAC_DINH
             hien_thi_ac = tdu.get_chi_so_hien_thi(ac)
             with hd2.popover("Tuỳ chỉnh chỉ số"):
-                pick_cs_tc = st.selectbox("Chỉ số chính (đứng đầu)", list(tdu.CHI_SO),
-                                          index=list(tdu.CHI_SO).index(cs_ac),
-                                          format_func=tdu.CHI_SO.get, key=f"tc-pop-cs-{active_cid}")
-                other_tc = [k for k in tdu.CHI_SO if k != pick_cs_tc]
+                pick_cs_tc = st.selectbox("Chỉ số chính (đứng đầu)", list(chi_so_map),
+                                          index=list(chi_so_map).index(cs_ac) if cs_ac in chi_so_map else 0,
+                                          format_func=lambda k: chi_so_map.get(k, k), key=f"tc-pop-cs-{active_cid}")
+                other_tc = [k for k in chi_so_map if k != pick_cs_tc]
                 def_otc = [k for k in hien_thi_ac if k != pick_cs_tc and k in other_tc]
                 if len(def_otc) < 3:
                     for k_ in tdu.mac_dinh_hien_thi(pick_cs_tc):
-                        if k_ != pick_cs_tc and k_ not in def_otc:
+                        if k_ != pick_cs_tc and k_ not in def_otc and k_ in other_tc:
                             def_otc.append(k_)
                 pick_otc = st.multiselect("Các chỉ số theo dõi thêm", other_tc, default=def_otc,
-                                          format_func=tdu.CHI_SO.get, key=f"tc-pop-ht-{active_cid}")
+                                          format_func=lambda k: chi_so_map.get(k, k), key=f"tc-pop-ht-{active_cid}")
                 if st.button("Lưu hiển thị chủ đề này", type="primary", key=f"tc-pop-save-{active_cid}"):
                     ccd.set_chi_so_hien_thi(active_cid, pick_cs_tc, [pick_cs_tc] + pick_otc)
                     st.rerun()
@@ -3877,7 +3878,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
 
             # ---- 4 thẻ chỉ số xem nhanh của toàn Cụm chủ đề
             the_tc = {
-                "su_kien": lambda col: col.metric("Sự kiện chính", c_u["su_kien"], delta=doi(c_u["su_kien"], p_u["su_kien"] if prev_tc else None)),
+                "su_kien": lambda col: col.metric(chi_so_map.get("su_kien", "Sự kiện chính"), c_u["su_kien"], delta=doi(c_u["su_kien"], p_u["su_kien"] if prev_tc else None)),
                 "nguoi_bam": lambda col: col.metric("Người bấm sự kiện", c_u["nguoi_bam"], delta=doi(c_u["nguoi_bam"], p_u["nguoi_bam"] if prev_tc else None)),
                 "clicks": lambda col: col.metric("Lượt nhấp (Cả cụm)", f"{c_u['clicks']:,}", delta=doi(c_u["clicks"], p_u["clicks"] if prev_tc else None)),
                 "impressions": lambda col: col.metric("Lượt hiển thị (Cả cụm)", f"{c_u['impressions']:,}", delta=doi(c_u["impressions"], p_u["impressions"] if prev_tc else None)),
@@ -3890,7 +3891,10 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 "ty_le_tuong_tac": lambda col: col.metric("Tỷ lệ tương tác", f"{c_u['ty_le_tuong_tac']:.1f}%" if c_u.get("phien") else "–",
                                                           delta=f"{c_u['ty_le_tuong_tac'] - p_u['ty_le_tuong_tac']:+.1f} điểm %" if (prev_tc and p_u.get("phien") and c_u.get("phien")) else None),
             }
-            q4_tc = (hien_thi_ac + [k for k in tdu.mac_dinh_hien_thi(cs_ac) if k not in hien_thi_ac])[:4]
+            for k_ev, lbl_ev in chi_so_map.items():
+                if k_ev.startswith("ev:"):
+                    the_tc[k_ev] = (lambda ek, el: lambda col: col.metric(el, c_u.get(ek, 0), delta=doi(c_u.get(ek, 0), p_u.get(ek) if prev_tc else None)))(k_ev, lbl_ev)
+            q4_tc = [k for k in (hien_thi_ac + [k for k in tdu.mac_dinh_hien_thi(cs_ac) if k not in hien_thi_ac]) if k in the_tc][:4]
             m_tc = st.columns(4)
             with m_tc[0].container(key=f"card-cs-tc-{active_cid}"):
                 the_tc[q4_tc[0]](st)
@@ -3930,7 +3934,9 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 }
                 for code_m in hien_thi_ac:
                     if code_m == "su_kien":
-                        row_d["Sự kiện chính"] = r["cur"]["su_kien"]
+                        row_d[chi_so_map.get("su_kien", "Sự kiện chính")] = r["cur"]["su_kien"]
+                    elif code_m.startswith("ev:"):
+                        row_d[chi_so_map.get(code_m, code_m[3:])] = r["cur"].get(code_m, 0)
                     elif code_m == "nguoi_bam":
                         row_d["Người bấm sự kiện"] = r["cur"]["nguoi_bam"]
                     elif code_m == "clicks":
@@ -4007,8 +4013,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             ng_paste = st.text_input("Hoặc dán nhanh URL đầy đủ (cách nhau dấu phẩy / khoảng trắng)", key="urlg-paste",
                                      placeholder="https://hdrmerge.com/bang-gia/, https://hdrmerge.com/vi/")
             ng_pasted_paths = [tdu.chuan_path(x) for x in (ng_paste or "").replace(",", " ").split() if tdu.chuan_path(x)]
-            ng_cs = st.selectbox("Chỉ số chính", list(tdu.CHI_SO), index=list(tdu.CHI_SO).index(tdu.CHI_SO_MAC_DINH),
-                                 format_func=tdu.CHI_SO.get, key="urlg-cs", help=CS_HELP)
+            ng_cs = st.selectbox("Chỉ số chính", list(chi_so_map), index=list(chi_so_map).index(tdu.CHI_SO_MAC_DINH) if tdu.CHI_SO_MAC_DINH in chi_so_map else 0,
+                                 format_func=chi_so_map.get, key="urlg-cs", help=CS_HELP)
             if st.button("Tạo nhóm", type="primary", disabled=not ng_ten.strip(), key="urlg-tao"):
                 gid = tdu.add_group(ng_ten, ng_qg, ng_mt)
                 tdu.set_chi_so(gid, ng_cs)
@@ -4083,9 +4089,12 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 e_mt = e3.selectbox("Mục tiêu", list(tk.MUC_TIEU), index=list(tk.MUC_TIEU).index(eg["muc_tieu"])
                                     if eg["muc_tieu"] in tk.MUC_TIEU else 1, format_func=tk.MUC_TIEU.get,
                                     key=f"urlg-emt-{eid}")
-                cs_ = eg.get("chi_so_chinh") if eg.get("chi_so_chinh") in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
-                e_cs = st.selectbox("Chỉ số chính", list(tdu.CHI_SO), index=list(tdu.CHI_SO).index(cs_),
-                                    format_func=tdu.CHI_SO.get, key=f"urlg-ecs-{eid}", help=CS_HELP)
+                cs_ = eg.get("chi_so_chinh") if tdu.hop_le_chi_so(eg.get("chi_so_chinh"), cfg) else tdu.CHI_SO_MAC_DINH
+                cs_opts = list(chi_so_map)
+                if cs_ not in cs_opts:
+                    cs_opts.append(cs_)
+                e_cs = st.selectbox("Chỉ số chính", cs_opts, index=cs_opts.index(cs_),
+                                    format_func=lambda k: chi_so_map.get(k, k), key=f"urlg-ecs-{eid}", help=CS_HELP)
                 s1, s2 = st.columns([1, 3])
                 if s1.button("Lưu", key="urlg-luu"):
                     tdu.update_group(eid, e_ten, e_qg, e_mt)
@@ -4105,7 +4114,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
     for grp in groups:
         paths_all_g = tdu.list_urls(grp["id"])
         paths_g = loc_ngon_ngu(paths_all_g, nn_url)
-        cs = grp.get("chi_so_chinh") if grp.get("chi_so_chinh") in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
+        cs = grp.get("chi_so_chinh") if tdu.hop_le_chi_so(grp.get("chi_so_chinh"), cfg) else tdu.CHI_SO_MAC_DINH
         hien_thi = tdu.get_chi_so_hien_thi(grp)
         rows_u = tdu.stats(paths_g, cur, prev, grp["thi_truong"])
         sm = tdu.tom_tat(rows_u, grp["muc_tieu"])
@@ -4116,25 +4125,28 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             hd1.html(f'<div class="hdr-group"><b>{html_escape(grp["ten"])}</b>'
                      f'<span class="hdr-chip">{tt.ten(grp["thi_truong"])}</span>'
                      f'<span class="hdr-chip">Mục tiêu: {tk.MUC_TIEU.get(grp["muc_tieu"], grp["muc_tieu"])}</span>'
-                     f'<span class="hdr-chip">Chỉ số chính: {tdu.CHI_SO[cs]}</span>'
+                     f'<span class="hdr-chip">Chỉ số chính: {html_escape(chi_so_map.get(cs, cs))}</span>'
                      + (f'<span class="hdr-chip">{c_["co_so"]} / {sm["n"]} URL có số (GSC)</span>' if paths_g else "")
                      + (f'<span class="hdr-chip">{nn_url}: {len(paths_g)} / {len(paths_all_g)} URL</span>'
                         if nn_url != "Cả hai" else "")
                      + (f'<span class="hdr-chip">⚠️ {len(al)} cảnh báo</span>' if al else "") + "</div>")
             with hd2.popover("Tuỳ chỉnh chỉ số"):
                 st.markdown("**Chọn các chỉ số hiển thị** (4 chỉ số đầu tiên hiện trên thẻ xem nhanh, toàn bộ hiện trong bảng chi tiết giống GA4):")
-                pick_cs_main = st.selectbox("Chỉ số chính (đứng đầu)", list(tdu.CHI_SO),
-                                            index=list(tdu.CHI_SO).index(cs),
-                                            format_func=tdu.CHI_SO.get, key=f"urlg-pop-cs-{grp['id']}")
-                other_opts = [k for k in tdu.CHI_SO if k != pick_cs_main]
+                cs_opts_pop = list(chi_so_map)
+                if cs not in cs_opts_pop:
+                    cs_opts_pop.append(cs)
+                pick_cs_main = st.selectbox("Chỉ số chính (đứng đầu)", cs_opts_pop,
+                                            index=cs_opts_pop.index(cs),
+                                            format_func=lambda k: chi_so_map.get(k, k), key=f"urlg-pop-cs-{grp['id']}")
+                other_opts = [k for k in cs_opts_pop if k != pick_cs_main]
                 default_others = [k for k in hien_thi if k != pick_cs_main and k in other_opts]
                 if len(default_others) < 3:
                     for k_ in tdu.mac_dinh_hien_thi(pick_cs_main):
-                        if k_ != pick_cs_main and k_ not in default_others:
+                        if k_ != pick_cs_main and k_ not in default_others and k_ in other_opts:
                             default_others.append(k_)
                 pick_others = st.multiselect("Các chỉ số theo dõi thêm (chọn ít nhất 3 để đủ 4 thẻ xem nhanh)",
                                              other_opts, default=default_others,
-                                             format_func=tdu.CHI_SO.get, key=f"urlg-pop-ht-{grp['id']}")
+                                             format_func=lambda k: chi_so_map.get(k, k), key=f"urlg-pop-ht-{grp['id']}")
                 if st.button("Lưu hiển thị nhóm này", type="primary", key=f"urlg-pop-save-{grp['id']}"):
                     tdu.set_chi_so(grp["id"], pick_cs_main)
                     tdu.set_chi_so_hien_thi(grp["id"], [pick_cs_main] + pick_others)
@@ -4148,7 +4160,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             # 4 thẻ xem nhanh: chỉ số chính đứng đầu (khung nổi bật), tiếp theo là 3 chỉ số do người dùng chọn
             the = {
                 "su_kien": lambda col: col.metric(
-                    "Sự kiện chính", c_["su_kien"],
+                    chi_so_map.get("su_kien", "Sự kiện chính"), c_["su_kien"],
                     delta=doi(c_["su_kien"], p_["su_kien"] if prev else None),
                     help=f"Nguồn: GA4. Số lần khách bấm {gcfg(cfg)['su_kien_chinh']} trên các trang của nhóm. Có dữ liệu từ "
                          + (f"{tdu.cta_tu()[8:]}/{tdu.cta_tu()[5:7]}/{tdu.cta_tu()[:4]}" if tdu.cta_tu() else "lần đồng bộ tới")
@@ -4183,33 +4195,43 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     delta=f"{c_['ty_le_tuong_tac'] - p_['ty_le_tuong_tac']:+.1f} điểm %" if (prev and p_.get("phien") and c_.get("phien")) else None,
                     help="Nguồn: GA4. Tỷ lệ phiên tương tác (engagedSessions / sessions)."),
             }
-            quick_4 = (hien_thi + [k for k in tdu.mac_dinh_hien_thi(cs) if k not in hien_thi])[:4]
+            for ev_k in [k for k in chi_so_map if k.startswith("ev:")]:
+                the[ev_k] = (lambda ek: lambda col: col.metric(
+                    chi_so_map.get(ek, ek[3:]), c_.get(ek) or 0,
+                    delta=doi(c_.get(ek) or 0, p_.get(ek) if (prev and p_.get("su_kien") is not None) else None),
+                    help=f"Nguồn: GA4. Số lần sự kiện `{ek[3:]}` được kích hoạt trên các trang của nhóm."))(ev_k)
+            quick_4 = [k for k in (hien_thi + [k for k in tdu.mac_dinh_hien_thi(cs) if k not in hien_thi]) if k in the][:4]
             m = st.columns(4)
             with m[0].container(key=f"card-cs-{grp['id']}"):     # chỉ số chính – viền màu nhấn (CSS st-key-card-cs-)
                 the[quick_4[0]](st)
             for col, k_ in zip(m[1:], quick_4[1:4]):
                 the[k_](col)
-            khoa_sx = {
-                "su_kien": lambda r: (-(r["cur"]["su_kien"] or 0), -r["cur"]["clicks"]),
-                "nguoi_bam": lambda r: (-(r["cur"]["nguoi_bam"] or 0), -r["cur"]["clicks"]),
-                "clicks": lambda r: (-r["cur"]["clicks"], -r["cur"]["impressions"]),
-                "impressions": lambda r: (-r["cur"]["impressions"], -r["cur"]["clicks"]),
-                "ctr": lambda r: (-r["cur"]["ctr"], -r["cur"]["impressions"]),
-                "dat": lambda r: (r["cur"]["position"] or 999,),
-                "vi_tri": lambda r: (r["cur"]["position"] or 999,),
-                "thoi_gian_tb": lambda r: (-r["cur"]["thoi_gian_tb"], -r["cur"]["phien"]),
-                "phien": lambda r: (-r["cur"]["phien"], -r["cur"]["clicks"]),
-                "ty_le_tuong_tac": lambda r: (-r["cur"]["ty_le_tuong_tac"], -r["cur"]["phien"]),
-            }.get(cs, lambda r: (-r["cur"]["clicks"],))
+            if cs.startswith("ev:"):
+                khoa_sx = lambda r: (-(r["cur"].get(cs) or 0), -r["cur"]["clicks"])
+            else:
+                khoa_sx = {
+                    "su_kien": lambda r: (-(r["cur"]["su_kien"] or 0), -r["cur"]["clicks"]),
+                    "nguoi_bam": lambda r: (-(r["cur"]["nguoi_bam"] or 0), -r["cur"]["clicks"]),
+                    "clicks": lambda r: (-r["cur"]["clicks"], -r["cur"]["impressions"]),
+                    "impressions": lambda r: (-r["cur"]["impressions"], -r["cur"]["clicks"]),
+                    "ctr": lambda r: (-r["cur"]["ctr"], -r["cur"]["impressions"]),
+                    "dat": lambda r: (r["cur"]["position"] or 999,),
+                    "vi_tri": lambda r: (r["cur"]["position"] or 999,),
+                    "thoi_gian_tb": lambda r: (-r["cur"]["thoi_gian_tb"], -r["cur"]["phien"]),
+                    "phien": lambda r: (-r["cur"]["phien"], -r["cur"]["clicks"]),
+                    "ty_le_tuong_tac": lambda r: (-r["cur"]["ty_le_tuong_tac"], -r["cur"]["phien"]),
+                }.get(cs, lambda r: (-r["cur"]["clicks"],))
             with st.expander(f"Xem {sm['n']} URL" + (f" · {len(al)} cảnh báo" if al else "")):
                 tbl_rows = []
                 for r in sorted(rows_u, key=khoa_sx):
                     row_d = {"URL": r["path"], "Loại trang": loai_trang(r["path"])}
                     for code_m in hien_thi:
                         if code_m == "su_kien":
-                            row_d["Sự kiện chính"] = r["cur"]["su_kien"]
+                            row_d[chi_so_map.get("su_kien", "Sự kiện chính")] = r["cur"]["su_kien"]
                             if prev:
                                 row_d["Sự kiện kỳ trước"] = r["prev"]["su_kien"]
+                        elif code_m.startswith("ev:"):
+                            row_d[chi_so_map.get(code_m, code_m[3:])] = r["cur"].get(code_m, 0)
                         elif code_m == "nguoi_bam":
                             row_d["Người bấm sự kiện"] = r["cur"]["nguoi_bam"]
                         elif code_m == "clicks":
@@ -4869,6 +4891,7 @@ else:
                     st.rerun()
             b_save, b_add = st.columns([1.6, 1.4])
             if b_save.button("Lưu thông tin Website này", type="primary", width="stretch", key="cd-da-save"):
+                old_sk = g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click"
                 if cur_p.get("ma"):
                     _, err = du_an.cap_nhat(
                         cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
@@ -4883,7 +4906,15 @@ else:
                     st.error(err)
                 else:
                     st.cache_data.clear()
-                    st.session_state["cd-msg"] = "Đã cập nhật thông tin dự án Website."
+                    msg_ok = "Đã cập nhật thông tin dự án Website."
+                    if (e_sk or "").strip() != (old_sk or "").strip():
+                        try:
+                            with st.spinner("Đang tự động cập nhật dữ liệu sự kiện GA4 mới từ Google…"):
+                                google_sync(load_config())
+                            msg_ok = f"Đã cập nhật thông tin dự án và tự động đồng bộ sự kiện GA4 ({e_sk})."
+                        except GoogleError as ge:
+                            msg_ok = f"Đã lưu cấu hình sự kiện ({e_sk}) – chưa đồng bộ ngay được: {ge}"
+                    st.session_state["cd-msg"] = msg_ok
                     st.rerun()
             if b_add.button("Thêm Website / Dự án mới", width="stretch", key="cd-da-add"):
                 them_du_an_dialog()

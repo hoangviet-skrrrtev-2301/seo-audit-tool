@@ -117,7 +117,7 @@ def add_cluster(ten, pillar_url="", category_url="", cluster_urls=None, thi_truo
     ten_c = (ten or "").strip() or "Chủ đề mới"
     pillars = join_paths(pillar_url)
     cats = join_paths(category_url)
-    cs = chi_so_chinh if chi_so_chinh in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
+    cs = chi_so_chinh if tdu.hop_le_chi_so(chi_so_chinh) else tdu.CHI_SO_MAC_DINH
     kws_clean = "\n".join(x["tu_khoa"] for x in tk.parse_keywords_input(tu_khoa_rieng))
     now = datetime.now().isoformat(timespec="seconds")
     with _db() as con:
@@ -142,7 +142,7 @@ def update_cluster(cum_id, ten, pillar_url="", category_url="", thi_truong="", m
     ten_c = (ten or "").strip() or "Chủ đề"
     pillars = join_paths(pillar_url)
     cats = join_paths(category_url)
-    cs = chi_so_chinh if chi_so_chinh in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
+    cs = chi_so_chinh if tdu.hop_le_chi_so(chi_so_chinh) else tdu.CHI_SO_MAC_DINH
     kws_clean = "\n".join(x["tu_khoa"] for x in tk.parse_keywords_input(tu_khoa_rieng))
     with _db() as con:
         con.execute(
@@ -154,11 +154,11 @@ def update_cluster(cum_id, ten, pillar_url="", category_url="", thi_truong="", m
 
 
 def set_chi_so_hien_thi(cum_id, chi_so_chinh, codes):
-    cs = chi_so_chinh if chi_so_chinh in tdu.CHI_SO else tdu.CHI_SO_MAC_DINH
+    cs = chi_so_chinh if tdu.hop_le_chi_so(chi_so_chinh) else tdu.CHI_SO_MAC_DINH
     valid = []
     for c in (codes or []):
         c = str(c or "").strip()
-        if c in tdu.CHI_SO and c not in valid:
+        if tdu.hop_le_chi_so(c) and c not in valid:
             valid.append(c)
     with _db() as con:
         con.execute("UPDATE cum_chu_de SET chi_so_chinh=?, chi_so_hien_thi=? WHERE id=?",
