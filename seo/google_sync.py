@@ -199,9 +199,9 @@ def sync(cfg, progress=None, today=None):
                 try:
                     sk_list = gc.get("su_kien_chinh_list") or [gc["su_kien_chinh"]]
                     sk_sig = "|".join(sk_list)
-                    prev_cta_sync = con.execute("SELECT ghi_chu FROM dong_bo WHERE nguon = 'ga4_cta'").fetchone()
+                    prev_cta_sync = con.execute("SELECT site FROM dong_bo WHERE nguon = 'ga4_cta'").fetchone()
                     co = con.execute("SELECT 1 FROM ga4_ngay WHERE kieu = 'cta' LIMIT 1").fetchone()
-                    sk_changed = bool(prev_cta_sync and prev_cta_sync["ghi_chu"] != sk_sig)
+                    sk_changed = bool(not prev_cta_sync or prev_cta_sync["site"] != sk_sig)
                     c_start = date.fromisoformat(first) if (not co or sk_changed) else start
                     if progress:
                         progress(6, 7, f"GA4: {gc['su_kien_chinh']} theo trang {c_start:%d/%m/%Y} → {end:%d/%m/%Y}")
