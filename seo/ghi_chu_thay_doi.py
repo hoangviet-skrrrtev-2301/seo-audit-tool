@@ -30,9 +30,15 @@ def load():
         return {r["khoa"]: dict(r) for r in con.execute("SELECT * FROM ghi_chu_thay_doi")}
 
 
+def _str(v):
+    if v is None or (isinstance(v, float) and v != v):  # None hoặc float('nan')
+        return ""
+    return str(v).strip()
+
+
 def save(change, trang_thai, ghi_chu):
     k = khoa(change)
-    trang_thai, ghi_chu = (trang_thai or "").strip(), (ghi_chu or "").strip()
+    trang_thai, ghi_chu = _str(trang_thai), _str(ghi_chu)
     with _con() as con:
         if not trang_thai and not ghi_chu:
             con.execute("DELETE FROM ghi_chu_thay_doi WHERE khoa = ?", (k,))

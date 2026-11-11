@@ -2763,8 +2763,10 @@ elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
         changed = 0
         for c, (_, row) in zip(shown, ed.iterrows()):
             n = notes.get(gctd.khoa(c), {})
-            tt, gc = row["Trạng thái"] or "", row["Ghi chú"] or ""
-            if tt != n.get("trang_thai", "") or gc != n.get("ghi_chu", ""):
+            r_tt, r_gc = row["Trạng thái"], row["Ghi chú"]
+            tt = "" if (r_tt is None or pd.isna(r_tt)) else str(r_tt).strip()
+            gc = "" if (r_gc is None or pd.isna(r_gc)) else str(r_gc).strip()
+            if tt != (n.get("trang_thai") or "") or gc != (n.get("ghi_chu") or ""):
                 gctd.save(c, tt, gc)
                 changed += 1
         if changed:
@@ -3357,20 +3359,25 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                 help="Nhập đường dẫn (/bang-gia/) hoặc dán URL đầy đủ; có thể nhập nhiều URL cách nhau bằng dấu phẩy"),
                             "Ghi chú": st.column_config.TextColumn()})
                     n_del = int(ed["Xoá"].sum())
+                    def _clean_cell(v, skip=None):
+                        if v is None or (isinstance(v, float) and pd.isna(v)) or v == skip:
+                            return ""
+                        return str(v).strip()
+
                     changed = [(o, n) for o, n in zip(kws_b, ed.to_dict("records")) if not n["Xoá"] and (
-                        " ".join(str(n["Từ khoá"] or "").lower().split()) != o["tu_khoa"]
-                        or n["Kiểu khớp"] != tk.KIEU_KHOP.get(o["kieu"])
-                        or tk.join_trang_dich("" if n["Trang đích"] in (None, KDAT) else n["Trang đích"]) != (o["trang_dich"] or "")
-                        or (n["Ghi chú"] or "") != (o["ghi_chu"] or ""))]
+                        " ".join(_clean_cell(n["Từ khoá"]).lower().split()) != o["tu_khoa"]
+                        or _clean_cell(n["Kiểu khớp"]) != tk.KIEU_KHOP.get(o["kieu"])
+                        or tk.join_trang_dich(_clean_cell(n["Trang đích"], KDAT)) != (o["trang_dich"] or "")
+                        or _clean_cell(n["Ghi chú"]) != (o["ghi_chu"] or ""))]
                     label = " · ".join(x for x in (f"sửa {len(changed)}" if changed else "",
                                                    f"xoá {n_del}" if n_del else "") if x)
                     if st.button(f"Lưu thay đổi ({label})" if label else "Lưu thay đổi", type="primary",
                                  disabled=not label, key=f"tk-ed-save-{bid}"):
                         rev = {v: k for k, v in tk.KIEU_KHOP.items()}
                         tk.remove_keywords([o["tu_khoa"] for o, n in zip(kws_b, ed.to_dict("records")) if n["Xoá"]], bid)
-                        errs = [e for e in (tk.update_keyword(bid, o["tu_khoa"], n["Từ khoá"], rev.get(n["Kiểu khớp"]),
-                                                              "" if n["Trang đích"] in (None, KDAT) else n["Trang đích"],
-                                                              n["Ghi chú"] or "")
+                        errs = [e for e in (tk.update_keyword(bid, o["tu_khoa"], _clean_cell(n["Từ khoá"]), rev.get(_clean_cell(n["Kiểu khớp"])),
+                                                              _clean_cell(n["Trang đích"], KDAT),
+                                                              _clean_cell(n["Ghi chú"]))
                                             for o, n in changed) if e]
                         st.session_state[f"tk-ed-ver-{bid}"] = ver + 1
                         if errs:
@@ -3692,7 +3699,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                         )
                         if st.button("Lưu danh sách bài Cluster", key=f"tc-u-save-{sel_cid_u}"):
                             kept = [str(r["URL Cluster"]).strip() for _, r in ed_cl.iterrows()
-                                    if not r.get("Xoá") and str(r.get("URL Cluster") or "").strip()]
+                                    if not r.get("Xoá") and not pd.isna(r.get("URL Cluster")) and str(r.get("URL Cluster") or "").strip()]
                             ccd.replace_cluster_urls(sel_cid_u, kept)
                             cached_phan_tich_cum.clear()
                             st.toast("Đã cập nhật danh sách bài Cluster")
@@ -4046,8 +4053,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                        "URL": st.column_config.TextColumn(required=True)})
                     recs = ued.to_dict("records")
                     u_del = [o for o, n in zip(have, recs) if n["Xoá"]]
-                    u_chg = [(o, str(n["URL"] or "").strip()) for o, n in zip(have, recs)
-                             if not n["Xoá"] and str(n["URL"] or "").strip() != o]
+                    u_chg = [(o, "" if pd.isna(n["URL"]) else str(n["URL"] or "").strip()) for o, n in zip(have, recs)
+                             if not n["Xoá"] and ("" if pd.isna(n["URL"]) else str(n["URL"] or "").strip()) != o]
                     ulabel = " · ".join(x for x in (f"sửa {len(u_chg)}" if u_chg else "",
                                                     f"xoá {len(u_del)}" if u_del else "") if x)
                     if st.button(f"Lưu thay đổi ({ulabel})" if ulabel else "Lưu thay đổi", type="primary",
@@ -4968,7 +4975,7 @@ else:
         if st.button("Lưu quy tắc", type="primary", key="cd-save-2"):
             new_rows = [{"ten": r["Tên quy tắc"], "cum_tu": r["Cụm từ cần tìm"],
                          "pham_vi": [p for p, n in cd.PHAM_VI.items() if r.get(n) is True],
-                         "chi_url": r.get("Chỉ URL") or "", "tru_url": r.get("Trừ URL") or "",
+                         "chi_url": r.get("Chỉ URL"), "tru_url": r.get("Trừ URL"),
                          "muc_do": mrev.get(r.get("Mức độ"), "canh_bao")} for r in qt_ed.to_dict("records")]
             rules, errs = cd.quy_tac_tu_bang(new_rows)
             cd_luu({("quy_tac_noi_dung",): (cfg["quy_tac_noi_dung"], rules)}, errs, "quy-tac")
@@ -5201,11 +5208,13 @@ else:
                                     placeholder="VD: -100123456789 hoặc 987654321", key=f"cd-tb-tgchat-{cd_ver}")
 
         def _collect_rec_items():
+            def _s(v):
+                return "" if (v is None or (isinstance(v, float) and pd.isna(v))) else str(v).strip()
             items = [{
-                "bat": bool(r.get("Đang nhận", True)),
-                "email": str(r.get("Email người nhận") or "").strip(),
-                "ten": str(r.get("Tên / Vai trò (tuỳ chọn)") or "").strip(),
-            } for r in rec_ed.to_dict("records") if str(r.get("Email người nhận") or "").strip()]
+                "bat": bool(r.get("Đang nhận", True)) if not pd.isna(r.get("Đang nhận", True)) else True,
+                "email": _s(r.get("Email người nhận")),
+                "ten": _s(r.get("Tên / Vai trò (tuỳ chọn)")),
+            } for r in rec_ed.to_dict("records") if _s(r.get("Email người nhận"))]
             if add_fast.strip():
                 for part in add_fast.replace(";", ",").split(","):
                     part = part.strip()

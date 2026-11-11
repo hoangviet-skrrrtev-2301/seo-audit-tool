@@ -41,9 +41,15 @@ def load_doc(path=None):
 
 
 # ---------------------------------------------------------------- kiểm tra
+def _str_val(v):
+    if v is None or (isinstance(v, float) and v != v):  # None hoặc float('nan') từ pandas data_editor
+        return ""
+    return str(v).strip()
+
+
 def chuan_path(p):
     """'/blog/a/' giữ nguyên · 'https://hdrmerge.com/blog/a/' → '/blog/a/' · chữ khác → None."""
-    p = (p or "").strip()
+    p = _str_val(p)
     if not p:
         return ""
     m = re.match(r"https?://[^/]+(/.*)?$", p)
@@ -53,7 +59,8 @@ def chuan_path(p):
 
 
 def kiem_regex(rx, ten="Mẫu"):
-    if not (rx or "").strip():
+    rx = _str_val(rx)
+    if not rx:
         return ""
     try:
         re.compile(rx)
@@ -191,8 +198,8 @@ def quy_tac_tu_bang(rows):
     """Bảng trong giao diện → (danh sách quy tắc cho yaml, lỗi). rows: dict ten, cum_tu, pham_vi(list), chi_url, tru_url, muc_do."""
     out, errs = [], []
     for i, r in enumerate(rows, 1):
-        ten = (r.get("ten") or "").strip()
-        cum = (r.get("cum_tu") or "").strip()
+        ten = _str_val(r.get("ten"))
+        cum = _str_val(r.get("cum_tu"))
         if not ten and not cum:
             continue
         if not ten or not cum:
@@ -207,10 +214,10 @@ def quy_tac_tu_bang(rows):
         rule["ten"] = ten
         rule["cum_tu"] = cum
         rule["pham_vi"] = _seq(pv, flow=True)
-        if (r.get("chi_url") or "").strip():
-            rule["chi_url"] = r["chi_url"].strip()
-        if (r.get("tru_url") or "").strip():
-            rule["tru_url"] = r["tru_url"].strip()
+        if _str_val(r.get("chi_url")):
+            rule["chi_url"] = _str_val(r.get("chi_url"))
+        if _str_val(r.get("tru_url")):
+            rule["tru_url"] = _str_val(r.get("tru_url"))
         rule["muc_do"] = r.get("muc_do") if r.get("muc_do") in MUC_DO else "canh_bao"
         out.append(rule)
     return out, errs
