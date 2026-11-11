@@ -336,6 +336,49 @@ try:
     expect(an_tc1["lien_ket"]["da_link_pillar"] == 1 and an_tc1["lien_ket"]["chua_link_pillar"] == ["/blog/bai-1-b/"],
            "kiểm tra liên kết nội bộ trong Cụm chủ đề: phát hiện bài Cluster đã trỏ / chưa trỏ về Pillar kèm anchor text")
 
+    # 2b. Kiểm thử phân bổ & chỉnh sửa linh hoạt Từ khoá ↔ Trang đích riêng trong Cụm chủ đề
+    cid_kw_test = ccd.add_cluster(
+        ten="Hậu kỳ ảnh bất động sản",
+        pillar_url="/blog/hau-ky-anh-bat-dong-san-la-gi/",
+        category_url="/blog/hau-ky-anh-bat-dong-san/",
+        cluster_urls=[
+            "/blog/cach-chinh-anh-sang-anh-noi-that/",
+            "/blog/can-bang-trang-anh-noi-that/",
+            "/blog/chinh-mau-anh-noi-that/",
+            "/blog/retouch-anh-bat-dong-san/",
+        ],
+        tu_khoa_rieng=(
+            "hậu kỳ ảnh bất động sản\n"
+            "retouch ảnh bất động sản\n"
+            "chỉnh ánh sáng ảnh nội thất\n"
+            "chỉnh màu ảnh nội thất\n"
+            "cân bằng trắng ảnh nội thất"
+        ),
+    )
+    cl_kw_obj = ccd.get_cluster(cid_kw_test)
+    kws_mapped = {x["tu_khoa"]: x["trang_dich"] for x in ccd.danh_sach_tu_khoa_cum(cl_kw_obj)}
+    expect(
+        kws_mapped.get("hậu kỳ ảnh bất động sản") == "/blog/hau-ky-anh-bat-dong-san-la-gi/"
+        and kws_mapped.get("retouch ảnh bất động sản") == "/blog/retouch-anh-bat-dong-san/"
+        and kws_mapped.get("chỉnh ánh sáng ảnh nội thất") == "/blog/cach-chinh-anh-sang-anh-noi-that/"
+        and kws_mapped.get("chỉnh màu ảnh nội thất") == "/blog/chinh-mau-anh-noi-that/"
+        and kws_mapped.get("cân bằng trắng ảnh nội thất") == "/blog/can-bang-trang-anh-noi-that/",
+        "tạo Cụm chủ đề: tự động gợi ý khớp chính xác 5 từ khoá về 5 URL (Pillar & các bài Cluster) tương ứng thay vì gom hết về Pillar",
+    )
+    res_add_ck = ccd.add_cluster_keywords_bulk(cid_kw_test, "từ khoá mới thêm | /blog/retouch-anh-bat-dong-san/")
+    expect(res_add_ck["them_moi"] == 1 and res_add_ck["added"] == 1 and len(ccd.list_cluster_keywords(cid_kw_test)) == 6,
+           "thêm từ khoá mới kèm trang đích tuỳ chọn vào Cụm chủ đề")
+    ccd.replace_cluster_keywords(cid_kw_test, [
+        {"tu_khoa": "hậu kỳ ảnh bất động sản", "kieu": "chinh_xac", "trang_dich": "/blog/hau-ky-anh-bat-dong-san-la-gi/", "ghi_chu": "Pillar"},
+        {"tu_khoa": "retouch ảnh bất động sản", "kieu": "chua", "trang_dich": "/blog/chinh-mau-anh-noi-that/", "ghi_chu": "Đổi trang đích"},
+    ])
+    kws_after_edit = ccd.list_cluster_keywords(cid_kw_test)
+    expect(
+        len(kws_after_edit) == 2
+        and next(x["trang_dich"] for x in kws_after_edit if x["tu_khoa"] == "retouch ảnh bất động sản") == "/blog/chinh-mau-anh-noi-that/",
+        "sửa trang đích, kiểu khớp và xoá bớt từ khoá trong Cụm chủ đề hoạt động chính xác",
+    )
+
     # 3. Phát hiện sớm Suy giảm nội dung (Content Decay qua 3 chu kỳ liên tiếp)
     with nk._gcon() as _c:
         # Thêm 1 trang giảm liên tiếp qua 3 chu kỳ 10 ngày: Kỳ 1 (20 nhấp/ngày), Kỳ 2 (12 nhấp/ngày), Kỳ 3 (5 nhấp/ngày)

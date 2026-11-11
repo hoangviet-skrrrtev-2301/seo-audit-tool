@@ -78,6 +78,10 @@ Người dùng đã xem qua đề xuất cải tiến và bổ sung thêm yêu c
      - **Hỗ trợ theo dõi nhiều sự kiện chuyển đổi chính GA4 (cách nhau dấu phẩy) & tự động cập nhật chỉ số**:
        + Khi nhập nhiều sự kiện trong `Cài đặt › Dự án & Website` (VD: `cta_click, contact_click, generate_lead`) và bấm **Lưu thông tin Website này**, công cụ tự động đồng bộ lại toàn bộ lịch sử sự kiện từ GA4 (lưu cả tổng gộp `kieu = 'cta'` và chi tiết từng sự kiện `kieu = 'cta_ev'`).
        + Thanh **`Tuỳ chỉnh chỉ số`** trong **`Theo dõi URL`** (cả `Nhóm URL` và `Ma trận Cụm chủ đề – Topic Cluster`) tự động cập nhật: cho phép chọn **`Tổng sự kiện chính (...)`** hoặc từng sự kiện riêng lẻ (**`Sự kiện: cta_click`**, **`Sự kiện: contact_click`**, **`Sự kiện: generate_lead`**) làm chỉ số chính, thẻ xem nhanh 4 ô và cột trong bảng chi tiết.
+     - **Phân bổ & chỉnh sửa linh hoạt Từ khoá ↔ Trang đích riêng cho từng bài trong Cụm chủ đề (`seo/cum_chu_de.py`, `app.py`)**:
+       + Thay vì gán cứng mọi từ khoá riêng của cụm về Bài Pillar đầu tiên, thêm bảng `cum_tu_khoa` và thuật toán `goi_y_trang_dich_cho_tu_khoa` tự động khớp thông minh từng từ khoá với đúng URL bài Pillar hoặc bài Cluster tương ứng (tự động chuyển đổi cả 4 cụm chủ đề đã tạo trước đó).
+       + Ở tab **`Tạo bộ chủ đề mới`**: ngay khi nhập danh sách từ khoá, hiển thị **Bảng phân bổ Trang đích** cho phép xem trước và chọn đổi URL đích (Pillar / Cluster) cho từng từ khoá trước khi tạo.
+       + Bổ sung tab **`Từ khoá & Trang đích của cụm`** trong `Quản lý Cụm chủ đề` và khung **`Chỉnh sửa nhanh từ khoá & Trang đích`** ngay dưới bảng từ khoá của cụm: hỗ trợ thêm từ khoá mới, chọn đổi URL đích từng từ bằng menu thả xuống, đổi kiểu khớp, xoá từ khoá hoặc bấm nút **`Tự động khớp lại Trang đích theo tên bài trong cụm`**.
   5. **Kiểm thử & Đồng bộ kho GitHub**:
      - Toàn bộ 14 bộ kiểm thử tự động đạt 100% (`TẤT CẢ ĐẠT`).
      - Script kiểm tra giao diện (`AppTest`) quét toàn bộ 11 trang navigation + 5 tab con `Website` ở cả **Chế độ Sáng (`LIGHT`)** và **Chế độ Tối (`DARK`)** đạt `0 exceptions`.

@@ -13,6 +13,8 @@ Cung cấp:
   + Bài Pillar hoặc URL Danh mục (Category) đã trỏ link tới bài Cluster chưa?
 - Bảng Tổng quan 30+ Chủ đề gọn gàng, hỗ trợ lọc / tìm nhanh mà không làm dài trang.
 """
+import re
+import unicodedata
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -44,6 +46,16 @@ CREATE TABLE IF NOT EXISTS cum_url (
     PRIMARY KEY (cum_id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_cum_url_id ON cum_url(cum_id);
+CREATE TABLE IF NOT EXISTS cum_tu_khoa (
+    cum_id INTEGER NOT NULL,
+    tu_khoa TEXT NOT NULL,
+    kieu TEXT DEFAULT 'chinh_xac',
+    trang_dich TEXT DEFAULT '',
+    ghi_chu TEXT DEFAULT '',
+    them_luc TEXT NOT NULL,
+    PRIMARY KEY (cum_id, tu_khoa)
+);
+CREATE INDEX IF NOT EXISTS idx_cum_tk_id ON cum_tu_khoa(cum_id);
 """
 
 VAI_TRO = {
@@ -53,9 +65,109 @@ VAI_TRO = {
 }
 
 
+def _bo_dau_tokens(s):
+    s = (s or "").lower().replace("đ", "d")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return set(re.findall(r"[a-z0-9]+", s))
+
+
+def _slug_str(s):
+    s = (s or "").lower().replace("đ", "d").replace("&", " va ")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return "-".join(re.findall(r"[a-z0-9]+", s))
+
+
+def goi_y_trang_dich_cho_tu_khoa(tu_khoa, pillars=None, clusters=None, categories=None, ten_cum=""):
+    """Tự động gợi ý URL đích phù hợp nhất trong Cụm chủ đề cho một `tu_khoa` dựa trên độ khớp từ vựng với slug URL."""
+    pillars = list(pillars or [])
+    clusters = list(clusters or [])
+    categories = list(categories or [])
+    candidates = list(dict.fromkeys(pillars + clusters + categories))
+    if not candidates:
+        return ""
+    kw_tokens = _bo_dau_tokens(tu_khoa)
+    if not kw_tokens:
+        return pillars[0] if pillars else candidates[0]
+    ten_tokens = _bo_dau_tokens(ten_cum)
+    # Nếu từ khoá trùng khít với tên bộ chủ đề → ưu tiên Bài Pillar đầu tiên
+    if pillars and ten_tokens and kw_tokens == ten_tokens:
+        return pillars[0]
+    kw_slug = _slug_str(tu_khoa)
+    best_u = pillars[0] if pillars else candidates[0]
+    best_score = -1.0
+    for u in candidates:
+        slug = u.strip("/").split("/")[-1]
+        u_tokens = _bo_dau_tokens(slug.replace("-", " "))
+        if not u_tokens:
+            continue
+        inter = len(kw_tokens & u_tokens)
+        score = inter / max(len(kw_tokens), len(u_tokens))
+        if kw_tokens == u_tokens or kw_slug == slug:
+            score += 1.0
+        elif u_tokens.issubset(kw_tokens) or kw_tokens.issubset(u_tokens):
+            score += 0.25
+        if u in pillars and ten_tokens and kw_tokens == ten_tokens:
+            score += 0.5
+        if score > best_score:
+            best_score = score
+            best_u = u
+    return best_u
+
+
+def format_tu_khoa_lines(items):
+    """Chuẩn hoá danh sách từ khoá thành chuỗi lưu trữ có giữ nguyên `trang_dich` và `kieu` nếu có."""
+    lines = []
+    for x in (items or []):
+        kw = (x.get("tu_khoa") or "").strip()
+        if not kw:
+            continue
+        td = (x.get("trang_dich") or "").strip()
+        kieu = (x.get("kieu") or "chinh_xac").strip()
+        gc = (x.get("ghi_chu") or "").strip()
+        if gc and gc != "Từ khoá cụm":
+            lines.append(f"{kw} | {td} | {kieu} | {gc}")
+        elif kieu and kieu != "chinh_xac":
+            lines.append(f"{kw} | {td} | {kieu}")
+        elif td:
+            lines.append(f"{kw} | {td}")
+        else:
+            lines.append(kw)
+    return "\n".join(lines)
+
+
 def _db():
     con = _con()
     con.executescript(SCHEMA)
+    # Tự động chuyển đổi / gán thông minh trang đích cho các cụm chủ đề đã tạo trước đây
+    rows = con.execute("SELECT * FROM cum_chu_de").fetchall()
+    now = datetime.now().isoformat(timespec="seconds")
+    changed = False
+    for r in rows:
+        cid = r["id"]
+        has_tk_rows = con.execute("SELECT 1 FROM cum_tu_khoa WHERE cum_id = ? LIMIT 1", (cid,)).fetchone()
+        raw_tkr = (r["tu_khoa_rieng"] or "").strip()
+        if not has_tk_rows and raw_tkr:
+            pillars = parse_paths(r["pillar_url"])
+            cats = parse_paths(r["category_url"])
+            cl_urls = [u["path"] for u in con.execute("SELECT path FROM cum_url WHERE cum_id = ?", (cid,)).fetchall()]
+            parsed = tk.parse_keywords_input(raw_tkr)
+            for idx, it in enumerate(parsed):
+                td = it.get("trang_dich") or ""
+                if not td:
+                    td = goi_y_trang_dich_cho_tu_khoa(
+                        it["tu_khoa"], pillars=pillars, clusters=cl_urls, categories=cats, ten_cum=r["ten"]
+                    )
+                con.execute(
+                    "INSERT OR IGNORE INTO cum_tu_khoa (cum_id, tu_khoa, kieu, trang_dich, ghi_chu, them_luc) VALUES (?,?,?,?,?,?)",
+                    (cid, it["tu_khoa"], it.get("kieu") or "chinh_xac", td, it.get("ghi_chu") or "", now),
+                )
+                it["trang_dich"] = td
+            con.execute("UPDATE cum_chu_de SET tu_khoa_rieng = ? WHERE id = ?", (format_tu_khoa_lines(parsed), cid))
+            changed = True
+    if changed:
+        con.commit()
     return con
 
 
@@ -84,13 +196,17 @@ def join_paths(paths):
 
 
 def list_clusters():
-    """Danh sách mọi Cụm chủ đề kèm số lượng bài Cluster và tổng số URL."""
+    """Danh sách mọi Cụm chủ đề kèm số lượng bài Cluster, từ khoá và tổng số URL."""
     with _db() as con:
         rows = [dict(r) for r in con.execute("SELECT * FROM cum_chu_de ORDER BY id")]
         url_rows = con.execute("SELECT cum_id, path, vai_tro FROM cum_url ORDER BY path").fetchall()
+        tk_rows = con.execute("SELECT cum_id, tu_khoa, kieu, trang_dich, ghi_chu FROM cum_tu_khoa ORDER BY them_luc, tu_khoa").fetchall()
     by_id = {}
     for r in url_rows:
         by_id.setdefault(r["cum_id"], []).append(dict(r))
+    tk_by_id = {}
+    for r in tk_rows:
+        tk_by_id.setdefault(r["cum_id"], []).append(dict(r))
     for c in rows:
         pillars = parse_paths(c.get("pillar_url"))
         cats = parse_paths(c.get("category_url"))
@@ -101,6 +217,7 @@ def list_clusters():
         c["so_cluster"] = len(extra)
         c["tat_ca_url"] = list(dict.fromkeys(pillars + cats + extra))
         c["n"] = len(c["tat_ca_url"])
+        c["tu_khoa_list"] = tk_by_id.get(c["id"], [])
     return rows
 
 
@@ -111,14 +228,141 @@ def get_cluster(cum_id):
     return None
 
 
+def _sync_tu_khoa_rieng_text(con, cum_id):
+    rows = [dict(r) for r in con.execute(
+        "SELECT tu_khoa, kieu, trang_dich, ghi_chu FROM cum_tu_khoa WHERE cum_id = ? ORDER BY them_luc, tu_khoa",
+        (int(cum_id),),
+    ).fetchall()]
+    con.execute("UPDATE cum_chu_de SET tu_khoa_rieng = ? WHERE id = ?", (format_tu_khoa_lines(rows), int(cum_id)))
+
+
+def list_cluster_keywords(cum_id):
+    """Danh sách từ khoá riêng của Cụm chủ đề `cum_id` (mỗi phần tử: {tu_khoa, kieu, trang_dich, ghi_chu})."""
+    with _db() as con:
+        rows = [dict(r) for r in con.execute(
+            "SELECT * FROM cum_tu_khoa WHERE cum_id = ? ORDER BY them_luc, tu_khoa", (int(cum_id),)
+        ).fetchall()]
+    return rows
+
+
+def add_cluster_keywords_bulk(cum_id, raw_or_items, default_kieu="chinh_xac", default_trang_dich="",
+                              default_ghi_chu="", auto_match=True, cap_nhat_neu_co=True):
+    """Thêm nhiều từ khoá vào Cụm chủ đề `cum_id`.
+    Nếu `default_trang_dich` trống và `auto_match=True`, tự động gợi ý URL phù hợp nhất trong cụm (Pillar / Cluster).
+    Trả về {them_moi, cap_nhat, bo_qua, added, updated, skipped}."""
+    cid = int(cum_id)
+    cl = get_cluster(cid)
+    if not cl:
+        return {"them_moi": 0, "cap_nhat": 0, "bo_qua": 0, "added": 0, "updated": 0, "skipped": 0}
+    parsed = tk.parse_keywords_input(raw_or_items, default_kieu=default_kieu,
+                                     default_trang_dich=default_trang_dich, default_ghi_chu=default_ghi_chu)
+    if not parsed:
+        return {"them_moi": 0, "cap_nhat": 0, "bo_qua": 0, "added": 0, "updated": 0, "skipped": 0}
+    now = datetime.now().isoformat(timespec="seconds")
+    them_moi = cap_nhat = bo_qua = 0
+    with _db() as con:
+        existing = {r["tu_khoa"]: dict(r) for r in con.execute(
+            "SELECT * FROM cum_tu_khoa WHERE cum_id = ?", (cid,)
+        ).fetchall()}
+        for it in parsed:
+            kw = it["tu_khoa"]
+            td = it.get("trang_dich") or ""
+            if not td and auto_match:
+                td = goi_y_trang_dich_cho_tu_khoa(
+                    kw, pillars=cl["pillars"], clusters=cl["clusters"], categories=cl["categories"], ten_cum=cl["ten"]
+                )
+            kieu = it.get("kieu") if it.get("kieu") in tk.KIEU_KHOP else "chinh_xac"
+            gc = it.get("ghi_chu") or ""
+            if kw not in existing:
+                con.execute(
+                    "INSERT INTO cum_tu_khoa (cum_id, tu_khoa, kieu, trang_dich, ghi_chu, them_luc) VALUES (?,?,?,?,?,?)",
+                    (cid, kw, kieu, td, gc, now),
+                )
+                them_moi += 1
+            elif cap_nhat_neu_co:
+                new_td = td or existing[kw].get("trang_dich") or ""
+                new_gc = gc if gc else (existing[kw].get("ghi_chu") or "")
+                con.execute(
+                    "UPDATE cum_tu_khoa SET kieu=?, trang_dich=?, ghi_chu=? WHERE cum_id=? AND tu_khoa=?",
+                    (kieu, new_td, new_gc, cid, kw),
+                )
+                cap_nhat += 1
+            else:
+                bo_qua += 1
+        _sync_tu_khoa_rieng_text(con, cid)
+    return {
+        "them_moi": them_moi, "cap_nhat": cap_nhat, "bo_qua": bo_qua,
+        "added": them_moi, "updated": cap_nhat, "skipped": bo_qua,
+    }
+
+
+def replace_cluster_keywords(cum_id, items):
+    """Cập nhật toàn bộ danh sách từ khoá riêng của Cụm chủ đề `cum_id` từ bảng chỉnh sửa (hỗ trợ sửa từ khoá, kiểu khớp, trang đích, ghi chú, xoá)."""
+    cid = int(cum_id)
+    now = datetime.now().isoformat(timespec="seconds")
+    clean_rows = []
+    seen = set()
+    for it in (items or []):
+        kw = " ".join(str(it.get("tu_khoa") or "").lower().split())
+        if not kw or kw in seen:
+            continue
+        seen.add(kw)
+        kieu = it.get("kieu") if it.get("kieu") in tk.KIEU_KHOP else "chinh_xac"
+        td = tk.join_trang_dich(it.get("trang_dich") or "")
+        gc = str(it.get("ghi_chu") or "").strip()
+        clean_rows.append((cid, kw, kieu, td, gc, now))
+    with _db() as con:
+        con.execute("DELETE FROM cum_tu_khoa WHERE cum_id = ?", (cid,))
+        if clean_rows:
+            con.executemany(
+                "INSERT INTO cum_tu_khoa (cum_id, tu_khoa, kieu, trang_dich, ghi_chu, them_luc) VALUES (?,?,?,?,?,?)",
+                clean_rows,
+            )
+        _sync_tu_khoa_rieng_text(con, cid)
+
+
+def auto_assign_cluster_keyword_targets(cum_id):
+    """Tự động khớp thông minh lại Trang đích cho mọi từ khoá trong Cụm chủ đề `cum_id` theo danh sách URL (Pillar & Cluster) của cụm."""
+    cid = int(cum_id)
+    cl = get_cluster(cid)
+    if not cl:
+        return 0
+    rows = list_cluster_keywords(cid)
+    if not rows:
+        return 0
+    n_changed = 0
+    with _db() as con:
+        for r in rows:
+            best_td = goi_y_trang_dich_cho_tu_khoa(
+                r["tu_khoa"], pillars=cl["pillars"], clusters=cl["clusters"], categories=cl["categories"], ten_cum=cl["ten"]
+            )
+            if best_td and best_td != (r.get("trang_dich") or ""):
+                con.execute(
+                    "UPDATE cum_tu_khoa SET trang_dich = ? WHERE cum_id = ? AND tu_khoa = ?",
+                    (best_td, cid, r["tu_khoa"]),
+                )
+                n_changed += 1
+        _sync_tu_khoa_rieng_text(con, cid)
+    return n_changed
+
+
 def add_cluster(ten, pillar_url="", category_url="", cluster_urls=None, thi_truong="", muc_tieu=10,
                 chi_so_chinh="clicks", bo_tu_khoa_id=0, tu_khoa_rieng="", ghi_chu=""):
     from .thi_truong import join_codes
     ten_c = (ten or "").strip() or "Chủ đề mới"
-    pillars = join_paths(pillar_url)
-    cats = join_paths(category_url)
+    pillars_list = parse_paths(pillar_url)
+    cats_list = parse_paths(category_url)
+    c_paths = parse_paths(cluster_urls)
+    pillars = ", ".join(pillars_list)
+    cats = ", ".join(cats_list)
     cs = chi_so_chinh if tdu.hop_le_chi_so(chi_so_chinh) else tdu.CHI_SO_MAC_DINH
-    kws_clean = "\n".join(x["tu_khoa"] for x in tk.parse_keywords_input(tu_khoa_rieng))
+    parsed_kws = tk.parse_keywords_input(tu_khoa_rieng)
+    for it in parsed_kws:
+        if not it.get("trang_dich"):
+            it["trang_dich"] = goi_y_trang_dich_cho_tu_khoa(
+                it["tu_khoa"], pillars=pillars_list, clusters=c_paths, categories=cats_list, ten_cum=ten_c
+            )
+    kws_clean = format_tu_khoa_lines(parsed_kws)
     now = datetime.now().isoformat(timespec="seconds")
     with _db() as con:
         cid = con.execute(
@@ -127,30 +371,70 @@ def add_cluster(ten, pillar_url="", category_url="", cluster_urls=None, thi_truo
             (ten_c, pillars, cats, join_codes(thi_truong), int(muc_tieu), cs,
              int(bo_tu_khoa_id or 0), kws_clean, (ghi_chu or "").strip(), now),
         ).lastrowid
-        c_paths = parse_paths(cluster_urls)
         if c_paths:
             con.executemany(
                 "INSERT OR IGNORE INTO cum_url (cum_id, path, vai_tro, ghi_chu, them_luc) VALUES (?,?,?,?,?)",
                 [(cid, p, "cluster", "", now) for p in c_paths],
             )
+        if parsed_kws:
+            con.executemany(
+                "INSERT OR IGNORE INTO cum_tu_khoa (cum_id, tu_khoa, kieu, trang_dich, ghi_chu, them_luc) VALUES (?,?,?,?,?,?)",
+                [(cid, it["tu_khoa"], it.get("kieu") or "chinh_xac", it.get("trang_dich") or "", it.get("ghi_chu") or "", now)
+                 for it in parsed_kws],
+            )
     return cid
 
 
 def update_cluster(cum_id, ten, pillar_url="", category_url="", thi_truong="", muc_tieu=10,
-                   chi_so_chinh="clicks", bo_tu_khoa_id=0, tu_khoa_rieng="", ghi_chu=""):
+                   chi_so_chinh="clicks", bo_tu_khoa_id=0, tu_khoa_rieng=None, ghi_chu=""):
     from .thi_truong import join_codes
+    cid = int(cum_id)
     ten_c = (ten or "").strip() or "Chủ đề"
-    pillars = join_paths(pillar_url)
-    cats = join_paths(category_url)
+    pillars_list = parse_paths(pillar_url)
+    cats_list = parse_paths(category_url)
+    pillars = ", ".join(pillars_list)
+    cats = ", ".join(cats_list)
     cs = chi_so_chinh if tdu.hop_le_chi_so(chi_so_chinh) else tdu.CHI_SO_MAC_DINH
-    kws_clean = "\n".join(x["tu_khoa"] for x in tk.parse_keywords_input(tu_khoa_rieng))
+    now = datetime.now().isoformat(timespec="seconds")
     with _db() as con:
-        con.execute(
-            "UPDATE cum_chu_de SET ten=?, pillar_url=?, category_url=?, thi_truong=?, muc_tieu=?, "
-            "chi_so_chinh=?, bo_tu_khoa_id=?, tu_khoa_rieng=?, ghi_chu=? WHERE id=?",
-            (ten_c, pillars, cats, join_codes(thi_truong), int(muc_tieu), cs,
-             int(bo_tu_khoa_id or 0), kws_clean, (ghi_chu or "").strip(), int(cum_id)),
-        )
+        if tu_khoa_rieng is not None:
+            c_paths = [u["path"] for u in con.execute("SELECT path FROM cum_url WHERE cum_id = ?", (cid,)).fetchall()]
+            existing_map = {r["tu_khoa"]: dict(r) for r in con.execute(
+                "SELECT * FROM cum_tu_khoa WHERE cum_id = ?", (cid,)
+            ).fetchall()}
+            parsed_kws = tk.parse_keywords_input(tu_khoa_rieng)
+            con.execute("DELETE FROM cum_tu_khoa WHERE cum_id = ?", (cid,))
+            for it in parsed_kws:
+                kw = it["tu_khoa"]
+                old_rec = existing_map.get(kw, {})
+                td = it.get("trang_dich") or old_rec.get("trang_dich") or ""
+                if not td:
+                    td = goi_y_trang_dich_cho_tu_khoa(
+                        kw, pillars=pillars_list, clusters=c_paths, categories=cats_list, ten_cum=ten_c
+                    )
+                kieu = it.get("kieu") or old_rec.get("kieu") or "chinh_xac"
+                gc = it.get("ghi_chu") if it.get("ghi_chu") else (old_rec.get("ghi_chu") or "")
+                it["trang_dich"] = td
+                it["kieu"] = kieu
+                it["ghi_chu"] = gc
+                con.execute(
+                    "INSERT OR IGNORE INTO cum_tu_khoa (cum_id, tu_khoa, kieu, trang_dich, ghi_chu, them_luc) VALUES (?,?,?,?,?,?)",
+                    (cid, kw, kieu, td, gc, old_rec.get("them_luc") or now),
+                )
+            kws_clean = format_tu_khoa_lines(parsed_kws)
+            con.execute(
+                "UPDATE cum_chu_de SET ten=?, pillar_url=?, category_url=?, thi_truong=?, muc_tieu=?, "
+                "chi_so_chinh=?, bo_tu_khoa_id=?, tu_khoa_rieng=?, ghi_chu=? WHERE id=?",
+                (ten_c, pillars, cats, join_codes(thi_truong), int(muc_tieu), cs,
+                 int(bo_tu_khoa_id or 0), kws_clean, (ghi_chu or "").strip(), cid),
+            )
+        else:
+            con.execute(
+                "UPDATE cum_chu_de SET ten=?, pillar_url=?, category_url=?, thi_truong=?, muc_tieu=?, "
+                "chi_so_chinh=?, bo_tu_khoa_id=?, ghi_chu=? WHERE id=?",
+                (ten_c, pillars, cats, join_codes(thi_truong), int(muc_tieu), cs,
+                 int(bo_tu_khoa_id or 0), (ghi_chu or "").strip(), cid),
+            )
 
 
 def set_chi_so_hien_thi(cum_id, chi_so_chinh, codes):
@@ -167,6 +451,7 @@ def set_chi_so_hien_thi(cum_id, chi_so_chinh, codes):
 
 def delete_cluster(cum_id):
     with _db() as con:
+        con.execute("DELETE FROM cum_tu_khoa WHERE cum_id = ?", (int(cum_id),))
         con.execute("DELETE FROM cum_url WHERE cum_id = ?", (int(cum_id),))
         con.execute("DELETE FROM cum_chu_de WHERE id = ?", (int(cum_id),))
 
@@ -198,7 +483,7 @@ def replace_cluster_urls(cum_id, paths):
 
 
 def danh_sach_tu_khoa_cum(cluster):
-    """Lấy danh sách cấu hình từ khoá của cụm (gộp từ `bo_tu_khoa_id` và `tu_khoa_rieng`)."""
+    """Lấy danh sách cấu hình từ khoá của cụm (gộp từ `bo_tu_khoa_id` và `cum_tu_khoa` / `tu_khoa_rieng`)."""
     out = []
     seen = set()
     bid = int(cluster.get("bo_tu_khoa_id") or 0)
@@ -208,12 +493,36 @@ def danh_sach_tu_khoa_cum(cluster):
                 seen.add(k["tu_khoa"])
                 out.append(k)
     pillars = cluster.get("pillars") or parse_paths(cluster.get("pillar_url"))
-    default_target = pillars[0] if pillars else ""
-    for item in tk.parse_keywords_input(cluster.get("tu_khoa_rieng") or "", default_trang_dich=default_target, default_ghi_chu="Từ khoá cụm"):
-        kw = item["tu_khoa"]
-        if kw not in seen:
-            seen.add(kw)
-            out.append(item)
+    clusters = cluster.get("clusters") or []
+    cats = cluster.get("categories") or parse_paths(cluster.get("category_url"))
+    ten_cum = cluster.get("ten") or ""
+    tk_list = cluster.get("tu_khoa_list")
+    if tk_list is None and cluster.get("id"):
+        tk_list = list_cluster_keywords(cluster["id"])
+    if tk_list:
+        for item in tk_list:
+            kw = item["tu_khoa"]
+            if kw not in seen:
+                seen.add(kw)
+                td = item.get("trang_dich") or ""
+                if not td:
+                    td = goi_y_trang_dich_cho_tu_khoa(kw, pillars=pillars, clusters=clusters, categories=cats, ten_cum=ten_cum)
+                out.append({
+                    "tu_khoa": kw,
+                    "kieu": item.get("kieu") or "chinh_xac",
+                    "trang_dich": td,
+                    "ghi_chu": item.get("ghi_chu") or "Từ khoá cụm",
+                })
+    else:
+        for item in tk.parse_keywords_input(cluster.get("tu_khoa_rieng") or "", default_trang_dich="", default_ghi_chu="Từ khoá cụm"):
+            kw = item["tu_khoa"]
+            if kw not in seen:
+                seen.add(kw)
+                if not item.get("trang_dich"):
+                    item["trang_dich"] = goi_y_trang_dich_cho_tu_khoa(
+                        kw, pillars=pillars, clusters=clusters, categories=cats, ten_cum=ten_cum
+                    )
+                out.append(item)
     return out
 
 
