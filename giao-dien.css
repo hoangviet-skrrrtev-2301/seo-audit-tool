@@ -299,10 +299,7 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
 
 /* ---------- Bảng dữ liệu ---------- */
 [data-testid="stDataFrame"] {
-  border: 1px solid var(--hdr-line);
   border-radius: 10px;
-  box-shadow: var(--hdr-shadow);
-  overflow: hidden;
 }
 
 /* Nút ⓘ Hướng dẫn: nhỏ gọn, thanh lịch, nằm sát phải */

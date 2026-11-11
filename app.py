@@ -2750,7 +2750,7 @@ elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
         base_df = changes_table(shown).reset_index(drop=True)
         base_df.insert(0, "Trạng thái", [notes.get(gctd.khoa(c), {}).get("trang_thai", "") for c in shown])
         base_df["Ghi chú"] = [notes.get(gctd.khoa(c), {}).get("ghi_chu", "") for c in shown]
-        st.caption("Bấm ô **Trạng thái** / **Ghi chú** để sửa – tự lưu.")
+        st.caption("Bấm ô **Trạng thái** / **Ghi chú** để sửa – tự lưu. Chọn dòng ở khung bên dưới để xem đầy đủ nội dung Trước / Sau.")
         ed = st.data_editor(
             base_df, hide_index=True, width="stretch", key=f"diff-ed-{old['id']}-{new['id']}",
             height=min(40 + 35 * len(base_df), 560),
@@ -2769,6 +2769,36 @@ elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
                 changed += 1
         if changed:
             st.toast(f"Đã lưu {changed} ghi chú")
+        diff_opts = [-1] + list(range(len(base_df)))
+        diff_pick = st.selectbox(
+            "Xem đầy đủ nội dung Trước / Sau của một dòng thay đổi",
+            diff_opts,
+            format_func=lambda idx: "— chọn một dòng trong bảng để phóng to xem đầy đủ —" if idx < 0 else (
+                f"#{idx + 1} · {base_df.iloc[idx]['URL']} · {base_df.iloc[idx]['Thay đổi']}"
+            ),
+            key=f"diff-zoom-{old['id']}-{new['id']}",
+            label_visibility="collapsed",
+        )
+        if diff_pick >= 0:
+            rec_d = ed.iloc[diff_pick]
+            with st.container(border=True, key=f"card-row-diff-{old['id']}-{new['id']}"):
+                u_d = trang_url(rec_d["URL"])
+                if u_d:
+                    c_d1, c_d2 = st.columns([3, 1.2], vertical_alignment="center")
+                    c_d1.caption("Nội dung đầy đủ của dòng đang chọn")
+                    c_d2.link_button("Mở trang ↗", u_d, width="stretch", help=u_d)
+                else:
+                    st.caption("Nội dung đầy đủ của dòng đang chọn")
+                for col_d, val_d in rec_d.items():
+                    if val_d is None or (isinstance(val_d, float) and pd.isna(val_d)) or str(val_d).strip() == "":
+                        continue
+                    u_col = trang_url(val_d)
+                    if u_col:
+                        st.markdown(f"**{md_escape(col_d)}:** [{md_escape(val_d)} ↗]({u_col})")
+                        continue
+                    txt_d = md_escape(val_d).replace("\n", "  \n")
+                    long_d = "\n" in str(val_d) or len(str(val_d)) > 90
+                    st.markdown(f"**{md_escape(col_d)}:**  \n{txt_d}" if long_d else f"**{md_escape(col_d)}:** {txt_d}")
     tieu_de(f"Vấn đề mới ({len(moi)})", sub=True)
     show_table(issues_table(moi), "diff-moi", empty="Không có vấn đề mới.")
     tieu_de(f"Vấn đề đã hết ({len(het)})", sub=True)
@@ -5298,9 +5328,7 @@ else:
 
 if globals().get("TRONG_WEBSITE"):
     st.markdown("---")
-    _c_dl1, _c_dl2 = st.columns([2, 2.2])
-    with _c_dl2:
-        thanh_xuat_nhanh_trang("website", "web-xbc")
+    thanh_xuat_nhanh_trang("website", "web-xbc")
     nguon_dong_cuoi("web")
 
 cuon_toi()   # cuộn tới neo đã hẹn khi bấm thẻ "Tình trạng dữ liệu" (NGUON_DICH)
