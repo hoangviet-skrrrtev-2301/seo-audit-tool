@@ -987,9 +987,12 @@ def chon_url_multi_co_loc(label, paths, key, default=None, placeholder="Gõ tên
     if pasted_exact and pasted_exact not in matched:
         matched = [pasted_exact] + matched
 
-    # Đảm bảo các URL đã được chọn từ trước không bị mất khỏi options
-    cur_selected = st.session_state.get(key) or (default or [])
-    all_opts = list(dict.fromkeys(list(cur_selected) + matched))
+    # Đảm bảo các URL đã được chọn từ trước không bị mất khỏi options (giữ default cố định để Streamlit không dựng lại widget)
+    init_def = list(default or [])
+    cur_selected = st.session_state.get(key)
+    if cur_selected is None:
+        cur_selected = init_def
+    all_opts = list(dict.fromkeys(list(cur_selected) + init_def + matched))
 
     # Tự động tick thêm vào danh sách chọn nếu người dùng dán đúng 1 URL đầy đủ
     if pasted_exact and pasted_exact in all_opts and st.session_state.get(f"{key}-last-q") != q_raw:
@@ -1000,7 +1003,7 @@ def chon_url_multi_co_loc(label, paths, key, default=None, placeholder="Gõ tên
 
     lbl = f"{label} ({len(matched)} bài khớp)" if (f_loai or qp) else label
     return st.multiselect(
-        lbl, all_opts, default=cur_selected, key=key,
+        lbl, all_opts, default=init_def, key=key,
         format_func=lambda p: f"{p} · {loai_trang(p)}",
         placeholder=placeholder,
     )
