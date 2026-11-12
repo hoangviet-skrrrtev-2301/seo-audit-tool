@@ -54,6 +54,22 @@ from seo.phan_loai import LOAI, loai_trang, ngon_ngu
 from seo.vi_en import compare_rows, vi_en_checks
 from seo.google_data import analyze, gcfg, index_issues, page_queries, sort_issues
 
+import importlib as _importlib
+# Tự động nạp mới các module trong seo/ nếu tiến trình Streamlit đang giữ phiên bản cũ trong bộ nhớ (sys.modules)
+_MODULE_MTIMES = getattr(st, "_hdr_mod_mtimes", None)
+if _MODULE_MTIMES is None:
+    _MODULE_MTIMES = {}
+    setattr(st, "_hdr_mod_mtimes", _MODULE_MTIMES)
+for _mod in (du_an, store, url_moi, vd, tt, tdu, gctd, lk, nk, tk, ccd, sg, tb, xbc, tu_dong, op, geo):
+    try:
+        _mf = getattr(_mod, "__file__", None)
+        _mt = os.path.getmtime(_mf) if _mf and os.path.exists(_mf) else None
+        if _mt and _MODULE_MTIMES.get(_mod.__name__) != _mt:
+            _importlib.reload(_mod)
+            _MODULE_MTIMES[_mod.__name__] = _mt
+    except Exception:
+        pass
+
 THEME_LIGHT = {
     "theme.base": "light",
     "theme.primaryColor": "#2563eb",
@@ -274,6 +290,54 @@ def set_pref(key, value):
         data[key] = value
         PREFS_PATH.parent.mkdir(exist_ok=True)
         PREFS_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def dat_chon_id(key, val, pref_key=None):
+    """Đặt và khoá ID đang chọn cho selectbox có nhớ (an toàn gọi cả trước lẫn sau khi vẽ widget)."""
+    st.session_state[f"{key}__chuyen"] = val
+    st.session_state[f"{key}__saved"] = val
+    if pref_key:
+        set_pref(pref_key, val)
+
+
+def rerun_tai_cho():
+    """Rerun nhanh trong phạm vi fragment nếu đang ở lượt chạy fragment; ngược lại rerun toàn trang an toàn."""
+    from streamlit.runtime.scriptrunner_utils.script_run_context import get_script_run_ctx
+    ctx = get_script_run_ctx()
+    if ctx and getattr(ctx, "fragment_ids_this_run", None):
+        st.rerun(scope="fragment")
+    else:
+        st.rerun()
+
+
+def chon_id_co_nho(label, ids, key, format_func=str, pref_key=None, container=None, **kwargs):
+    """Selectbox chọn ID (bộ từ khoá, nhóm URL, cụm chủ đề, trang…) giữ nguyên mục đang làm việc,
+    không bao giờ nhảy về mục đầu tiên khi số lượng phần tử hay nhãn hiển thị trong format_func thay đổi."""
+    ui = container or st
+    ids = list(ids)
+    if not ids:
+        return None
+    saved_key = f"{key}__saved"
+    jump_val = st.session_state.pop(f"{key}__chuyen", None)
+    raw_val = st.session_state.get(key)
+    if jump_val in ids:
+        cur_id = jump_val
+    elif raw_val in ids:
+        cur_id = raw_val
+    elif st.session_state.get(saved_key) in ids:
+        cur_id = st.session_state[saved_key]
+    else:
+        p_val = pref(pref_key) if pref_key else None
+        cur_id = p_val if p_val in ids else ids[0]
+    st.session_state[key] = cur_id
+    st.session_state[saved_key] = cur_id
+    val = ui.selectbox(label, ids, key=key, format_func=format_func, **kwargs)
+    if val not in ids:
+        val = cur_id
+    st.session_state[saved_key] = val
+    if pref_key:
+        set_pref(pref_key, val)
+    return val
 
 
 @st.cache_data(show_spinner=False)
@@ -938,6 +1002,25 @@ def trang_url(val):
     return v if v.startswith(base + "/") or v == base else ""
 
 
+def trang_urls_multi(val):
+    """Nếu một ô chứa 1 hoặc nhiều đường dẫn (cách nhau dấu phẩy, vd: '/blog/, /san-pham/') → trả về list[(nhan, url)]."""
+    u1 = trang_url(val)
+    if u1:
+        return [(str(val).strip(), u1)]
+    if not isinstance(val, str) or ("," not in val and ";" not in val):
+        return []
+    parts = [p.strip() for p in val.replace(";", ",").split(",") if p.strip()]
+    if not parts:
+        return []
+    out = []
+    for p in parts:
+        up = trang_url(p)
+        if not up:
+            return []
+        out.append((p, up))
+    return out
+
+
 def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False):
     """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới."""
     if df is None or df.empty:
@@ -958,19 +1041,23 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
         if return_selected:
             return rec
         with st.container(border=True, key=f"card-row-{key}"):
-            links = [(col, trang_url(val)) for col, val in rec.items() if trang_url(val)]
+            links = []
+            for col, val in rec.items():
+                for lbl_u, full_u in trang_urls_multi(val):
+                    links.append((col, lbl_u, full_u))
             if links:
                 c1, c2 = st.columns([3, 1.2], vertical_alignment="center")
                 c1.caption("Nội dung đầy đủ của dòng đang chọn")
-                c2.link_button("Mở trang ↗", links[0][1], width="stretch", help=links[0][1])
+                c2.link_button("Mở trang ↗", links[0][2], width="stretch", help=links[0][2])
             else:
                 st.caption("Nội dung đầy đủ của dòng đang chọn")
             for col, val in rec.items():
                 if val is None or (isinstance(val, float) and pd.isna(val)) or str(val).strip() == "":
                     continue
-                u = trang_url(val)
-                if u:  # đường dẫn / URL của site → bấm mở trang đích (tab mới)
-                    st.markdown(f"**{md_escape(col)}:** [{md_escape(val)} ↗]({u})")
+                multi_u = trang_urls_multi(val)
+                if multi_u:  # 1 hoặc nhiều đường dẫn / URL của site → bấm mở từng trang đích (tab mới)
+                    links_md = "  ·  ".join(f"[{md_escape(lbl_u)} ↗]({full_u})" for lbl_u, full_u in multi_u)
+                    st.markdown(f"**{md_escape(col)}:** {links_md}")
                     continue
                 text = md_escape(val).replace("\n", "  \n")
                 long = "\n" in str(val) or len(str(val)) > 90
@@ -1369,7 +1456,7 @@ def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=
     n_auto = sum(1 for x in mocs if x["nguon"] == "tu_dong")
     lbl = f"Nhật ký tối ưu SEO ({len(mocs)} mốc: {n_auto} tự động · {n_manual} ghi chú)"
     anns_for_chart = []
-    with st.expander(lbl, expanded=False):
+    with st.expander(lbl, expanded=False, key=f"exp-{key_prefix}-nk"):
         huong_dan(
             "Kết hợp **2 nguồn ghi nhận tối ưu**:\n"
             "- **Tự động phát hiện (từ các bản quét website)**: Tự động ghi lại ngày trang có thay đổi Title, Meta description, "
@@ -2389,14 +2476,10 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
                 page_detail(lrec)
             st.stop()
         if qp in recs and st.session_state.get("hs-q-last") != qs:          # dán đúng URL → chọn luôn trang đó
-            st.session_state["hs-path"] = qp
+            dat_chon_id("hs-path", qp, "trang_dang_xem")
         st.session_state["hs-q-last"] = qs
-        if st.session_state.get("hs-path") not in opts:
-            saved = pref("trang_dang_xem", "/")
-            st.session_state["hs-path"] = saved if saved in opts else opts[0]
-        path = st.selectbox(f"Trang ({len(opts)} trang khớp)", opts, key="hs-path",
-                            format_func=lambda x: f"{x}   ·   {loai_trang(x)}")
-        set_pref("trang_dang_xem", path)
+        path = chon_id_co_nho(f"Trang ({len(opts)} trang khớp)", opts, "hs-path", pref_key="trang_dang_xem",
+                              format_func=lambda x: f"{x}   ·   {loai_trang(x)}")
 
     rec = recs[path]
     own = vd.loc([i for i in run["issues"] if i["url"] == path])
@@ -2531,7 +2614,15 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
             st.info("Chưa có từ khoá nào đặt trang này làm trang đích. Đặt ở 🎯 Từ khoá › Quản lý bộ từ khoá › "
                     "cột Trang đích, hoặc gõ từ khoá vào ô trên để chấm thử.")
         else:
-            res_ = [op.cham(k_, path, run["pages"], cap_) for k_ in kws_]
+            own_sibs = {}
+            for b_ in tk.list_sets():
+                for k_ in tk.list_keywords(b_["id"]):
+                    tds_ = tk.parse_trang_dich(k_.get("trang_dich"))
+                    if path in tds_:
+                        own_sibs.setdefault(k_["tu_khoa"], set()).update(set(tds_) - {path})
+            res_ = [op.cham(k_, path, run["pages"],
+                            [(ck, cd) for ck, cd in cap_ if not (op.chuan(ck) == op.chuan(k_) and cd in own_sibs.get(k_, set()))])
+                    for k_ in kws_]
             if len(res_) > 1:
                 show_table(op_bang(res_), "hs-op-bang", hint=False)
             chon_ = kws_[0]
@@ -3281,8 +3372,8 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
         st.stop()
     sets = tk.list_sets()
     paths_all = [""] + cwv_all_pages(site)
-    with st.expander("Quản lý bộ từ khoá" + (f" ({len(sets)} bộ)" if sets else ""), expanded=not sets):
-        m1, m2, m3 = st.tabs(["Tạo bộ mới", "Thêm / sửa / xoá từ khoá", "Sửa / xoá bộ"])
+    with st.expander("Quản lý bộ từ khoá" + (f" ({len(sets)} bộ)" if sets else ""), expanded=not sets, key="exp-ql-tk"):
+        m1, m2, m3 = st.tabs(["Tạo bộ mới", "Thêm / sửa / xoá từ khoá", "Sửa / xoá bộ"], key="tabs-ql-tk")
         with m1:
             with st.container(border=True, key="card-form-tk-new"):
                 st.html(
@@ -3298,7 +3389,8 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                 nb_mt = c3.selectbox("Mục tiêu", list(tk.MUC_TIEU), index=1, format_func=tk.MUC_TIEU.get, key="tkb-mt")
                 if st.button("Tạo bộ", type="primary", disabled=not nb_ten.strip(), key="tkb-tao"):
                     new_id = tk.add_set(nb_ten, nb_qg, nb_mt)
-                    st.session_state["tkb-chon"] = new_id
+                    dat_chon_id("tkb-chon", new_id, "tkb_chon")
+                    dat_chon_id("tkb-sua", new_id, "tkb_sua")
                     st.toast(f"Đã tạo bộ \"{nb_ten}\" – thêm từ khoá ở tab bên cạnh")
                     st.rerun()
         with m2:
@@ -3312,10 +3404,10 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                         st.caption("Tạo bộ trước.")
                         return
                     ids_ = [b["id"] for b in sets_f]
-                    if st.session_state.get("tkb-chon") not in ids_:
-                        st.session_state["tkb-chon"] = ids_[0]
-                    bid = st.selectbox("Bộ đang làm việc", ids_, key="tkb-chon", format_func=lambda i: next(
-                        f"{b['ten']} · {tt.ten(b['thi_truong'])} · {b['n']} từ" for b in sets_f if b["id"] == i))
+                    bid = chon_id_co_nho(
+                        "Bộ đang làm việc", ids_, "tkb-chon", pref_key="tkb_chon",
+                        format_func=lambda i: next(f"{b['ten']} · {tt.ten(b['thi_truong'])} · {b['n']} từ" for b in sets_f if b["id"] == i)
+                    )
                     bo = next(b for b in sets_f if b["id"] == bid)
                     kws_b = tk.list_keywords(bid)
 
@@ -3342,7 +3434,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                 default=[], placeholder="— để trống hoặc chọn 1 / nhiều URL đích —"
                             )
                         new_page = tk.join_trang_dich(new_pages_sel)
-                        parsed_kws = tk.parse_keywords_input(new_kw_raw)
+                        parsed_kws = tk.parse_keywords_input(new_kw_raw, default_kieu=new_kind, default_trang_dich=new_page)
                         btn_lbl = f"Thêm {len(parsed_kws)} từ khoá vào bộ" if len(parsed_kws) > 1 else "Thêm từ khoá vào bộ"
                         if st.button(btn_lbl, type="primary", disabled=not parsed_kws, key=f"tk-add-{bid}"):
                             res_b = tk.add_keywords_bulk(bid, parsed_kws, new_kind, new_page, cap_nhat_neu_co=True, gop_trang_dich=True)
@@ -3351,10 +3443,11 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                 msg_parts.append(f"gộp thêm URL đích / cập nhật {res_b.get('cap_nhat', res_b.get('updated', 0))}")
                             if res_b.get("bo_qua") or res_b.get("skipped"):
                                 msg_parts.append(f"giữ nguyên {res_b.get('bo_qua', res_b.get('skipped', 0))} từ đã có")
+                            dat_chon_id("tkb-chon", bid, "tkb_chon")
                             st.session_state[f"tk-in-ver-{bid}"] = in_ver + 1
                             st.session_state[f"tk-ed-ver-{bid}"] = st.session_state.get(f"tk-ed-ver-{bid}", 0) + 1
                             st.session_state[f"tk-msg-{bid}"] = f"Đã lưu vào **{bo['ten']}**: " + ", ".join(msg_parts)
-                            st.rerun(scope="fragment")
+                            rerun_tai_cho()
                         if st.session_state.get(f"tk-msg-{bid}"):
                             st.success(st.session_state.pop(f"tk-msg-{bid}"))
 
@@ -3382,9 +3475,10 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                         if st.button(f"Thêm {len(pick_s)} từ khoá gợi ý đã chọn", disabled=not pick_s, key=f"tk-add-sug-{bid}"):
                             for q in pick_s:
                                 tk.add_keyword(q, opt_map[q][2], opt_map[q][3], bo_id=bid)
+                            dat_chon_id("tkb-chon", bid, "tkb_chon")
                             st.session_state[f"tk-ed-ver-{bid}"] = st.session_state.get(f"tk-ed-ver-{bid}", 0) + 1
                             st.toast(f"Đã thêm {len(pick_s)} từ khoá gợi ý vào {bo['ten']}")
-                            st.rerun(scope="fragment")
+                            rerun_tai_cho()
 
                     kws_b = tk.list_keywords(bid)
                     if kws_b:
@@ -3434,13 +3528,15 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                                                       _clean_cell(n["Trang đích"], KDAT),
                                                                       _clean_cell(n["Ghi chú"]))
                                                     for o, n in changed) if e]
+                                dat_chon_id("tkb-chon", bid, "tkb_chon")
                                 st.session_state[f"tk-ed-ver-{bid}"] = ver + 1
                                 if errs:
                                     st.session_state["tk-ed-loi"] = errs
                                 else:
                                     st.toast(f"Đã lưu ({label})")
-                                st.rerun(scope="fragment")
+                                rerun_tai_cho()
                             if b_ed2.button("Cập nhật bảng báo cáo bên dưới", key=f"tk-ed-sync-main-{bid}"):
+                                dat_chon_id("tkb-chon", bid, "tkb_chon")
                                 st.rerun()
                             for e in st.session_state.pop("tk-ed-loi", []):
                                 st.error(f"Chưa lưu được: {e}")
@@ -3450,8 +3546,10 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             if not sets:
                 st.caption("Chưa có bộ nào.")
             else:
-                eid = st.selectbox("Bộ", [b["id"] for b in sets], key="tkb-sua",
-                                   format_func=lambda i: next(b["ten"] for b in sets if b["id"] == i))
+                eid = chon_id_co_nho(
+                    "Bộ", [b["id"] for b in sets], "tkb-sua", pref_key="tkb_sua",
+                    format_func=lambda i: next(b["ten"] for b in sets if b["id"] == i)
+                )
                 eb = next(b for b in sets if b["id"] == eid)
                 kws_eb = [k["tu_khoa"] for k in tk.list_keywords(eid)]
                 with st.container(border=True, key=f"card-form-tk-editset-{eid}"):
@@ -3475,11 +3573,13 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                         st.caption("Quốc gia đang có lượt tìm các từ khoá trong bộ này (GSC 28 ngày): "
                                    + " · ".join(f"{tt.ten(c_)} ({imp_:,} hiển thị, {clk_} nhấp)" for c_, imp_, clk_ in new_qgs[:8]))
                     s1, s2 = st.columns([1, 3])
-                    if s1.button("Lưu", type="primary", key="tkb-luu"):
+                    if s1.button("Lưu", type="primary", key=f"tkb-luu-{eid}"):
                         tk.update_set(eid, e_ten, e_qg, e_mt)
+                        dat_chon_id("tkb-sua", eid, "tkb_sua")
+                        st.toast(f"Đã cập nhật bộ \"{e_ten}\"")
                         st.rerun()
                     sure = s2.checkbox(f"Xoá bộ \"{eb['ten']}\" và {eb['n']} từ khoá trong bộ", key=f"tkb-xoa-ok-{eid}")
-                    if s2.button("Xoá bộ", disabled=not sure, key="tkb-xoa"):
+                    if s2.button("Xoá bộ", disabled=not sure, key=f"tkb-xoa-{eid}"):
                         tk.delete_set(eid)
                         st.rerun()
     if not sets:
@@ -3499,16 +3599,20 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
         rows_tk = tk.stats(cur, prev, kws_b, bo["thi_truong"]) if kws_b else []
         n_bo = len(rows_tk)
         if nn_tk != "Cả hai":   # ngôn ngữ theo trang đích; chưa đặt thì theo trang Google đang xếp; không có trang → bỏ
-            rows_tk = [k for k in rows_tk if (tk.parse_trang_dich(k.get("trang_dich"))[:1] or [k["cur"]["top_page"]])[0]
-                       and ngon_ngu(urlparse((tk.parse_trang_dich(k.get("trang_dich"))[:1] or [k["cur"]["top_page"]])[0]).path or "/") == nn_tk.lower()]
+            rows_tk = [
+                k for k in rows_tk
+                if any(
+                    ngon_ngu(urlparse(p).path or "/") == nn_tk.lower()
+                    for p in (tk.parse_trang_dich(k.get("trang_dich")) or ([k["cur"]["top_page"]] if k["cur"]["top_page"] else []))
+                )
+            ]
         sm = tk.tom_tat_bo(rows_tk, bo["muc_tieu"])
         al = tk.alerts(rows_tk)
         c_, p_ = sm["cur"], sm["prev"]
-        onp = {}
+        onp_list = defaultdict(list)
         if op_pages and rows_tk:
             for r_ in op.cham_bo(rows_tk, op_pages, {k["tu_khoa"]: k["cur"]["top_page"] for k in rows_tk}, op_cap):
-                if r_["tu_khoa"] not in onp or (r_.get("diem", 0) > onp[r_["tu_khoa"]].get("diem", 0)):
-                    onp[r_["tu_khoa"]] = r_
+                onp_list[r_["tu_khoa"]].append(r_)
                 if r_["path"] and (r_["tu_khoa"], r_["path"]) not in {(x["tu_khoa"], x["path"]) for x in op_all}:
                     op_all.append(r_)
                     op_bo[r_["tu_khoa"]] = bo["ten"]
@@ -3581,7 +3685,15 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                 ranked = {p["page"] for p in (k["cur"].get("pages_detail") or [])}
                 return "🟡 (URL phụ)" if (ranked & set(targets)) else "⚠️"
 
-            with st.expander(f"Xem {sm['n']} từ khoá" + (f" · {len(al)} cảnh báo / ghi nhận" if al else "")):
+            def _fmt_onpage(kw):
+                rs = onp_list.get(kw) or []
+                if not rs:
+                    return "–"
+                if len(rs) == 1:
+                    return op.nhan_diem(rs[0])
+                return " · ".join(f"{op.nhan_diem(r)} ({r['path']})" for r in rs)
+
+            with st.expander(f"Xem {sm['n']} từ khoá" + (f" · {len(al)} cảnh báo / ghi nhận" if al else ""), key=f"exp-tk-tbl-{bo['id']}"):
                 full_tk_df = so_hoa(pd.DataFrame([{
                     "Từ khoá": k["tu_khoa"],
                     "Vị trí": round(k["cur"]["position"], 1) if k["cur"]["position"] else None,
@@ -3594,7 +3706,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     "Các URL xếp hạng (GSC)": _fmt_urls_gsc(k),
                     "Trang đích": k.get("trang_dich") or "",
                     "Đúng trang": _fmt_dung_trang(k),
-                    "On-page": op.nhan_diem(onp[k["tu_khoa"]]) if k["tu_khoa"] in onp else "–",
+                    "On-page": _fmt_onpage(k["tu_khoa"]),
                     "Khớp": tk.KIEU_KHOP[k["kieu"]], "Cách tìm khớp": ", ".join(k["cur"]["queries"][:8]),
                 } for k in rows_tk]), ["Vị trí", "Kỳ trước", "Số URL (GSC)"])
                 cols_keep = [c for c in cot_hien_thi_bo if c in full_tk_df.columns]
@@ -3624,7 +3736,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                 if al:
                     show_issues(sort_issues(al), f"tk-al-{bo['id']}", default_levels=("loi", "canh_bao", "thong_tin"))
 
-    with st.expander(f"Chấm điểm on-page theo từ khoá đích ({len(op_all)} từ khoá)", expanded=False):
+    with st.expander(f"Chấm điểm on-page theo từ khoá đích ({len(op_all)} từ khoá)", expanded=False, key="exp-tk-onpage"):
         huong_dan(
             "Mỗi từ khoá được chấm trên **trang đích** của nó (cột Trang đích trong Quản lý bộ từ khoá; chưa đặt thì lấy trang "
             "Google đang xếp cao nhất). 6 mục tính điểm, xếp theo mức quan trọng: H1 · meta description · 100 chữ đầu bài · "
@@ -3646,20 +3758,23 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             op_ds = sorted(op_ds, key=lambda r: (r["toi_da"] == 0, r["diem"] / r["toi_da"] if r["toi_da"] else 0))
             show_table(op_bang(op_ds, op_bo), "tk-op-bang", empty="Không có từ khoá nào trong nhóm này.")
             if op_ds:
-                op_chon = st.selectbox("Xem chi tiết từ khoá", list(range(len(op_ds))), key=f"tk-op-chon-{op_tab[:8]}",
-                                       format_func=lambda i: f"{op_ds[i]['tu_khoa']}  →  {op_ds[i]['path']}  ·  "
-                                                             f"{op.nhan_diem(op_ds[i])}")
+                op_chon = chon_id_co_nho(
+                    "Xem chi tiết từ khoá", list(range(len(op_ds))), f"tk-op-chon-{op_tab[:8]}",
+                    format_func=lambda i: f"{op_ds[i]['tu_khoa']}  →  {op_ds[i]['path']}  ·  {op.nhan_diem(op_ds[i])}"
+                )
                 op_chi_tiet(op_ds[op_chon], "tk-op-ct")
 
     tieu_de("Biểu đồ một từ khoá", sub=True)
     g1, g2 = st.columns(2)
     sets_kw = [b for b in sets if b["n"]]
     if sets_kw:
-        cb = g1.selectbox("Bộ", [b["id"] for b in sets_kw], key="tk-chart-bo",
-                          format_func=lambda i: next(f"{b['ten']} · {tt.ten(b['thi_truong'])}" for b in sets if b["id"] == i))
+        cb = chon_id_co_nho(
+            "Bộ", [b["id"] for b in sets_kw], "tk-chart-bo", pref_key="tk_chart_bo", container=g1,
+            format_func=lambda i: next(f"{b['ten']} · {tt.ten(b['thi_truong'])}" for b in sets if b["id"] == i)
+        )
         cbo = next(b for b in sets if b["id"] == cb)
         kws_c = tk.list_keywords(cb)
-        kw_pick = g2.selectbox("Từ khoá", [k["tu_khoa"] for k in kws_c], key=f"tk-chart-{cb}")
+        kw_pick = chon_id_co_nho("Từ khoá", [k["tu_khoa"] for k in kws_c], f"tk-chart-{cb}", container=g2)
         kk = next(k for k in kws_c if k["tu_khoa"] == kw_pick)
         ser = tk.series(kk["tu_khoa"], kk["kieu"], *cur, cbo["thi_truong"])
         if not ser:
@@ -3701,13 +3816,13 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
         )
         sets_tk_all = tk.list_sets()
         with st.expander("Quản lý Cụm chủ đề" + (f" ({len(clusters_all)} chủ đề)" if clusters_all else ""),
-                         expanded=not clusters_all):
+                         expanded=not clusters_all, key="exp-ql-tc"):
             tc1, tc2, tc_kw, tc3 = st.tabs([
                 "Tạo bộ chủ đề mới",
                 "Thêm / sửa URL Cluster",
                 "Từ khoá & Trang đích của cụm",
                 "Sửa / xoá bộ chủ đề",
-            ])
+            ], key="tabs-ql-tc")
             with tc1:
                 with st.container(border=True, key="card-form-tc-1"):
                     st.html(
@@ -3837,7 +3952,10 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                         thi_truong=c_qg, muc_tieu=c_mt, chi_so_chinh=c_cs, bo_tu_khoa_id=c_bo_tk, tu_khoa_rieng=tk_rieng_final
                     )
                     cached_phan_tich_cum.clear()
-                    st.session_state["tc-active-id"] = new_cid
+                    dat_chon_id("tc-active-id", new_cid, "tc_active_id")
+                    dat_chon_id("tc-ed-u-cid", new_cid, "tc_ed_u_cid")
+                    dat_chon_id("tc-ed-k-cid", new_cid, "tc_ed_k_cid")
+                    dat_chon_id("tc-ed-cid", new_cid, "tc_ed_cid")
                     st.toast(f"Đã tạo chủ đề \"{c_ten}\"")
                     st.rerun()
 
@@ -3845,54 +3963,78 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 if not clusters_all:
                     st.caption("Hãy tạo bộ chủ đề đầu tiên ở tab bên cạnh.")
                 else:
-                    sel_cid_u = st.selectbox("Chọn chủ đề", [c["id"] for c in clusters_all], key="tc-ed-u-cid",
-                                             format_func=lambda i: next(f"{c['ten']} ({c['so_cluster']} bài Cluster)" for c in clusters_all if c["id"] == i))
-                    cur_c_u = next(c for c in clusters_all if c["id"] == sel_cid_u)
-                    have_cl = cur_c_u["clusters"]
-                    avail_cl = [p for p in idx_paths if p not in have_cl and p not in cur_c_u["pillars"] and p not in cur_c_u["categories"]]
-                    with st.container(border=True, key=f"card-form-tcu-add-{sel_cid_u}"):
-                        st.html(
-                            '<div class="hdr-form-head">'
-                            '<span class="hdr-form-step">1</span>'
-                            '<span class="hdr-form-title">Thêm bài Cluster mới vào chủ đề</span>'
-                            '<span class="hdr-form-sub">Chọn từ danh sách URL website hoặc dán nhanh nhiều URL</span>'
-                            '</div>'
+                    @st.fragment
+                    def _khung_quan_ly_url_cum():
+                        clusters_f = ccd.list_clusters()
+                        if not clusters_f:
+                            return
+                        sel_cid_u = chon_id_co_nho(
+                            "Chọn chủ đề", [c["id"] for c in clusters_f], "tc-ed-u-cid", pref_key="tc_ed_u_cid",
+                            format_func=lambda i: next(f"{c['ten']} ({c['so_cluster']} bài Cluster)" for c in clusters_f if c["id"] == i)
                         )
-                        u_add_sel = chon_url_multi_co_loc(
-                            "Chọn thêm bài Cluster từ website", avail_cl, f"tc-u-add-{sel_cid_u}",
-                            default=[], placeholder="Gõ tìm bài viết hoặc dán URL..."
-                        )
-                        u_add_paste = st.text_area("Hoặc dán nhanh danh sách URL bài Cluster", height=72, key=f"tc-u-paste-{sel_cid_u}",
-                                                   placeholder="Mỗi dòng 1 URL hoặc cách nhau dấu phẩy...")
-                        to_add_cl = [p for p in ccd.parse_paths(list(u_add_sel) + [u_add_paste]) if p not in have_cl]
-                        if st.button(f"Thêm {len(to_add_cl)} bài Cluster" if to_add_cl else "Thêm bài Cluster",
-                                     type="primary", disabled=not to_add_cl, key=f"tc-u-add-btn-{sel_cid_u}"):
-                            ccd.add_cluster_urls(sel_cid_u, to_add_cl)
-                            cached_phan_tich_cum.clear()
-                            st.toast(f"Đã thêm {len(to_add_cl)} bài Cluster")
-                            st.rerun()
-                    if have_cl:
-                        with st.container(border=True, key=f"card-form-tcu-ed-{sel_cid_u}"):
+                        cur_c_u = next(c for c in clusters_f if c["id"] == sel_cid_u)
+                        have_cl = cur_c_u["clusters"]
+                        avail_cl = [p for p in idx_paths if p not in have_cl and p not in cur_c_u["pillars"] and p not in cur_c_u["categories"]]
+                        u_in_ver = st.session_state.get(f"tc-u-in-ver-{sel_cid_u}", 0)
+                        with st.container(border=True, key=f"card-form-tcu-add-{sel_cid_u}"):
                             st.html(
-                                f'<div class="hdr-form-head">'
-                                f'<span class="hdr-form-step">2</span>'
-                                f'<span class="hdr-form-title">Danh sách bài Cluster hiện có ({len(have_cl)})</span>'
-                                f'<span class="hdr-form-sub">Tích ô Xoá hoặc sửa đường dẫn rồi bấm Lưu</span>'
-                                f'</div>'
+                                '<div class="hdr-form-head">'
+                                '<span class="hdr-form-step">1</span>'
+                                '<span class="hdr-form-title">Thêm bài Cluster mới vào chủ đề</span>'
+                                '<span class="hdr-form-sub">Chọn từ danh sách URL website hoặc dán nhanh nhiều URL</span>'
+                                '</div>'
                             )
-                            ed_cl = st.data_editor(
-                                pd.DataFrame([{"Xoá": False, "URL Cluster": p} for p in have_cl]),
-                                hide_index=True, width="stretch", num_rows="dynamic", key=f"tc-u-ed-{sel_cid_u}",
-                                column_config={"Xoá": st.column_config.CheckboxColumn(width="small"),
-                                               "URL Cluster": st.column_config.TextColumn(width="large", required=True)},
+                            u_add_sel = chon_url_multi_co_loc(
+                                "Chọn thêm bài Cluster từ website", avail_cl, f"tc-u-add-{sel_cid_u}-{u_in_ver}",
+                                default=[], placeholder="Gõ tìm bài viết hoặc dán URL..."
                             )
-                            if st.button("Lưu danh sách bài Cluster", type="primary", key=f"tc-u-save-{sel_cid_u}"):
-                                kept = [str(r["URL Cluster"]).strip() for _, r in ed_cl.iterrows()
-                                        if not r.get("Xoá") and not pd.isna(r.get("URL Cluster")) and str(r.get("URL Cluster") or "").strip()]
-                                ccd.replace_cluster_urls(sel_cid_u, kept)
+                            u_add_paste = st.text_area("Hoặc dán nhanh danh sách URL bài Cluster", height=72,
+                                                       key=f"tc-u-paste-{sel_cid_u}-{u_in_ver}",
+                                                       placeholder="Mỗi dòng 1 URL hoặc cách nhau dấu phẩy...")
+                            to_add_cl = [p for p in ccd.parse_paths(list(u_add_sel) + [u_add_paste]) if p not in have_cl]
+                            if st.button(f"Thêm {len(to_add_cl)} bài Cluster" if to_add_cl else "Thêm bài Cluster",
+                                         type="primary", disabled=not to_add_cl, key=f"tc-u-add-btn-{sel_cid_u}"):
+                                ccd.add_cluster_urls(sel_cid_u, to_add_cl)
                                 cached_phan_tich_cum.clear()
-                                st.toast("Đã cập nhật danh sách bài Cluster")
-                                st.rerun()
+                                dat_chon_id("tc-ed-u-cid", sel_cid_u, "tc_ed_u_cid")
+                                st.session_state[f"tc-u-in-ver-{sel_cid_u}"] = u_in_ver + 1
+                                st.session_state[f"tc-u-ed-ver-{sel_cid_u}"] = st.session_state.get(f"tc-u-ed-ver-{sel_cid_u}", 0) + 1
+                                st.session_state[f"tc-u-msg-{sel_cid_u}"] = f"Đã thêm {len(to_add_cl)} bài Cluster vào **{cur_c_u['ten']}**"
+                                rerun_tai_cho()
+                            if st.session_state.get(f"tc-u-msg-{sel_cid_u}"):
+                                st.success(st.session_state.pop(f"tc-u-msg-{sel_cid_u}"))
+                        have_cl = ccd.get_cluster(sel_cid_u)["clusters"]
+                        if have_cl:
+                            with st.container(border=True, key=f"card-form-tcu-ed-{sel_cid_u}"):
+                                st.html(
+                                    f'<div class="hdr-form-head">'
+                                    f'<span class="hdr-form-step">2</span>'
+                                    f'<span class="hdr-form-title">Danh sách bài Cluster hiện có ({len(have_cl)})</span>'
+                                    f'<span class="hdr-form-sub">Tích ô Xoá hoặc sửa đường dẫn rồi bấm Lưu</span>'
+                                    f'</div>'
+                                )
+                                u_ed_ver = st.session_state.get(f"tc-u-ed-ver-{sel_cid_u}", 0)
+                                ed_cl = st.data_editor(
+                                    pd.DataFrame([{"Xoá": False, "URL Cluster": p} for p in have_cl]),
+                                    hide_index=True, width="stretch", num_rows="dynamic", key=f"tc-u-ed-{sel_cid_u}-{u_ed_ver}",
+                                    column_config={"Xoá": st.column_config.CheckboxColumn(width="small"),
+                                                   "URL Cluster": st.column_config.TextColumn(width="large", required=True)},
+                                )
+                                bu1, bu2 = st.columns([1.8, 2.6])
+                                if bu1.button("Lưu danh sách bài Cluster", type="primary", key=f"tc-u-save-{sel_cid_u}"):
+                                    kept = [str(r["URL Cluster"]).strip() for _, r in ed_cl.iterrows()
+                                            if not r.get("Xoá") and not pd.isna(r.get("URL Cluster")) and str(r.get("URL Cluster") or "").strip()]
+                                    ccd.replace_cluster_urls(sel_cid_u, kept)
+                                    cached_phan_tich_cum.clear()
+                                    dat_chon_id("tc-ed-u-cid", sel_cid_u, "tc_ed_u_cid")
+                                    st.session_state[f"tc-u-ed-ver-{sel_cid_u}"] = u_ed_ver + 1
+                                    st.toast("Đã cập nhật danh sách bài Cluster")
+                                    rerun_tai_cho()
+                                if bu2.button("Cập nhật bảng báo cáo cụm bên dưới", key=f"tc-u-sync-main-{sel_cid_u}"):
+                                    dat_chon_id("tc-ed-u-cid", sel_cid_u, "tc_ed_u_cid")
+                                    st.rerun()
+
+                    _khung_quan_ly_url_cum()
 
             with tc_kw:
                 if not clusters_all:
@@ -3903,9 +4045,9 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                         clusters_f = ccd.list_clusters()
                         if not clusters_f:
                             return
-                        sel_cid_k = st.selectbox(
+                        sel_cid_k = chon_id_co_nho(
                             "Chọn chủ đề để quản lý từ khoá & trang đích",
-                            [c["id"] for c in clusters_f], key="tc-ed-k-cid",
+                            [c["id"] for c in clusters_f], "tc-ed-k-cid", pref_key="tc_ed_k_cid",
                             format_func=lambda i: next(f"{c['ten']} ({len(c.get('tu_khoa_list') or [])} từ khoá riêng)" for c in clusters_f if c["id"] == i)
                         )
                         cur_c_k = next(c for c in clusters_f if c["id"] == sel_cid_k)
@@ -3936,7 +4078,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                     default=[], placeholder="— để trống = tự động khớp theo URL trong cụm —"
                                 )
                             kw_add_page = tk.join_trang_dich(kw_add_pages_sel)
-                            parsed_add_k = tk.parse_keywords_input(kw_add_raw)
+                            parsed_add_k = tk.parse_keywords_input(kw_add_raw, default_kieu=kw_add_kieu, default_trang_dich=kw_add_page)
                             b_add_k1, b_add_k2 = st.columns([1.8, 2.2])
                             if b_add_k1.button(
                                 f"Thêm {len(parsed_add_k)} từ khoá vào cụm" if len(parsed_add_k) > 1 else "Thêm từ khoá vào cụm",
@@ -3947,18 +4089,20 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                     default_trang_dich=kw_add_page, auto_match=(not kw_add_page), gop_trang_dich=True
                                 )
                                 cached_phan_tich_cum.clear()
+                                dat_chon_id("tc-ed-k-cid", sel_cid_k, "tc_ed_k_cid")
                                 st.session_state[f"tc-k-in-ver-{sel_cid_k}"] = in_ver_ck + 1
                                 st.session_state[f"tc-ck-ver-{sel_cid_k}"] = st.session_state.get(f"tc-ck-ver-{sel_cid_k}", 0) + 1
                                 st.session_state[f"tc-k-msg-{sel_cid_k}"] = (
                                     f"Đã thêm {res_ck['them_moi']} từ khoá, gộp URL / cập nhật {res_ck['cap_nhat']} từ khoá vào **{cur_c_k['ten']}**"
                                 )
-                                st.rerun(scope="fragment")
+                                rerun_tai_cho()
                             if kws_c_k and b_add_k2.button("Tự động khớp lại Trang đích theo tên bài trong cụm", key=f"tc-k-automap-{sel_cid_k}"):
                                 n_auto = ccd.auto_assign_cluster_keyword_targets(sel_cid_k)
                                 cached_phan_tich_cum.clear()
+                                dat_chon_id("tc-ed-k-cid", sel_cid_k, "tc_ed_k_cid")
                                 st.session_state[f"tc-ck-ver-{sel_cid_k}"] = st.session_state.get(f"tc-ck-ver-{sel_cid_k}", 0) + 1
                                 st.toast(f"Đã cập nhật trang đích cho {n_auto} từ khoá" if n_auto else "Tất cả từ khoá đã khớp đúng bài trong cụm")
-                                st.rerun(scope="fragment")
+                                rerun_tai_cho()
                             if st.session_state.get(f"tc-k-msg-{sel_cid_k}"):
                                 st.success(st.session_state.pop(f"tc-k-msg-{sel_cid_k}"))
 
@@ -4019,11 +4163,13 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                             "ghi_chu": gc_v,
                                         })
                                     ccd.replace_cluster_keywords(sel_cid_k, new_items)
+                                    dat_chon_id("tc-ed-k-cid", sel_cid_k, "tc_ed_k_cid")
                                     st.session_state[f"tc-ck-ver-{sel_cid_k}"] = ed_ck_ver + 1
                                     cached_phan_tich_cum.clear()
                                     st.toast(f"Đã lưu {len(new_items)} từ khoá cho cụm \"{cur_c_k['ten']}\"")
-                                    st.rerun(scope="fragment")
+                                    rerun_tai_cho()
                                 if b_ck2.button("Cập nhật bảng báo cáo cụm bên dưới", key=f"tc-ck-sync-main-{sel_cid_k}"):
+                                    dat_chon_id("tc-ed-k-cid", sel_cid_k, "tc_ed_k_cid")
                                     st.rerun()
 
                     _khung_quan_ly_tu_khoa_cum()
@@ -4032,8 +4178,10 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 if not clusters_all:
                     st.caption("Chưa có bộ chủ đề nào.")
                 else:
-                    ed_cid = st.selectbox("Chọn chủ đề cần sửa / xoá", [c["id"] for c in clusters_all], key="tc-ed-cid",
-                                          format_func=lambda i: next(c["ten"] for c in clusters_all if c["id"] == i))
+                    ed_cid = chon_id_co_nho(
+                        "Chọn chủ đề cần sửa / xoá", [c["id"] for c in clusters_all], "tc-ed-cid", pref_key="tc_ed_cid",
+                        format_func=lambda i: next(c["ten"] for c in clusters_all if c["id"] == i)
+                    )
                     ec = next(c for c in clusters_all if c["id"] == ed_cid)
                     with st.container(border=True, key=f"card-form-tce-1-{ed_cid}"):
                         st.html(
@@ -4082,6 +4230,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                             muc_tieu=e_mt, chi_so_chinh=e_cs, bo_tu_khoa_id=e_botk, tu_khoa_rieng=e_tkr
                         )
                         cached_phan_tich_cum.clear()
+                        dat_chon_id("tc-ed-cid", ed_cid, "tc_ed_cid")
                         st.toast("Đã cập nhật bộ chủ đề")
                         st.rerun()
                     sure_del = b_xoa.checkbox(f"Xác nhận xoá chủ đề \"{ec['ten']}\"", key=f"tc-edel-ok-{ed_cid}")
@@ -4136,15 +4285,13 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             picked_ten = sel_master.get("Chủ đề")
             hit_c = next((c for c in clusters_all if c["ten"] == picked_ten), None)
             if hit_c and st.session_state.get("tc-active-id") != hit_c["id"]:
-                st.session_state["tc-active-id"] = hit_c["id"]
+                dat_chon_id("tc-active-id", hit_c["id"], "tc_active_id")
 
         # ---- Khu vực xem chi tiết 1 Bộ chủ đề (Selectbox có tìm kiếm nhanh trong 30+ chủ đề)
         cids_list = [c["id"] for c in clusters_all]
-        if st.session_state.get("tc-active-id") not in cids_list:
-            st.session_state["tc-active-id"] = cids_list[0]
-        active_cid = st.selectbox(
+        active_cid = chon_id_co_nho(
             f"Chọn Cụm chủ đề để xem chi tiết ({len(clusters_all)} chủ đề)",
-            cids_list, key="tc-active-id",
+            cids_list, "tc-active-id", pref_key="tc_active_id",
             format_func=lambda i: next(
                 f"{c['ten']}  ·  Pillar: {', '.join(c['pillars']) or '–'}  ·  Category: {', '.join(c['categories']) or '–'}  ·  {c['so_cluster']} bài Cluster"
                 for c in clusters_all if c["id"] == i
@@ -4182,6 +4329,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                           format_func=lambda k: chi_so_map.get(k, k), key=f"tc-pop-ht-{active_cid}")
                 if st.button("Lưu hiển thị chủ đề này", type="primary", key=f"tc-pop-save-{active_cid}"):
                     ccd.set_chi_so_hien_thi(active_cid, pick_cs_tc, [pick_cs_tc] + pick_otc)
+                    dat_chon_id("tc-active-id", active_cid, "tc_active_id")
                     st.rerun()
 
             # ---- Hiển thị TÁCH RIÊNG: Bài Pillar & URL Danh mục (Category) dẫn thẳng tới danh mục đó
@@ -4327,7 +4475,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                           "Kỳ trước": st.column_config.NumberColumn(format="%.1f")})
                 kws_inline = ccd.list_cluster_keywords(active_cid)
                 if kws_inline:
-                    with st.expander(f"Chỉnh sửa nhanh từ khoá & Trang đích của chủ đề \"{ac['ten']}\" ({len(kws_inline)} từ khoá)"):
+                    with st.expander(f"Chỉnh sửa nhanh từ khoá & Trang đích của chủ đề \"{ac['ten']}\" ({len(kws_inline)} từ khoá)",
+                                     key=f"exp-tc-inl-{active_cid}"):
                         KDAT_INL = "— không đặt —"
                         inl_ver = st.session_state.get(f"tc-inl-ver-{active_cid}", 0)
                         inl_df = pd.DataFrame([
@@ -4370,12 +4519,14 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                 gc_i = "" if pd.isna(r_i.get("Ghi chú")) else str(r_i.get("Ghi chú") or "").strip()
                                 items_inl.append({"tu_khoa": kw_i, "kieu": inv_k.get(kieu_i, "chinh_xac"), "trang_dich": td_i, "ghi_chu": gc_i})
                             ccd.replace_cluster_keywords(active_cid, items_inl)
+                            dat_chon_id("tc-active-id", active_cid, "tc_active_id")
                             st.session_state[f"tc-inl-ver-{active_cid}"] = inl_ver + 1
                             cached_phan_tich_cum.clear()
                             st.toast(f"Đã cập nhật {len(items_inl)} từ khoá cho \"{ac['ten']}\"")
                             st.rerun()
                         if ib2.button("Tự động khớp lại Trang đích theo tên bài trong cụm", key=f"tc-inl-auto-{active_cid}"):
                             n_ch = ccd.auto_assign_cluster_keyword_targets(active_cid)
+                            dat_chon_id("tc-active-id", active_cid, "tc_active_id")
                             st.session_state[f"tc-inl-ver-{active_cid}"] = inl_ver + 1
                             cached_phan_tich_cum.clear()
                             st.toast(f"Đã cập nhật trang đích cho {n_ch} từ khoá" if n_ch else "Tất cả từ khoá đã khớp đúng bài trong cụm")
@@ -4385,8 +4536,8 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             nguon_dong_cuoi("tc")
         st.stop()
 
-    with st.expander("Quản lý nhóm URL" + (f" ({len(groups)} nhóm)" if groups else ""), expanded=not groups):
-        u1, u2, u3, u4 = st.tabs(["Tạo nhanh nhóm gợi ý", "Tạo nhóm", "Thêm / sửa / xoá URL", "Sửa / xoá nhóm"])
+    with st.expander("Quản lý nhóm URL" + (f" ({len(groups)} nhóm)" if groups else ""), expanded=not groups, key="exp-ql-urlg"):
+        u1, u2, u3, u4 = st.tabs(["Tạo nhanh nhóm gợi ý", "Tạo nhóm", "Thêm / sửa / xoá URL", "Sửa / xoá nhóm"], key="tabs-ql-urlg")
         with u1:
             with st.container(border=True, key="card-form-urlg-goiy"):
                 st.html(
@@ -4429,82 +4580,112 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     gid = tdu.add_group(ng_ten, ng_qg, ng_mt)
                     tdu.set_chi_so(gid, ng_cs)
                     tdu.add_urls(gid, list(dict.fromkeys(list(ng_urls) + ng_pasted_paths)))
+                    dat_chon_id("urlg-chon", gid, "urlg_chon")
+                    dat_chon_id("urlg-sua", gid, "urlg_sua")
+                    st.toast(f"Đã tạo nhóm \"{ng_ten}\"")
                     st.rerun()
         with u3:
             if not groups:
                 st.caption("Tạo nhóm trước.")
             else:
-                gid = st.selectbox("Nhóm đang làm việc", [g["id"] for g in groups], key="urlg-chon",
-                                   format_func=lambda i: next(f"{g['ten']} · {g['n']} URL" for g in groups if g["id"] == i))
-                have = tdu.list_urls(gid)
-                with st.container(border=True, key=f"card-form-urlg-add-{gid}"):
-                    st.html(
-                        '<div class="hdr-form-head">'
-                        '<span class="hdr-form-step">1</span>'
-                        '<span class="hdr-form-title">Thêm URL vào nhóm</span>'
-                        '<span class="hdr-form-sub">Chọn từ danh sách URL đã quét hoặc dán nhanh URL đầy đủ</span>'
-                        '</div>'
+                @st.fragment
+                def _khung_quan_ly_url_nhom():
+                    groups_f = tdu.list_groups()
+                    if not groups_f:
+                        st.caption("Tạo nhóm trước.")
+                        return
+                    gid = chon_id_co_nho(
+                        "Nhóm đang làm việc", [g["id"] for g in groups_f], "urlg-chon", pref_key="urlg_chon",
+                        format_func=lambda i: next(f"{g['ten']} · {g['n']} URL" for g in groups_f if g["id"] == i)
                     )
-                    al1, al2 = st.columns([1.5, 2.5])
-                    add_loai = al1.multiselect("Lọc theo loại trang", LOAI, key=f"urlg-add-loai-{gid}",
-                                               placeholder="Tất cả loại trang")
-                    avail_u = [p for p in idx_paths if p not in have and (not add_loai or loai_trang(p) in add_loai)]
-                    add_u = al2.multiselect("Chọn URL có sẵn để thêm", avail_u, key=f"urlg-add-{gid}",
-                                            format_func=lambda p: f"{p} · {loai_trang(p)}",
-                                            placeholder="Chọn URL (gõ để tìm)")
-                    paste_u = st.text_input("Hoặc dán URL đầy đủ / đường dẫn (tự động gợi ý khớp dữ liệu đã có)",
-                                            key=f"urlg-paste-{gid}",
-                                            placeholder="https://hdrmerge.com/bang-gia/  hoặc  nhiều URL cách nhau dấu phẩy")
-                    pasted_list = [tdu.chuan_path(x) for x in (paste_u or "").replace(",", " ").split() if tdu.chuan_path(x)]
-                    if pasted_list:
-                        in_crawl = [p for p in pasted_list if p in idx_paths]
-                        already = [p for p in pasted_list if p in have]
-                        st.caption("Chuẩn hoá đường dẫn: " + ", ".join(f"`{p}`" for p in pasted_list)
-                                   + (f" · khớp {len(in_crawl)} URL đã quét" if in_crawl else "")
-                                   + (f" · {len(already)} URL đã có trong nhóm" if already else ""))
-                    all_to_add = [p for p in dict.fromkeys(list(add_u) + pasted_list) if p not in have]
-                    if st.button(f"Thêm {len(all_to_add)} URL" if all_to_add else "Thêm URL", type="primary", disabled=not all_to_add, key="urlg-add-btn"):
-                        tdu.add_urls(gid, all_to_add)
-                        st.rerun()
-                if have:
-                    with st.container(border=True, key=f"card-form-urlg-ed-{gid}"):
+                    grp_cur = next(g for g in groups_f if g["id"] == gid)
+                    have = tdu.list_urls(gid)
+                    u_in_ver = st.session_state.get(f"urlg-in-ver-{gid}", 0)
+                    with st.container(border=True, key=f"card-form-urlg-add-{gid}"):
                         st.html(
-                            f'<div class="hdr-form-head">'
-                            f'<span class="hdr-form-step">2</span>'
-                            f'<span class="hdr-form-title">URL trong nhóm ({len(have)})</span>'
-                            f'<span class="hdr-form-sub">Sửa đường dẫn thẳng trong bảng (dán URL đầy đủ cũng được), tích ô Xoá để bỏ</span>'
-                            f'</div>'
+                            '<div class="hdr-form-head">'
+                            '<span class="hdr-form-step">1</span>'
+                            '<span class="hdr-form-title">Thêm URL vào nhóm</span>'
+                            '<span class="hdr-form-sub">Chọn từ danh sách URL đã quét hoặc dán nhanh URL đầy đủ</span>'
+                            '</div>'
                         )
-                        uver = st.session_state.get(f"urlg-ed-ver-{gid}", 0)
-                        ued = st.data_editor(
-                            pd.DataFrame([{"Xoá": False, "URL": p} for p in have]), key=f"urlg-ed-{gid}-{uver}",
-                            hide_index=True, width="stretch", num_rows="fixed",
-                            column_config={"Xoá": st.column_config.CheckboxColumn(width="small"),
-                                           "URL": st.column_config.TextColumn(required=True)})
-                        recs = ued.to_dict("records")
-                        u_del = [o for o, n in zip(have, recs) if n["Xoá"]]
-                        u_chg = [(o, "" if pd.isna(n["URL"]) else str(n["URL"] or "").strip()) for o, n in zip(have, recs)
-                                 if not n["Xoá"] and ("" if pd.isna(n["URL"]) else str(n["URL"] or "").strip()) != o]
-                        ulabel = " · ".join(x for x in (f"sửa {len(u_chg)}" if u_chg else "",
-                                                        f"xoá {len(u_del)}" if u_del else "") if x)
-                        if st.button(f"Lưu thay đổi ({ulabel})" if ulabel else "Lưu thay đổi", type="primary",
-                                     disabled=not ulabel, key=f"urlg-ed-save-{gid}"):
-                            tdu.remove_urls(gid, u_del)
-                            errs = [f"{o}: {e}" for o, e in ((o, tdu.rename_url(gid, o, n)) for o, n in u_chg) if e]
-                            st.session_state[f"urlg-ed-ver-{gid}"] = uver + 1
-                            if errs:
-                                st.session_state["urlg-ed-loi"] = errs
-                            else:
-                                st.toast(f"Đã lưu ({ulabel})")
-                            st.rerun()
-                        for e in st.session_state.pop("urlg-ed-loi", []):
-                            st.error(f"Chưa lưu được: {e}")
+                        al1, al2 = st.columns([1.5, 2.5])
+                        add_loai = al1.multiselect("Lọc theo loại trang", LOAI, key=f"urlg-add-loai-{gid}-{u_in_ver}",
+                                                   placeholder="Tất cả loại trang")
+                        avail_u = [p for p in idx_paths if p not in have and (not add_loai or loai_trang(p) in add_loai)]
+                        add_u = al2.multiselect("Chọn URL có sẵn để thêm", avail_u, key=f"urlg-add-{gid}-{u_in_ver}",
+                                                format_func=lambda p: f"{p} · {loai_trang(p)}",
+                                                placeholder="Chọn URL (gõ để tìm)")
+                        paste_u = st.text_input("Hoặc dán URL đầy đủ / đường dẫn (tự động gợi ý khớp dữ liệu đã có)",
+                                                key=f"urlg-paste-{gid}-{u_in_ver}",
+                                                placeholder="https://hdrmerge.com/bang-gia/  hoặc  nhiều URL cách nhau dấu phẩy")
+                        pasted_list = [tdu.chuan_path(x) for x in (paste_u or "").replace(",", " ").split() if tdu.chuan_path(x)]
+                        if pasted_list:
+                            in_crawl = [p for p in pasted_list if p in idx_paths]
+                            already = [p for p in pasted_list if p in have]
+                            st.caption("Chuẩn hoá đường dẫn: " + ", ".join(f"`{p}`" for p in pasted_list)
+                                       + (f" · khớp {len(in_crawl)} URL đã quét" if in_crawl else "")
+                                       + (f" · {len(already)} URL đã có trong nhóm" if already else ""))
+                        all_to_add = [p for p in dict.fromkeys(list(add_u) + pasted_list) if p not in have]
+                        if st.button(f"Thêm {len(all_to_add)} URL" if all_to_add else "Thêm URL",
+                                     type="primary", disabled=not all_to_add, key=f"urlg-add-btn-{gid}"):
+                            tdu.add_urls(gid, all_to_add)
+                            dat_chon_id("urlg-chon", gid, "urlg_chon")
+                            st.session_state[f"urlg-in-ver-{gid}"] = u_in_ver + 1
+                            st.session_state[f"urlg-ed-ver-{gid}"] = st.session_state.get(f"urlg-ed-ver-{gid}", 0) + 1
+                            st.session_state[f"urlg-msg-{gid}"] = f"Đã thêm {len(all_to_add)} URL vào **{grp_cur['ten']}**"
+                            rerun_tai_cho()
+                        if st.session_state.get(f"urlg-msg-{gid}"):
+                            st.success(st.session_state.pop(f"urlg-msg-{gid}"))
+                    have = tdu.list_urls(gid)
+                    if have:
+                        with st.container(border=True, key=f"card-form-urlg-ed-{gid}"):
+                            st.html(
+                                f'<div class="hdr-form-head">'
+                                f'<span class="hdr-form-step">2</span>'
+                                f'<span class="hdr-form-title">URL trong nhóm ({len(have)})</span>'
+                                f'<span class="hdr-form-sub">Sửa đường dẫn thẳng trong bảng (dán URL đầy đủ cũng được), tích ô Xoá để bỏ</span>'
+                                f'</div>'
+                            )
+                            uver = st.session_state.get(f"urlg-ed-ver-{gid}", 0)
+                            ued = st.data_editor(
+                                pd.DataFrame([{"Xoá": False, "URL": p} for p in have]), key=f"urlg-ed-{gid}-{uver}",
+                                hide_index=True, width="stretch", num_rows="fixed",
+                                column_config={"Xoá": st.column_config.CheckboxColumn(width="small"),
+                                               "URL": st.column_config.TextColumn(required=True)})
+                            recs = ued.to_dict("records")
+                            u_del = [o for o, n in zip(have, recs) if n["Xoá"]]
+                            u_chg = [(o, "" if pd.isna(n["URL"]) else str(n["URL"] or "").strip()) for o, n in zip(have, recs)
+                                     if not n["Xoá"] and ("" if pd.isna(n["URL"]) else str(n["URL"] or "").strip()) != o]
+                            ulabel = " · ".join(x for x in (f"sửa {len(u_chg)}" if u_chg else "",
+                                                            f"xoá {len(u_del)}" if u_del else "") if x)
+                            bu_ed1, bu_ed2 = st.columns([1.8, 2.6])
+                            if bu_ed1.button(f"Lưu thay đổi ({ulabel})" if ulabel else "Lưu thay đổi", type="primary",
+                                             disabled=not ulabel, key=f"urlg-ed-save-{gid}"):
+                                tdu.remove_urls(gid, u_del)
+                                errs = [f"{o}: {e}" for o, e in ((o, tdu.rename_url(gid, o, n)) for o, n in u_chg) if e]
+                                dat_chon_id("urlg-chon", gid, "urlg_chon")
+                                st.session_state[f"urlg-ed-ver-{gid}"] = uver + 1
+                                if errs:
+                                    st.session_state["urlg-ed-loi"] = errs
+                                else:
+                                    st.toast(f"Đã lưu ({ulabel})")
+                                rerun_tai_cho()
+                            if bu_ed2.button("Cập nhật bảng báo cáo nhóm bên dưới", key=f"urlg-ed-sync-main-{gid}"):
+                                dat_chon_id("urlg-chon", gid, "urlg_chon")
+                                st.rerun()
+                            for e in st.session_state.pop("urlg-ed-loi", []):
+                                st.error(f"Chưa lưu được: {e}")
+
+                _khung_quan_ly_url_nhom()
         with u4:
             if not groups:
                 st.caption("Chưa có nhóm nào.")
             else:
-                eid = st.selectbox("Nhóm", [g["id"] for g in groups], key="urlg-sua",
-                                   format_func=lambda i: next(g["ten"] for g in groups if g["id"] == i))
+                eid = chon_id_co_nho(
+                    "Nhóm", [g["id"] for g in groups], "urlg-sua", pref_key="urlg_sua",
+                    format_func=lambda i: next(g["ten"] for g in groups if g["id"] == i)
+                )
                 eg = next(g for g in groups if g["id"] == eid)
                 with st.container(border=True, key=f"card-form-urlg-edit-{eid}"):
                     st.html(
@@ -4527,12 +4708,14 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     e_cs = e4_cs.selectbox("Chỉ số chính", cs_opts, index=cs_opts.index(cs_),
                                            format_func=lambda k: chi_so_map.get(k, k), key=f"urlg-ecs-{eid}", help=CS_HELP)
                     s1, s2 = st.columns([1, 3])
-                    if s1.button("Lưu", type="primary", key="urlg-luu"):
+                    if s1.button("Lưu", type="primary", key=f"urlg-luu-{eid}"):
                         tdu.update_group(eid, e_ten, e_qg, e_mt)
                         tdu.set_chi_so(eid, e_cs)
+                        dat_chon_id("urlg-sua", eid, "urlg_sua")
+                        st.toast(f"Đã cập nhật nhóm \"{e_ten}\"")
                         st.rerun()
                     sure = s2.checkbox(f"Xoá nhóm \"{eg['ten']}\"", key=f"urlg-xoa-ok-{eid}")
-                    if s2.button("Xoá nhóm", disabled=not sure, key="urlg-xoa"):
+                    if s2.button("Xoá nhóm", disabled=not sure, key=f"urlg-xoa-{eid}"):
                         tdu.delete_group(eid)
                         st.rerun()
     if not groups:
@@ -4652,7 +4835,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     "phien": lambda r: (-r["cur"]["phien"], -r["cur"]["clicks"]),
                     "ty_le_tuong_tac": lambda r: (-r["cur"]["ty_le_tuong_tac"], -r["cur"]["phien"]),
                 }.get(cs, lambda r: (-r["cur"]["clicks"],))
-            with st.expander(f"Xem {sm['n']} URL" + (f" · {len(al)} cảnh báo" if al else "")):
+            with st.expander(f"Xem {sm['n']} URL" + (f" · {len(al)} cảnh báo" if al else ""), key=f"exp-urlg-tbl-{grp['id']}"):
                 tbl_rows = []
                 for r in sorted(rows_u, key=khoa_sx):
                     row_d = {"URL": r["path"], "Loại trang": loai_trang(r["path"])}
@@ -4696,8 +4879,11 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
 
     tieu_de("Biểu đồ một URL", sub=True)
     g1, g2 = st.columns([1.8, 3.2])
-    gsel = g1.selectbox("Nhóm", [g["id"] for g in groups if g["n"]] or [groups[0]["id"]], key="url-chart-g",
-                        format_func=lambda i: next(f"{g['ten']} · {tt.ten(g['thi_truong'])}" for g in groups if g["id"] == i))
+    gsel = chon_id_co_nho(
+        "Nhóm", [g["id"] for g in groups if g["n"]] or [groups[0]["id"]], "url-chart-g",
+        pref_key="url_chart_g", container=g1,
+        format_func=lambda i: next(f"{g['ten']} · {tt.ten(g['thi_truong'])}" for g in groups if g["id"] == i)
+    )
     gg = next(g for g in groups if g["id"] == gsel)
     pths = tdu.list_urls(gsel)
     if pths:

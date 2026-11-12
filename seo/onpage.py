@@ -200,7 +200,9 @@ def cham_bo(keywords, pages, top_pages=None, cap_khac=None):
                         "loi": "Chưa đặt trang đích và Google chưa xếp trang nào cho từ khoá này"})
             continue
         for path in paths:
-            r = cham(kw, path, pages, cap_khac)
+            own_siblings = set(paths) - {path}
+            cap_for_path = [(k_, d_) for k_, d_ in (cap_khac or []) if not (chuan(k_) == chuan(kw) and d_ in own_siblings)]
+            r = cham(kw, path, pages, cap_for_path)
             r["nguon_trang"] = nguon
             out.append(r)
     return out

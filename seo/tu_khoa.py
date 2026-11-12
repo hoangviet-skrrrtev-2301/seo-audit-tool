@@ -223,7 +223,8 @@ def parse_keywords_input(raw, default_kieu="chinh_xac", default_trang_dich="", d
         if isinstance(item, dict):
             kw = " ".join((item.get("tu_khoa") or "").lower().split())
             kieu = item.get("kieu") if item.get("kieu") in KIEU_KHOP else default_kieu
-            td = join_trang_dich(item.get("trang_dich")) if item.get("trang_dich") else default_td
+            raw_td = item.get("trang_dich")
+            td = join_trang_dich(raw_td) if (raw_td and str(raw_td).strip()) else default_td
             gc = (item.get("ghi_chu") if item.get("ghi_chu") is not None else default_ghi_chu) or ""
         else:
             parts = [p.strip() for p in str(item or "").split("|")]

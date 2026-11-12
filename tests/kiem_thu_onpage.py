@@ -78,6 +78,17 @@ expect(rs[1]["nguon_trang"] == "gsc" and rs[1]["en"], "chưa đặt trang đích
 expect(rs[2]["toi_da"] == 0 and rs[2]["loi"], "không có trang → không chấm, có lý do")
 expect(rs[3]["loi"].startswith("Trang đích không có"), "trang đích không có trong bản quét")
 
+print("Một từ khoá dẫn tới nhiều trang đích:")
+rs_multi = op.cham_bo(
+    [{"tu_khoa": "thay trời ảnh bất động sản", "trang_dich": "/san-pham/thay-troi-hang-loat/, /blog/bai-a/"}],
+    pages,
+    cap_khac=[("thay trời ảnh bất động sản", "/san-pham/thay-troi-hang-loat/"), ("thay trời ảnh bất động sản", "/blog/bai-a/")],
+)
+expect(len(rs_multi) == 2 and rs_multi[0]["path"] == "/san-pham/thay-troi-hang-loat/" and rs_multi[1]["path"] == "/blog/bai-a/",
+       "1 từ khoá có 2 trang đích → chấm riêng 2 dòng")
+expect("bộ khác" not in rs_multi[0]["muc"][5]["chi_tiet"] and "bộ khác" not in rs_multi[1]["muc"][5]["chi_tiet"],
+       "các trang đích cùng 1 từ khoá không tự báo tranh nhau là 'bộ khác'")
+
 print("Bản quét cũ (chưa lưu mở bài / anchor):")
 old = {u: {k_: v for k_, v in r_.items() if k_ not in ("mo_bai", "anchor_noi_bo")} for u, r_ in pages.items()}
 r = op.cham("thay trời ảnh bất động sản", "/san-pham/thay-troi-hang-loat/", old)
