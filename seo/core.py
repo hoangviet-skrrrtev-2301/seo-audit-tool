@@ -130,6 +130,23 @@ def cwv_all_pages(site="live"):
                   if r.get("status") == 200 and not r.get("chuyen_huong") and "title" in r and not r.get("noindex"))
 
 
+def cwv_missing_pages(site="live"):
+    """Danh sách trang index được của lần quét toàn bộ gần nhất nhưng chưa có đủ số đo CWV trên các thiết bị."""
+    all_pages = cwv_all_pages(site)
+    if not all_pages:
+        return []
+    cfg = load_config()
+    devs = set((cfg.get("cwv") or {}).get("thiet_bi") or ["mobile", "desktop"])
+    cur, _ = cwv_latest(site)
+    if not cur:
+        return list(all_pages)
+    have_by_page = {}
+    for r in cur.get("results", []):
+        if "loi" not in r and r.get("path"):
+            have_by_page.setdefault(r["path"], set()).add(r.get("thiet_bi"))
+    return [p for p in all_pages if not (devs <= have_by_page.get(p, set()))]
+
+
 def compare_runs(old_id, new_id):
     cfg = load_config()
     old, new = store.get_run(old_id), store.get_run(new_id)

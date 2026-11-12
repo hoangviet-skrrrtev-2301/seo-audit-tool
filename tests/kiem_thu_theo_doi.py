@@ -75,7 +75,7 @@ expect([c for c, _, _ in tt.danh_sach()] == ["vnm"] and tt.ten("usa") == "🇺�
        "danh sách thị trường + tên hiển thị")
 
 print("Tốc độ – lần đo mới nhất của từng trang:")
-from seo.core import cwv_latest  # noqa: E402
+from seo.core import cwv_latest, cwv_missing_pages  # noqa: E402
 
 
 def cwv_run(started, results, source="pagespeed"):
@@ -90,6 +90,16 @@ cur, prv = cwv_latest("live")
 got = {r["path"]: r["score"] for r in cur["results"]}
 expect(got == {"/": 70, "/bang-gia/": 80}, "đo lại 1 trang chỉ cập nhật trang đó, trang khác giữ lần đo cũ")
 expect({r["path"]: r["score"] for r in prv["results"]} == {"/": 90}, "lần đo liền trước của trang (để báo tụt điểm)")
+store.save_run({
+    "site": "live", "base": B, "mode": "full", "started": "2026-11-03T08:00:00", "finished": "2026-11-03T08:04:00",
+    "pages": {
+        B + "/": {"path": "/", "status": 200, "title": "Home", "noindex": False},
+        B + "/bai-moi/": {"path": "/bai-moi/", "status": 200, "title": "New", "noindex": False},
+        B + "/an/": {"path": "/an/", "status": 200, "title": "Hidden", "noindex": True},
+    }
+}, [])
+cwv_run("2026-11-02T09:00:00", [{"path": "/", "thiet_bi": "desktop", "score": 95}])
+expect(cwv_missing_pages("live") == ["/bai-moi/"], "tự động phát hiện đúng trang index được mới chưa có số đo CWV")
 
 print("Sửa / xoá từng từ khoá và từng URL:")
 sb = tk.add_set("Sửa thử", "vnm", 10)

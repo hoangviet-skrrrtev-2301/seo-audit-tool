@@ -21,8 +21,8 @@ STATE = DATA_DIR / "tu-dong.json"
 LOG = DATA_DIR / "tu-dong.jsonl"
 TEN = {"dong_bo": "Lấy số liệu Search Console + GA4", "quet": "Quét website", "url_moi": "Index URL mới (Google)",
        "google": "Phân tích Search Console + GA4 (28 ngày)", "index": "Kiểm tra index mọi URL (Google)",
-       "cwv": "Đo tốc độ trang chính (PageSpeed)", "cwv_all": "Đo tốc độ toàn bộ trang (PageSpeed)",
-       "thang": "Báo cáo tháng (Excel)"}
+       "cwv": "Đo tốc độ trang chính (PageSpeed)", "cwv_moi": "Đo tốc độ trang mới phát hiện (PageSpeed)",
+       "cwv_all": "Đo tốc độ toàn bộ trang (PageSpeed)", "thang": "Báo cáo tháng (Excel)"}
 
 
 def _load_state():
@@ -95,6 +95,11 @@ def run(jobs=None, today=None, log=print):
                     from .excel import export_run
                     rec["excel"] = str(export_run(store.get_run(run_id), res[0] if res else None,
                                                   f"lần quét #{prev}" if prev else ""))
+                # Tự động phát hiện trang index được mới chưa có trong bảng CWV để đo bổ sung ngay sau khi quét
+                if "cwv_all" not in jobs and "cwv_moi" not in jobs:
+                    from .core import cwv_missing_pages
+                    if cwv_missing_pages("live"):
+                        jobs.append("cwv_moi")
             elif job in ("google", "thang"):
                 from .excel import export_google
                 month = _prev_month(today) if job == "thang" else None
@@ -150,6 +155,21 @@ def run(jobs=None, today=None, log=print):
                                    f"{len(kem)} trang Kém",
                            chi_tiet=[f"{i['url']} – {i['mo_ta']}" for i in ci if i["muc_do"] == "loi"][:20],
                            excel=str(export_cwv(crun, ci)))
+            elif job == "cwv_moi":
+                from .core import cwv_missing_pages
+                from .cwv import worst_rating
+                pages = cwv_missing_pages("live")
+                if not pages:
+                    rec.update(ma="cwv mới", loi=0, canh_bao=0, tom_tat="Tất cả trang index được đã có số đo tốc độ")
+                else:
+                    run_id, crun, ci = _retry_busy(lambda: measure_cwv("live", pages=pages), log)
+                    ok = [r for r in crun["results"] if "loi" not in r]
+                    rec.update(ma=f"cwv #{run_id}", loi=sum(i["muc_do"] == "loi" for i in ci),
+                               canh_bao=sum(i["muc_do"] == "canh_bao" for i in ci),
+                               tom_tat=f"{len(pages)} trang mới · {len(ok)} lượt đo · điểm thấp nhất "
+                                       f"{min((r['score'] for r in ok), default='–')} · "
+                                       f"{sum(worst_rating(r) == 'kem' for r in ok)} lượt Kém",
+                               chi_tiet=[f"{i['url']} – {i['mo_ta']}" for i in ci if i["muc_do"] == "loi"][:20])
             elif job == "cwv_all":
                 from .core import cwv_all_pages
                 from .cwv import worst_rating
