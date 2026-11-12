@@ -179,6 +179,11 @@ Người dùng đã xem qua đề xuất cải tiến và bổ sung thêm yêu c
 
        + Hỗ trợ chọn cùng lúc nhiều URL đích (`chon_url_multi_co_loc`) và gộp nối thêm trang đích (`merge_trang_dich` trong `seo/tu_khoa.py`, `gop_trang_dich=True` trong `add_keywords_bulk` / `add_cluster_keywords_bulk`): 1 từ khoá có thể dẫn tới nhiều trang đích, thêm lần sau tự động nối thêm URL mới (không bao giờ ghi đè mất URL cũ và chống trùng lặp 100%), đồng thời `cham_bo` (`seo/onpage.py`) chấm điểm On-page riêng cho từng cặp `(từ khoá ↔ từng trang đích)` (tự động importlib.reload module seo/* khi đổi mã nguồn để tránh TypeError trên tiến trình Streamlit đang chạy; không báo nhầm tranh chấp nội bộ giữa các trang đích của cùng 1 từ khoá).
 
+       + **Tuỳ chỉnh chỉ số nhóm cho Bộ từ khoá + Đồng bộ CSS 4 ô chỉ số với Theo dõi URL + Loại bỏ triệt để icon trang trí cũ (`seo/tu_khoa.py`, `app.py`, `giao-dien.css`, `seo/*.py`) (12/11/2026)**:
+         * Bổ sung 10 chỉ số nhóm cho mỗi bộ từ khoá (`CHI_SO_BO`: `dat`, `vi_tri`, `clicks`, `impressions`, `ctr`, `top3`, `top10`, `co_so`, `dung_trang`, `onpage_dat`) + lưu cố định `chi_so_chinh` và `chi_so_hien_thi` vào bảng `bo_tu_khoa` (chọn **1 Chỉ số chính** đứng đầu có viền xanh nhấn `card-cs-tk-{id}` + **3 chỉ số xem nhanh** = 4 ô cân đối, đồng thời tự sắp xếp bảng từ khoá theo chỉ số chính và thêm cột `"CTR %"` vào `COT_BANG_TU_KHOA`).
+         * Đồng bộ hoàn toàn CSS của 4 ô chỉ số trong `card-bo-`, `card-urlg-` và `card-tc-detail-` (`giao-dien.css`): bo góc `10px`, nền `--hdr-filter`, viền trên nhấn màu `--hdr-accent-line`, chiều cao đồng nhất `min-height: 104px`, kèm huy hiệu `Chỉ số chính: ...` và `X / N từ khoá có số (GSC)` trên thanh tiêu đề bộ.
+         * Rà soát và loại bỏ toàn bộ icon trang trí cũ còn sót lại (`🧩`, `👀`, `🛠`, `🔎`, `⚡`, `🎯`, `📈`, `🌍`, `🎉`, `💡`, `📌`, `🏝`, `🧱`, `✨`, `ℹ️`, `⏳`, `⚙️`...) trong `app.py`, `seo/*.py` và dữ liệu lưu đệm `bao_cao` / `ghi_chu_thay_doi.json` (đổi `"👀 Đang theo dõi"` → `"🔵 Đang theo dõi"`, `"🛠 Đã xử lý"` → `"✅ Đã xử lý"`), chỉ giữ lại các icon trạng thái/chức năng (`🔴`, `🟡`, `🔵`, `🟢`, `⚪`, `✅`, `⚠️`, `✗`, `✓`, `▲`, `▼`, `↑`, `↓`, `➕`, `ⓘ`, `⛶`, `↗`) và cờ quốc gia trong `seo/thi_truong.py`.
+
   5. **Kiểm thử & Đồng bộ kho GitHub**:
 
      - Toàn bộ 14 bộ kiểm thử tự động đạt 100% (`TẤT CẢ ĐẠT`).

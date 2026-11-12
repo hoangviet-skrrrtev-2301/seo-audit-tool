@@ -179,7 +179,7 @@ def cmd_tu_dong(args):
         log_file = open(log_dir / f"tu-dong-{datetime.now():%Y-%m}.log", "a", encoding="utf-8")
 
         def log(msg, _f=log_file, _ten=proj["ten"]):
-            line = f"{datetime.now():%Y-%m-%d %H:%M:%S}  [{_ten}] {msg}"
+            line = f"{datetime.now():%Y-%m-%d %H:%M:%S}  [{_ten}] {msg}" if len(projs) > 1 else f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}"
             _f.write(line + "\n")
             _f.flush()
             print(line)
@@ -207,7 +207,7 @@ def cmd_so_sanh(args):
 
 def main():
     from seo import du_an
-    p = argparse.ArgumentParser(description="Công cụ theo dõi hiệu quả SEO (Đa dự án)")
+    p = argparse.ArgumentParser(description="Công cụ SEO hdrmerge.com (hỗ trợ đa dự án)")
     p.add_argument("--du-an", help="Mã dự án website muốn chạy (bỏ trống = dự án đang chọn)")
     sub = p.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("quet")
@@ -245,7 +245,7 @@ def main():
     try:
         sys.exit(args.fn(args))
     except BusyError as e:
-        print(f"\n⏳ {e}")
+        print(f"\n{e}")
         sys.exit(2)
     except GoogleError as e:
         print(f"\n✗ {e}")

@@ -118,8 +118,8 @@ def table(rows):
         "Sức mạnh nội bộ": r["suc_manh"], "Link vào – nội dung": r["vao_nd"], "Link vào – khối phụ": r["vao_phu"],
         "Link vào – menu": r["vao_menu"], "Link ra – nội dung": r["ra_nd"],
         "Cách trang chủ": r["do_sau"],
-        "Ghi chú": " · ".join(x for x in ["🏝 mồ côi (không link nội dung nào trỏ tới)" if r["mo_coi"] else "",
-                                          "⛔ trang cụt (không link ra trong nội dung)" if r["trang_cut"] else ""] if x),
+        "Ghi chú": " · ".join(x for x in ["🟡 mồ côi (không link nội dung nào trỏ tới)" if r["mo_coi"] else "",
+                                          "🟡 trang cụt (không link ra trong nội dung)" if r["trang_cut"] else ""] if x),
     } for r in rows])
 
 
@@ -137,7 +137,7 @@ def graph_html(run, rows, zones, height=680, dark=False):
                  f"Sức mạnh nội bộ: {r['suc_manh']}\n"
                  f"Link vào: nội dung {r['vao_nd']} · khối phụ {r['vao_phu']} · menu {r['vao_menu']}\n"
                  f"Link ra trong nội dung: {r['ra_nd']}"
-                 + ("\n🏝 Trang mồ côi" if r["mo_coi"] else "") + ("\n⛔ Trang cụt" if r["trang_cut"] else ""))
+                 + ("\n🟡 Trang mồ côi" if r["mo_coi"] else "") + ("\n🟡 Trang cụt" if r["trang_cut"] else ""))
         nd.append({"id": r["url"], "label": label[:28], "title": title, "group": g,
                    "value": round(1 + math.sqrt(max(r["suc_manh"], 0.1)), 2),
                    "shapeProperties": {"borderDashes": [3, 3] if not r["index"] else False},

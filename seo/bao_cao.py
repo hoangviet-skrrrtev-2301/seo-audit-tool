@@ -351,7 +351,7 @@ def _viec_nen_lam(d):
     g = d.get("google") or {}
     for i in g.get("canh_bao", []):
         if i.get("ma") == "gsc-trang-giam" and _lang(i["url"]) == "VI":
-            add(i["muc_do"], f"{i['url']}: {i['mo_ta']}", "Xem 🔎 Hồ sơ trang › Google + Lịch sử thay đổi")
+            add(i["muc_do"], f"{i['url']}: {i['mo_ta']}", "Xem Hồ sơ trang › Google + Lịch sử thay đổi")
     for bo in d.get("tu_khoa") or []:
         for a in bo["canh_bao"]:
             if a["ma"] in ("tk-tut", "tk-mat", "tk-sai-trang") and _lang(a["url"]) == "VI":
@@ -361,7 +361,7 @@ def _viec_nen_lam(d):
             if _lang(a["url"]) == "VI":
                 add("canh_bao", f"Nhóm \"{gr['ten']}\" – {a['url']}: {a['mo_ta']}")
     for p in ((d.get("toc_do") or {}).get("trang_kem") or [])[:3]:
-        add("canh_bao", f"Tốc độ Kém: {p} – xem gợi ý ở ⚡ Tốc độ, sửa xong đo lại trang đó")
+        add("canh_bao", f"Tốc độ Kém: {p} – xem gợi ý ở Tốc độ, sửa xong đo lại trang đó")
     for k in [k for k in g.get("co_hoi", []) if _lang(k["trang"]) == "VI"][:3]:
         add("thong_tin", f"Cơ hội lên top 10: \"{k['tu_khoa']}\" (vị trí {k['position']:.1f}) – {k['trang']}",
             "Bổ sung nội dung đúng ý tìm kiếm + thêm link nội bộ có chữ neo là từ khoá")
@@ -630,5 +630,5 @@ def cap_nhat(today=None, log=print):
     if n:
         done.append(f"dọn {n} báo cáo ngày quá {GIU_BAO_CAO_NGAY} ngày")
     if done and log:
-        log("📑 Báo cáo: " + ", ".join(done))
+        log("Báo cáo: " + ", ".join(done))
     return done

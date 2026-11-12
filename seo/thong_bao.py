@@ -216,7 +216,7 @@ def tao_noi_dung_tu_dong(entry, cfg=None):
     subject = f"[SEO {site_name}] Báo cáo tự động {ngay_str} – {status_badge}"
 
     rows_html = []
-    tg_lines = [f"<b>📊 Báo cáo SEO tự động – {_html.escape(site_name)} ({ngay_str})</b>", f"Trạng thái: <b>{status_badge}</b>\n"]
+    tg_lines = [f"<b>Báo cáo SEO tự động – {_html.escape(site_name)} ({ngay_str})</b>", f"Trạng thái: <b>{status_badge}</b>\n"]
     for v in viec:
         icon = "✅" if v.get("ket_qua") == "ok" else "❌"
         ten = _html.escape(v.get("ten") or v.get("viec") or "")
@@ -237,7 +237,7 @@ def tao_noi_dung_tu_dong(entry, cfg=None):
 
     html_body = f"""<!doctype html><html><body style="font-family:'Segoe UI',Arial,sans-serif;color:#1e293b;line-height:1.5;max-width:720px;margin:0 auto;padding:16px">
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:20px">
-      <h2 style="margin:0 0 8px 0;color:#0f172a">📊 Báo cáo SEO tự động – {_html.escape(site_name)}</h2>
+      <h2 style="margin:0 0 8px 0;color:#0f172a">Báo cáo SEO tự động – {_html.escape(site_name)}</h2>
       <p style="margin:0 0 16px 0;color:#64748b;font-size:13px">Thời gian: {_html.escape(entry.get('bat_dau', ''))} → {_html.escape(entry.get('ket_thuc', ''))} · Tổng hợp: <b>🔴 {tong_loi} lỗi</b> · <b>🟡 {tong_cb} cảnh báo</b></p>
       <table style="width:100%;border-collapse:collapse;background:#ffffff;border-radius:8px;overflow:hidden;font-size:14px">
         <thead><tr style="background:#f1f5f9;text-align:left"><th style="padding:10px 12px">Hạng mục chạy</th><th style="padding:10px 12px">Kết quả tóm tắt</th></tr></thead>
@@ -259,17 +259,17 @@ def gui_sau_tu_dong(entry, cfg=None, log=print):
     co_loi, subject, html_body, tg_text = tao_noi_dung_tu_dong(entry, cfg)
     if tb.get("che_do") == "chi_khi_loi" and not co_loi:
         if log:
-            log("🔔 Thông báo: Không có lỗi đỏ mới (chế độ 'Chỉ gửi khi có lỗi') → bỏ qua gửi.")
+            log("Thông báo: Không có lỗi đỏ mới (chế độ 'Chỉ gửi khi có lỗi') → bỏ qua gửi.")
         return []
     ket_qua = []
     if tb.get("bat_email"):
         ok, msg = gui_email(subject, html_body, cfg=cfg)
         ket_qua.append(("email", ok, msg))
         if log:
-            log(f"🔔 Email: {msg}")
+            log(f"Email: {msg}")
     if tb.get("bat_telegram"):
         ok, msg = gui_telegram(tg_text, cfg=cfg)
         ket_qua.append(("telegram", ok, msg))
         if log:
-            log(f"🔔 Telegram: {msg}")
+            log(f"Telegram: {msg}")
     return ket_qua

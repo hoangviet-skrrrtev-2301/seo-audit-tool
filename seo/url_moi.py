@@ -23,8 +23,8 @@ CREATE TABLE IF NOT EXISTS url_moi (
 """
 # trang_thai: dang_theo_doi | da_index | qua_han (14 ngày chưa index) | roi_sitemap
 
-TRANG_THAI_TEN = {"dang_theo_doi": "⏳ đang theo dõi", "da_index": "✅ đã index",
-                  "qua_han": "🔴 quá 14 ngày chưa index", "roi_sitemap": "↩️ đã rời sitemap"}
+TRANG_THAI_TEN = {"dang_theo_doi": "🟡 đang theo dõi", "da_index": "✅ đã index",
+                  "qua_han": "🔴 quá 14 ngày chưa index", "roi_sitemap": "⚪ đã rời sitemap"}
 
 
 def _con():

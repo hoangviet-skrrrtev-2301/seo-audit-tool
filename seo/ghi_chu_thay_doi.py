@@ -8,7 +8,12 @@ from datetime import datetime
 
 from . import store
 
-TRANG_THAI = ["", "✅ Đã biết – sửa chủ động", "⚠️ Cần xử lý", "👀 Đang theo dõi", "🛠 Đã xử lý"]
+TRANG_THAI = ["", "✅ Đã biết – sửa chủ động", "⚠️ Cần xử lý", "🔵 Đang theo dõi", "✅ Đã xử lý"]
+_CHUYEN_CU = {
+    "👀 Đang theo dõi": "🔵 Đang theo dõi",
+    "🛠 Đã xử lý": "✅ Đã xử lý",
+    "🛠️ Đã xử lý": "✅ Đã xử lý",
+}
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS ghi_chu_thay_doi (
     khoa TEXT PRIMARY KEY, url TEXT, loai TEXT, trang_thai TEXT, ghi_chu TEXT, ngay TEXT);"""
@@ -27,7 +32,13 @@ def khoa(change):
 
 def load():
     with _con() as con:
-        return {r["khoa"]: dict(r) for r in con.execute("SELECT * FROM ghi_chu_thay_doi")}
+        out = {}
+        for r in con.execute("SELECT * FROM ghi_chu_thay_doi"):
+            d = dict(r)
+            if d.get("trang_thai") in _CHUYEN_CU:
+                d["trang_thai"] = _CHUYEN_CU[d["trang_thai"]]
+            out[d["khoa"]] = d
+        return out
 
 
 def _str(v):

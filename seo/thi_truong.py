@@ -51,7 +51,7 @@ def join_codes(codes):
 def ten(code):
     cs = parse_codes(code)
     if not cs:
-        return "🌍 Tất cả thị trường"
+        return "Tất cả thị trường"
     names = [TEN_QG.get(c, c.upper()) for c in cs]
     if len(names) <= 3:
         return " · ".join(names)

@@ -160,7 +160,7 @@ def thiet_bi(cur, prev=None):
         if d["ctr"] and m["ctr"] < d["ctr"] * 0.5:
             nx.append(f"🟡 CTR trên điện thoại ({_pct(m['ctr'])}) chưa bằng một nửa máy tính ({_pct(d['ctr'])}) – "
                       "xem kết quả tìm kiếm trên điện thoại: meta description có bị cắt, trang có tải chậm trên di động "
-                      "không (mục ⚡ Tốc độ, thiết bị Điện thoại).")
+                      "không (mục Tốc độ, thiết bị Điện thoại).")
         if m["position"] and d["position"] and m["position"] - d["position"] > 3:
             nx.append(f"🟡 Vị trí trên điện thoại ({m['position']:.1f}) thấp hơn máy tính ({d['position']:.1f}) hơn 3 bậc – "
                       "kiểm tra trải nghiệm di động (tốc độ, chữ / nút quá nhỏ, nội dung bị ẩn trên di động).")
@@ -264,11 +264,11 @@ def thuong_hieu(cur, prev, brand_regex, top=15):
 
 # ---------------------------------------------------------------- 5. trang mang khách
 NHOM_TRANG = {
-    "chuyen_doi": "⭐ Có sự kiện chính",
+    "chuyen_doi": "🟢 Có sự kiện chính",
     "co_khach": "🟢 Mang khách thật",
     "lech": "🟡 Có nhấp, GA4 chưa ghi phiên",
     "chi_hien_thi": "⚪ Chỉ có lượt hiển thị",
-    "it": "▫️ Ít dữ liệu",
+    "it": "⚪ Ít dữ liệu",
 }
 THU_TU_NHOM = list(NHOM_TRANG)
 

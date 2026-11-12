@@ -28,6 +28,21 @@ CREATE TABLE IF NOT EXISTS tu_khoa_bo (
 # Một từ khoá có thể nằm ở nhiều bộ (vd. cùng từ cho thị trường Việt Nam và Mỹ). Bảng tu_khoa cũ chỉ để chuyển dữ liệu.
 MUC_TIEU = {3: "Top 3", 10: "Top 10 (trang 1)", 20: "Top 20"}
 
+CHI_SO_BO = {
+    "dat": "Số từ khoá đạt mục tiêu",
+    "vi_tri": "Vị trí TB",
+    "clicks": "Lượt nhấp",
+    "impressions": "Lượt hiển thị",
+    "ctr": "CTR %",
+    "top3": "Top 3",
+    "top10": "Top 10 (Trang 1)",
+    "co_so": "Có số / tổng",
+    "dung_trang": "Đúng trang đích",
+    "onpage_dat": "Đạt chuẩn On-page (6/6)",
+}
+CHI_SO_BO_MAC_DINH = "dat"
+SO_CHI_SO_NHANH_BO = 4
+
 COT_BANG_TU_KHOA = [
     "Từ khoá",
     "Vị trí",
@@ -36,6 +51,7 @@ COT_BANG_TU_KHOA = [
     "Đạt",
     "Lượt nhấp",
     "Lượt hiển thị",
+    "CTR %",
     "Số URL (GSC)",
     "Google xếp trang",
     "Các URL xếp hạng (GSC)",
@@ -47,6 +63,23 @@ COT_BANG_TU_KHOA = [
 ]
 
 COT_MAC_DINH_TU_KHOA = list(COT_BANG_TU_KHOA)
+
+
+def hop_le_chi_so_bo(code: str) -> bool:
+    return str(code or "").strip() in CHI_SO_BO
+
+
+def mac_dinh_hien_thi_bo(chi_so_chinh=CHI_SO_BO_MAC_DINH):
+    """4 chỉ số xem nhanh mặc định của bộ từ khoá (luôn đặt chỉ số chính lên đầu)."""
+    c = chi_so_chinh if hop_le_chi_so_bo(chi_so_chinh) else CHI_SO_BO_MAC_DINH
+    base = [c, "dat", "top3", "vi_tri", "clicks", "impressions", "ctr"]
+    out = []
+    for k in base:
+        if hop_le_chi_so_bo(k) and k not in out:
+            out.append(k)
+        if len(out) == SO_CHI_SO_NHANH_BO:
+            break
+    return out
 
 
 # Gợi ý từ khoá chiến lược cho các trang chính (chưa chắc đã có lượt hiển thị) – chỉ là gợi ý, người dùng duyệt mới thêm.
@@ -69,7 +102,11 @@ def _db():
     cols = {r[1] for r in con.execute("PRAGMA table_info(bo_tu_khoa)")}
     if "cot_hien_thi" not in cols:
         con.execute("ALTER TABLE bo_tu_khoa ADD COLUMN cot_hien_thi TEXT DEFAULT ''")
-        con.commit()
+    if "chi_so_chinh" not in cols:
+        con.execute(f"ALTER TABLE bo_tu_khoa ADD COLUMN chi_so_chinh TEXT DEFAULT '{CHI_SO_BO_MAC_DINH}'")
+    if "chi_so_hien_thi" not in cols:
+        con.execute("ALTER TABLE bo_tu_khoa ADD COLUMN chi_so_hien_thi TEXT DEFAULT ''")
+    con.commit()
     # chuyển danh sách phẳng cũ (trước 06/11/2026) vào bộ "Chung"
     if con.execute("SELECT 1 FROM tu_khoa LIMIT 1").fetchone() and not con.execute(
             "SELECT 1 FROM tu_khoa_bo LIMIT 1").fetchone():
@@ -80,6 +117,42 @@ def _db():
         con.execute("DELETE FROM tu_khoa")
         con.commit()
     return con
+
+
+def set_chi_so_bo(bo_id, chi_so):
+    c = chi_so if hop_le_chi_so_bo(chi_so) else CHI_SO_BO_MAC_DINH
+    with _db() as con:
+        con.execute("UPDATE bo_tu_khoa SET chi_so_chinh = ? WHERE id = ?", (c, int(bo_id)))
+
+
+def get_chi_so_hien_thi_bo(bo):
+    """Danh sách chỉ số hiển thị trên thẻ của bộ từ khoá (tối thiểu 4 chỉ số, chỉ số chính luôn đứng đầu)."""
+    c = (bo.get("chi_so_chinh") if isinstance(bo, dict) else None) or CHI_SO_BO_MAC_DINH
+    if not hop_le_chi_so_bo(c):
+        c = CHI_SO_BO_MAC_DINH
+    raw = (bo.get("chi_so_hien_thi") if isinstance(bo, dict) else "") or ""
+    custom = [x.strip() for x in raw.split(",") if hop_le_chi_so_bo(x.strip())]
+    if not custom:
+        return mac_dinh_hien_thi_bo(c)
+    out = [c] + [x for x in custom if x != c]
+    if len(out) < SO_CHI_SO_NHANH_BO:
+        for k in mac_dinh_hien_thi_bo(c):
+            if k not in out:
+                out.append(k)
+            if len(out) == SO_CHI_SO_NHANH_BO:
+                break
+    return out
+
+
+def set_chi_so_hien_thi_bo(bo_id, codes):
+    """Lưu danh sách các chỉ số hiển thị của bộ từ khoá (rỗng = về 4 chỉ số mặc định)."""
+    valid = []
+    for c in (codes or []):
+        c = str(c or "").strip()
+        if hop_le_chi_so_bo(c) and c not in valid:
+            valid.append(c)
+    with _db() as con:
+        con.execute("UPDATE bo_tu_khoa SET chi_so_hien_thi = ? WHERE id = ?", (",".join(valid), int(bo_id)))
 
 
 def get_cot_hien_thi(bo):
@@ -428,7 +501,7 @@ def alerts(st_rows, drop=3.0):
         if a["position"] and b.get("position") and a["position"] - b["position"] > drop:
             add(a["top_page"], CANH_BAO, "tk-tut", f"\"{kw}\" tụt từ vị trí {b['position']:.1f} → {a['position']:.1f}",
                 f"Nhấp {b['clicks']} → {a['clicks']} · hiển thị {b['impressions']} → {a['impressions']}. "
-                "Xem mục 🔎 Hồ sơ trang của trang đích: nội dung / title / meta có đổi không.")
+                "Xem mục Hồ sơ trang của trang đích: nội dung / title / meta có đổi không.")
         elif not a["impressions"] and b.get("impressions"):
             add(b.get("top_page"), CANH_BAO, "tk-mat", f"\"{kw}\" không còn lượt hiển thị nào trong kỳ này",
                 f"Kỳ trước: {b['impressions']} hiển thị, vị trí {b['position']:.1f}.")
@@ -482,13 +555,29 @@ def suggestions(a, b, limit=30, country="", bo_id=None):
 
 
 def tom_tat_bo(rows, muc_tieu=10):
-    """Tóm tắt một bộ: số từ có số, top 3 / top 10, đạt mục tiêu, vị trí TB (theo hiển thị), nhấp, hiển thị (+ kỳ trước)."""
+    """Tóm tắt một bộ: số từ có số, top 3 / top 10, đạt mục tiêu, vị trí TB (theo hiển thị), nhấp, hiển thị, CTR %, đúng trang đích (+ kỳ trước)."""
+    co_td = sum(1 for k in rows if parse_trang_dich(k.get("trang_dich")))
+
     def part(key):
         pos = [k[key]["position"] for k in rows if k[key].get("position")]
         imp = sum(k[key].get("impressions", 0) for k in rows if k[key].get("position"))
         ps = sum(k[key]["position"] * k[key]["impressions"] for k in rows if k[key].get("position"))
-        return {"co_so": len(pos), "top3": sum(p <= 3 for p in pos), "top10": sum(p <= 10 for p in pos),
-                "dat": sum(p <= muc_tieu for p in pos), "vi_tri": ps / imp if imp else None,
-                "clicks": sum(k[key].get("clicks", 0) for k in rows),
-                "impressions": sum(k[key].get("impressions", 0) for k in rows)}
-    return {"n": len(rows), "cur": part("cur"), "prev": part("prev")}
+        clk = sum(k[key].get("clicks", 0) for k in rows)
+        imp_all = sum(k[key].get("impressions", 0) for k in rows)
+        dung = sum(
+            1 for k in rows
+            if parse_trang_dich(k.get("trang_dich")) and (k[key].get("top_page") or "") in parse_trang_dich(k.get("trang_dich"))
+        )
+        return {
+            "co_so": len(pos),
+            "top3": sum(p <= 3 for p in pos),
+            "top10": sum(p <= 10 for p in pos),
+            "dat": sum(p <= muc_tieu for p in pos),
+            "vi_tri": ps / imp if imp else None,
+            "clicks": clk,
+            "impressions": imp_all,
+            "ctr": (clk / imp_all * 100.0) if imp_all else 0.0,
+            "dung_trang": dung,
+        }
+
+    return {"n": len(rows), "co_trang_dich": co_td, "cur": part("cur"), "prev": part("prev")}

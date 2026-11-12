@@ -118,7 +118,7 @@ def danh_sach_thu_cong(url=None, tu_khoa=None, tu_ngay=None, den_ngay=None):
         rows = [dict(r) for r in con.execute(q, tuple(args))]
     for r in rows:
         r["nguon"] = "thu_cong"
-        r["nguon_nhan"] = "✍️ Thủ công"
+        r["nguon_nhan"] = "Thủ công"
     return rows
 
 
@@ -149,7 +149,7 @@ def tu_dong_theo_trang(path, site="live"):
                 "mo_ta": f"{loai} (Bản quét #{cur['id']})",
                 "ghi_chu": f"Trước: {c.get('truoc', '')} → Sau: {c.get('sau', '')}",
                 "nguon": "tu_dong",
-                "nguon_nhan": "🤖 Tự động (Quét web)",
+                "nguon_nhan": "Tự động (Quét web)",
                 "muc_do": c["muc_do"],
             })
     return list(reversed(out))
@@ -190,7 +190,7 @@ def tu_dong_toan_site(site="live", limit_runs=15):
                 "mo_ta": f"Thay đổi: {loai_list} (Quét #{cur_m['id']})",
                 "ghi_chu": chi_tiet,
                 "nguon": "tu_dong",
-                "nguon_nhan": "🤖 Tự động (Quét web)",
+                "nguon_nhan": "Tự động (Quét web)",
             })
     return list(reversed(out))
 

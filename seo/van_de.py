@@ -10,7 +10,7 @@ from . import store
 
 THU_TU_MUC = {"loi": 0, "canh_bao": 1, "thong_tin": 2}
 
-# Vấn đề KHÔNG hiện trong Tổng quan / Vấn đề – theo dõi riêng ở mục 🌐 VI ↔ EN ("Kế hoạch bản EN")
+# Vấn đề KHÔNG hiện trong Tổng quan / Vấn đề – theo dõi riêng ở mục VI ↔ EN ("Kế hoạch bản EN")
 KHONG_TINH = {"vien-thieu-en", "vien-thieu-vi"}
 
 NHOM_LON = ["Technical", "On-page", "Liên kết", "Đa ngôn ngữ", "Quy tắc riêng"]
@@ -20,7 +20,7 @@ NHOM_MO_TA = {
                  "tốc độ, file CSS/JS.",
     "On-page": "Nội dung trên từng trang: title, meta description, heading, nội dung, ảnh, schema.",
     "Liên kết": "Link nội bộ và link ra ngoài: link hỏng, link qua chuyển hướng, độ sâu, trang khó tìm tới.",
-    "Đa ngôn ngữ": "Hreflang và sự tương ứng giữa bản tiếng Việt và tiếng Anh (chi tiết ở mục 🌐 VI ↔ EN).",
+    "Đa ngôn ngữ": "Hreflang và sự tương ứng giữa bản tiếng Việt và tiếng Anh (chi tiết ở mục VI ↔ EN).",
     "Quy tắc riêng": "Quy tắc truyền thông riêng của hdrmerge.com (cách gọi Mode, con số, cụm từ đã bỏ) – sửa trong "
                      "cau-hinh.yaml.",
 }
@@ -128,7 +128,7 @@ _KB = {
                  "Kiểm tra cache Nginx / Cloudflare cho trang này; quét lại để loại trừ chậm tạm thời."),
     "cwv": ("Technical", "Tốc độ", "Core Web Vitals chưa tốt",
             "Chỉ số tốc độ (điểm, LCP, CLS, TBT) ở mức Cần cải thiện / Kém trong lần đo gần nhất.",
-            "Xem gợi ý cụ thể ở cột Chi tiết và mục ⚡ Tốc độ; sửa xong đo lại trang đó."),
+            "Xem gợi ý cụ thể ở cột Chi tiết và mục Tốc độ; sửa xong đo lại trang đó."),
     # ---------- On-page
     "thieu-title": ("On-page", "Title", "Thiếu title",
                     "Title là dòng tiêu đề xanh trên Google – thiếu title Google tự chọn chữ, thường không tốt.",
@@ -214,7 +214,7 @@ _KB = {
                               "Sửa link trỏ thẳng URL đích."),
     "mo-coi": ("Liên kết", "Cấu trúc & độ sâu", "Trang mồ côi (không trang nào link tới)",
                "Không trang nào trên site link tới trang này – chỉ tìm được qua sitemap.",
-               "Thêm link từ bài / trang liên quan (xem mục 🕸 Liên kết nội bộ)."),
+               "Thêm link từ bài / trang liên quan (xem mục Liên kết nội bộ)."),
     "trang-qua-sau": ("Liên kết", "Cấu trúc & độ sâu", "Trang nằm quá sâu",
                       "Trang cách trang chủ nhiều lần nhấp → Google thu thập ít hơn, người đọc khó tìm.",
                       "Thêm link tới trang từ trang cấp cao hơn (trang chủ, danh mục, bài nổi bật)."),

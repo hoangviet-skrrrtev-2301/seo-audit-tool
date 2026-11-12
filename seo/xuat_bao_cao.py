@@ -574,7 +574,7 @@ def _wrap_html_doc(title, subtitle, badges, sections_html):
           <h1>{_esc(title)}</h1>
           <p class="sub">{_esc(subtitle)}</p>
         </div>
-        <button class="no-print" onclick="window.print()" style="background:#fff;color:#0f172a;border:0;padding:8px 14px;border-radius:8px;font-weight:600;cursor:pointer;font-size:12.5px">🖨️ In / Lưu PDF</button>
+        <button class="no-print" onclick="window.print()" style="background:#fff;color:#0f172a;border:0;padding:8px 14px;border-radius:8px;font-weight:600;cursor:pointer;font-size:12.5px">In / Lưu PDF</button>
       </div>
       <div class="badges">{badges_html}</div>
     </div>

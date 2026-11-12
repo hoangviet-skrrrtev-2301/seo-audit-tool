@@ -55,12 +55,19 @@ from seo.vi_en import compare_rows, vi_en_checks
 from seo.google_data import analyze, gcfg, index_issues, page_queries, sort_issues
 
 import importlib as _importlib
+import sys as _sys
 # Tự động nạp mới các module trong seo/ nếu tiến trình Streamlit đang giữ phiên bản cũ trong bộ nhớ (sys.modules)
 _MODULE_MTIMES = getattr(st, "_hdr_mod_mtimes", None)
 if _MODULE_MTIMES is None:
     _MODULE_MTIMES = {}
     setattr(st, "_hdr_mod_mtimes", _MODULE_MTIMES)
-for _mod in (du_an, store, url_moi, vd, tt, tdu, gctd, lk, nk, tk, ccd, sg, tb, xbc, tu_dong, op, geo):
+_EXTRA_MODS = [
+    _sys.modules[m] for m in (
+        "seo.bao_cao", "seo.chuyen_sau", "seo.nguon_du_lieu", "seo.cai_dat",
+        "seo.tim_ma_nguon", "seo.google_data", "seo.vi_en", "seo.excel",
+    ) if m in _sys.modules
+]
+for _mod in (du_an, store, url_moi, vd, tt, tdu, gctd, lk, nk, tk, ccd, sg, tb, xbc, tu_dong, op, geo, *_EXTRA_MODS):
     try:
         _mf = getattr(_mod, "__file__", None)
         _mt = os.path.getmtime(_mf) if _mf and os.path.exists(_mf) else None
@@ -738,7 +745,7 @@ def do_scan(site, mode, urls=None, save=True, ghi_chu=""):
             result = scan(site, mode, urls=urls, progress=progress, save=save, ghi_chu=ghi_chu)
     except BusyError as e:
         bar.empty()
-        st.warning(f"⏳ {e}")
+        st.warning(f"{e}")
         st.stop()
     bar.empty()
     cached_run.clear()
@@ -756,7 +763,7 @@ def do_cwv(site, pages=None):
             result = measure_cwv(site, progress=progress, pages=pages)
     except BusyError as e:
         bar.empty()
-        st.warning(f"⏳ {e}")
+        st.warning(f"{e}")
         st.stop()
     bar.empty()
     return result
@@ -1376,7 +1383,7 @@ def xem_chuyen_sau(cur, prev, gc):
                         "không tách cột riêng (vẫn tính trong bảng tổng).",
         cs.CACH_XEM[2]: "Trang có đường dẫn bắt đầu bằng /en/ là bản tiếng Anh, còn lại là bản tiếng Việt. Cột GA4 = phiên "
                         "từ Google (Organic Search) theo trang đích.\n\nGhép cặp từng trang VI ↔ EN, hreflang và kế hoạch "
-                        "bản EN: mục 🌐 VI ↔ EN.",
+                        "bản EN: mục VI ↔ EN.",
         cs.CACH_XEM[3]: f"Từ khoá thương hiệu = khớp mẫu `{gc['tu_khoa_thuong_hieu']}` (sửa ở `tu_khoa_thuong_hieu` trong "
                         "cau-hinh.yaml). \"hdr merge\" đứng riêng là thuật ngữ nhiếp ảnh chung nên tính là không thương hiệu.",
         cs.CACH_XEM[4]: "Ghép Search Console (lượt hiển thị, nhấp) với GA4 (phiên từ Google theo trang đích, sự kiện chính). "
@@ -1447,7 +1454,7 @@ def xem_chuyen_sau(cur, prev, gc):
             return
         dem = r["dem"]
         mc = st.columns(4)
-        ngan = {"chuyen_doi": "⭐ Có sự kiện chính", "co_khach": "🟢 Mang khách thật", "lech": "🟡 GA4 chưa ghi phiên",
+        ngan = {"chuyen_doi": "🟢 Có sự kiện chính", "co_khach": "🟢 Mang khách thật", "lech": "🟡 GA4 chưa ghi phiên",
                 "chi_hien_thi": "⚪ Chỉ có hiển thị"}
         for col, k in zip(mc, ngan):
             col.metric(ngan[k], dem[k], help=cs.NHOM_TRANG[k])
@@ -1478,7 +1485,7 @@ def issue_dialog(t, nguon=""):
     if t["cach_sua"]:
         st.markdown(f"**Cách sửa:** {t['cach_sua']}")
     if t["items"]:
-        df = pd.DataFrame([{"URL": i["url"], "Mới": "🆕" if i["url"] in t["moi"] else "",
+        df = pd.DataFrame([{"URL": i["url"], "Mới": "🔵 Mới" if i["url"] in t["moi"] else "",
                             "Mức độ": MUC_DO_TEN[i["muc_do"]], "Mô tả": i["mo_ta"], "Chi tiết": i.get("chi_tiet", "")}
                            for i in sorted(t["items"], key=lambda x: (x["url"] not in t["moi"], x["url"]))])
         show_table(df, f"dlg-{t['loai']}")
@@ -1775,7 +1782,7 @@ with st.sidebar:
     _valid_sites = [k for k, v in cfg["sites"].items() if (v.get("base") or "").strip()] or ["live"]
     site = st.session_state.get("site") if st.session_state.get("site") in _valid_sites else "live"
     if site != "live":
-        st.caption(f"🛠 Môi trường: **{cfg['sites'][site]['ten']}**")
+        st.caption(f"Môi trường: **{cfg['sites'][site]['ten']}**")
     st.html(nav_css())
     if st.session_state.get("nav") not in NAV_ITEMS:
         st.session_state.pop("nav", None)
@@ -1948,7 +1955,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                                "- **Quét toàn bộ site**: mọi URL trong sitemap + URL tìm thấy qua link (3–5 phút).\n"
                                "- **Kiểm tra nhanh**: chỉ các trang chính, dùng ngay sau khi upload (1–2 phút).\n"
                                "- **Quét danh sách URL**: tối đa 50 URL vừa sửa.\n\n"
-                               "Mỗi lần quét lưu thành một **bản** trong Lịch sử. Ghi chú 📌 giúp nhớ bản đó quét sau việc "
+                               "Mỗi lần quét lưu thành một **bản** trong Lịch sử. Ghi chú giúp nhớ bản đó quét sau việc "
                                "gì, và bản có ghi chú không bị tự dọn.\n\n" + HD_NGUON,
             tom_tat=" · ".join(x for x in (
                 f"Bản mới nhất: {ten_ban_quet(runs[0], ngan=True)}" if runs else "Chưa có bản quét nào",
@@ -2056,7 +2063,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
     if site == "live":
         tieu_de("Lịch tự động", sub=True, guide="Lịch Windows chạy mỗi sáng: quét website, index URL mới, lấy số liệu "
                 "Google; đầu tuần thêm Search Console 28 ngày, index mọi URL, tốc độ trang chính; đầu tháng tốc độ toàn "
-                "bộ trang; ngày 3 báo cáo tháng. Đổi giờ ở ⚙️ Cài đặt › Lịch & lưu trữ.")
+                "bộ trang; ngày 3 báo cáo tháng. Đổi giờ ở Cài đặt › Lịch & lưu trữ.")
         auto_panel()
         nguon_dong_cuoi("scan")
     st.caption(f"Dữ liệu lưu tại {store.DB_PATH} ({store.DB_PATH.stat().st_size / 1e6:.1f} MB)  \n"
@@ -2066,7 +2073,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
 elif page in ("🧩 Vấn đề", "Vấn đề"):
     tieu_de("Vấn đề", "Mọi vấn đề của một bản quét, chia nhóm Technical / On-page / Liên kết / Quy tắc riêng. "
                       "**Bấm tên vấn đề** để mở báo cáo nhanh (vì sao, cách sửa, danh sách URL, chấp nhận / bỏ qua).\n\n"
-                      "Hreflang xem ở tab **VI ↔ EN**, tốc độ ở mục **⚡ Tốc độ**.")
+                      "Hreflang xem ở tab **VI ↔ EN**, tốc độ ở mục **Tốc độ**.")
     if not runs:
         st.info("Chưa có lần quét nào.")
         st.stop()
@@ -2293,7 +2300,7 @@ elif page in ("📄 Danh sách URL", "Danh sách URL"):
                 st.error(res_src["loi"])
             else:
                 if not res_src["co_html_tho"] and ("noi_dung" in src_scopes or "html" in src_scopes):
-                    st.caption("ℹ️ Bản quét này được tạo trước khi nâng cấp lưu toàn văn HTML nên đang tìm trên "
+                    st.caption("Bản quét này được tạo trước khi nâng cấp lưu toàn văn HTML nên đang tìm trên "
                                "Title, Meta, H1, 150 chữ mở bài, chữ neo, alt ảnh, Schema và danh sách link/ảnh. "
                                "Từ lần quét mới tiếp theo sẽ lưu trọn vẹn 100% chữ & mã nguồn HTML.")
                 kq_list = res_src["ket_qua"]
@@ -2308,7 +2315,7 @@ elif page in ("📄 Danh sách URL", "Danh sách URL"):
                         src_match_urls = set()
 
                 with st.popover("Lưu thành Quy tắc nội dung tự động"):
-                    st.caption("Lưu cụm từ này vào **⚙️ Cài đặt › Quy tắc nội dung** để tự động kiểm tra ở mọi lần quét sau.")
+                    st.caption("Lưu cụm từ này vào **Cài đặt › Quy tắc nội dung** để tự động kiểm tra ở mọi lần quét sau.")
                     r_ten = st.text_input("Tên quy tắc *", value=f"Canh cụm từ: {src_q.strip()[:40]}", key="ds-rule-ten")
                     r_muc = st.selectbox("Mức độ cảnh báo", list(MUC_DO_TEN), format_func=MUC_DO_TEN.get,
                                          index=1, key="ds-rule-muc")
@@ -2366,7 +2373,7 @@ elif page in ("📄 Danh sách URL", "Danh sách URL"):
         show_cols.append("Vấn đề")
     vdf = vdf.reset_index(drop=True)[show_cols]
     st.caption(f"**{len(vdf)}** / {len(df)} URL")
-    show_table(vdf, "ds", height=min(40 + 35 * max(len(vdf), 1), 560), empty="Không có URL nào khớp – việc này đã ổn. 🎉")
+    show_table(vdf, "ds", height=min(40 + 35 * max(len(vdf), 1), 560), empty="Không có URL nào khớp – việc này đã ổn.")
     if len(vdf):
         buf = io.BytesIO()
         vdf.to_excel(buf, index=False)
@@ -2445,7 +2452,7 @@ elif page in ("📋 Kết quả chi tiết", "Kết quả chi tiết", "Chi ti�
                             })
                         show_table(pd.DataFrame(use_rows), "img-pages-use", height=min(45 + 35 * len(use_rows), 260))
         else:
-            st.caption("💡 Bấm vào một dòng ảnh bất kỳ trong bảng trên để **xem hình ảnh trực tiếp** và **danh sách các trang chứa ảnh đó**.")
+            st.caption("Bấm vào một dòng ảnh bất kỳ trong bảng trên để **xem hình ảnh trực tiếp** và **danh sách các trang chứa ảnh đó**.")
         if img_issues:
             with st.expander(f"Xem theo trang có vấn đề về ảnh ({len(img_issues)} mục)"):
                 show_issues(img_issues, "img-iss", default_levels=("loi", "canh_bao", "thong_tin"))
@@ -2629,14 +2636,14 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
         if tys:
             render_types(tys, "hs", nguon=f"trang {path} · bản quét {ten_ban_quet(full_runs[0], ngan=True)}")
         else:
-            st.success("Trang không có vấn đề nào. 🎉")
+            st.success("Trang không có vấn đề nào.")
         st.markdown(f"**Title** ({len(rec.get('title') or '')} ký tự): {md_escape(rec.get('title') or '–')}  \n"
                     f"**Meta description** ({len(rec.get('meta_description') or '')} ký tự): "
                     f"{md_escape(rec.get('meta_description') or '–')}  \n"
                     f"**H1:** {md_escape(' | '.join(rec.get('h1') or []) or '–')}")
     elif tab == "Google":
         if not last:
-            st.info("Chưa có dữ liệu Search Console – vào mục 📈 Search Console & GA4 bấm Cập nhật.")
+            st.info("Chưa có dữ liệu Search Console – vào mục Search Console & GA4 bấm Cập nhật.")
         else:
             ser = page_series(path, base, *cur)
             ser0 = page_series(path, base, *prev) if prev else []
@@ -2696,7 +2703,7 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
                 st.caption("Chưa có phiên nào từ Google vào trang này trong kỳ.")
     elif tab == "Từ khoá đích":
         tieu_de("Chấm điểm on-page theo từ khoá đích", sub=True, guide=(
-            "Từ khoá nào có **trang đích** là trang này (đặt trong 🎯 Từ khoá › Quản lý bộ từ khoá) được chấm 6 mục, xếp "
+            "Từ khoá nào có **trang đích** là trang này (đặt trong Từ khoá › Quản lý bộ từ khoá) được chấm 6 mục, xếp "
             "theo mức quan trọng: H1 · meta description · 100 chữ đầu bài · anchor link nội bộ trỏ về · alt ảnh · không "
             "có trang khác nhắm cùng từ.\n\n✅ có nguyên cụm từ khoá · 🟡 có đủ các chữ nhưng không liền cụm · 🔴 chưa có "
             "· ⚪ chưa có dữ liệu.\n\n**Title và URL chỉ ghi nhận** (🔵) – giữ nguyên title SEO, không đổi URL. "
@@ -2707,7 +2714,7 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
         thu = st.text_input("Chấm thử từ khoá khác", key="hs-op-thu", placeholder="vd. thay trời ảnh bất động sản")
         kws_ = gan + ([thu.strip().lower()] if thu.strip() and thu.strip().lower() not in gan else [])
         if not kws_:
-            st.info("Chưa có từ khoá nào đặt trang này làm trang đích. Đặt ở 🎯 Từ khoá › Quản lý bộ từ khoá › "
+            st.info("Chưa có từ khoá nào đặt trang này làm trang đích. Đặt ở Từ khoá › Quản lý bộ từ khoá › "
                     "cột Trang đích, hoặc gõ từ khoá vào ô trên để chấm thử.")
         else:
             own_sibs = {}
@@ -2787,7 +2794,7 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
             tom_tat="Nguồn: Quét website · việc chính: trang mồ côi và trang cụt")
     full_runs = [r for r in runs if r["mode"] == "full"]
     if not full_runs:
-        st.info("Chưa có lần quét toàn bộ site – vào 🔍 Quét & lịch sử bấm **▶ Quét toàn bộ site**.")
+        st.info("Chưa có lần quét toàn bộ site – vào Quét & lịch sử bấm **▶ Quét toàn bộ site**.")
         st.stop()
     with st.container(key="loc-lk"):
         lr = st.selectbox("Bản quét", full_runs, format_func=run_label, key="lk-run")
@@ -2873,7 +2880,7 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
                     "tìm tới. Cách sửa: thêm link từ các bài cùng chủ đề – cột **Nên thêm link từ** là gợi ý (cùng ngôn ngữ, "
                     "chủ đề gần nhất, chưa có link).")
         if not orphans:
-            st.success("Không có trang mồ côi. 🎉")
+            st.success("Không có trang mồ côi.")
         else:
             huong_dan("Trang danh mục / chính sách chỉ có link menu là bình thường – có thể bỏ qua.")
             show_table(pd.DataFrame([{"URL": r["path"], "Loại trang": r["loai"], "Link từ menu": r["vao_menu"],
@@ -2884,7 +2891,7 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
         huong_dan("**Trang cụt** = trang index được nhưng **không link sang trang nào trong nội dung** – người đọc tới đây "
                     "không có bước tiếp theo (đọc thêm, xem sản phẩm, bảng giá). Cột **Nên link sang** là gợi ý.")
         if not deadends:
-            st.success("Không có trang cụt. 🎉")
+            st.success("Không có trang cụt.")
         else:
             show_table(pd.DataFrame([{"URL": r["path"], "Loại trang": r["loai"], "Link vào – nội dung": r["vao_nd"],
                                       "Nên link sang": " · ".join(lk.goi_y(lrun, lk_rows, r["url"], "dich"))}
@@ -2933,7 +2940,7 @@ elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
     k[2].metric("Vấn đề đã hết", len(het))
     tieu_de("Thay đổi trên trang", sub=True)
     shown = [c for c in changes if c["muc_do"] in levels and not (
-        hide_known and notes.get(gctd.khoa(c), {}).get("trang_thai", "").startswith(("✅", "🛠")))]
+        hide_known and ("Đã biết" in notes.get(gctd.khoa(c), {}).get("trang_thai", "") or "Đã xử lý" in notes.get(gctd.khoa(c), {}).get("trang_thai", "")))]
     if not changes:
         st.success("Không có thay đổi nào giữa hai lần quét.")
     elif not shown:
@@ -3057,7 +3064,7 @@ elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)"):
             m[1].metric("Cần cải thiện", cnt.get("can_cai_thien", 0))
             m[2].metric("Điểm thấp nhất", min(r["score"] for r in rows))
     if miss:
-        st.caption(f"⏳ {len(miss)} trang index được chưa đo lần nào – bấm **Đo toàn bộ** hoặc chờ lịch tháng.")
+        st.caption(f"{len(miss)} trang index được chưa đo lần nào – bấm **Đo toàn bộ** hoặc chờ lịch tháng.")
 
     # ---- Việc cần xử lý
     tieu_de(f"Việc cần xử lý ({len(issues)})", sub=True,
@@ -3121,7 +3128,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
     tieu_de("Search Console & GA4", "Dữ liệu lấy từ Google bằng quyền **chỉ xem**, lưu theo ngày trên máy này – không "
             "chạm vào server website.\n\n- Lịch tự động cập nhật **mỗi sáng**.\n- 2–3 ngày gần nhất Google còn đang chốt "
             "số (có thể tăng nhẹ ở lần sau).\n- Search Console chỉ giữ 16 tháng; dữ liệu đã lưu trên máy thì giữ mãi.\n\n"
-            "Hướng dẫn kết nối Google: ⚙️ Cài đặt › Kết nối Google.",
+            "Hướng dẫn kết nối Google: Cài đặt › Kết nối Google.",
             tom_tat=(f"Search Console {first:%d/%m/%Y} → {last:%d/%m/%Y}"
                      + (f" · GA4 tới {_dmy(stt['ga4']['den'])}" if "ga4" in stt else "")
                      + f" · cập nhật {ngay_than_thien(stt['gsc']['luc'])}") if last else None)
@@ -3198,7 +3205,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
     c, p = t["cur"], t["prev"]
     so = t["co_ky_truoc"] and prev is not None
     if prev is not None and not t["co_ky_truoc"]:
-        st.caption(f"ℹ️ Kỳ so sánh chưa có dữ liệu Search Console (có từ {first:%d/%m/%Y}) – chưa hiện ▲▼.")
+        st.caption(f"Kỳ so sánh chưa có dữ liệu Search Console (có từ {first:%d/%m/%Y}) – chưa hiện ▲▼.")
     # ---- Số chính: 4 số Search Console + 2 số GA4 trên một hàng
     m = st.columns(6)
     m[0].metric("Lượt nhấp", f"{c['clicks']:,}", delta=c["clicks"] - p["clicks"] if so else None,
@@ -3384,7 +3391,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
         if ct.get("ai_nguon"):
             st.markdown("**Nguồn AI:** " + " · ".join(f"{k} {v}" for k, v in sorted(ct["ai_nguon"].items(), key=lambda x: -x[1])))
         st.markdown("**Đề xuất cho các việc trong checklist** (trạng thái hiện tại của site)")
-        show_table(pd.DataFrame([{"Việc": k, "Trạng thái": {"done": "✅ xong", "part": "🟡 một phần", "todo": "⬜ chưa"}.get(v["s"], v["s"]),
+        show_table(pd.DataFrame([{"Việc": k, "Trạng thái": {"done": "✅ xong", "part": "🟡 một phần", "todo": "⚪ chưa"}.get(v["s"], v["s"]),
                                   "Ghi chú": v["note"]} for k, v in gd["items"].items()]), "geo-items", hint=False)
         st.caption("Ghi chú gợi ý cho ô notes: " + gd["notes_goi_y"])
         if st.button("Lưu số liệu tháng này", help="Lưu vào du-lieu/geo/ để Claude đọc khi cập nhật checklist"):
@@ -3398,7 +3405,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
             "**3 chu kỳ liên tiếp** để tìm các trang hoặc từ khoá có xu hướng giảm đều đặn về lượt nhấp, lượt hiển thị "
             "hoặc tụt hạng liên tiếp (đã tự động loại trừ trang cố ý noindex và bài mới đăng < 28 ngày).\n\n"
             "**Việc nên làm khi phát hiện trang suy giảm:**\n"
-            "- Mở trang trong `🔎 Hồ sơ trang` để xem từ khoá nào đang mất hiển thị.\n"
+            "- Mở trang trong `Hồ sơ trang` để xem từ khoá nào đang mất hiển thị.\n"
             "- Cập nhật lại nội dung (Content Refresh): bổ sung thông tin mới, ví dụ thực tế, sửa đoạn mở bài và meta description.\n"
             "- Tăng cường link nội bộ từ các bài Cluster liên quan trỏ về trang này, sau đó ghi lại vào **Nhật ký tối ưu SEO** để theo dõi phục hồi."
         )
@@ -3464,7 +3471,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                "Thêm / sửa / xoá từ khoá: khung **Quản lý bộ từ khoá**.",
             tom_tat=f"Nguồn: Search Console tới {last:%d/%m/%Y} · On-page: Quét website" if last else None)
     if not last:
-        st.info("Chưa có dữ liệu Search Console – vào mục 📈 Search Console & GA4 bấm **Cập nhật từ Google**.")
+        st.info("Chưa có dữ liệu Search Console – vào mục Search Console & GA4 bấm **Cập nhật từ Google**.")
         st.stop()
     sets = tk.list_sets()
     paths_all = [""] + cwv_all_pages(site)
@@ -3476,15 +3483,17 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     '<div class="hdr-form-head">'
                     '<span class="hdr-form-step">1</span>'
                     '<span class="hdr-form-title">Tạo bộ từ khoá mới</span>'
-                    '<span class="hdr-form-sub">Đặt tên bộ, chọn quốc gia mục tiêu và mục tiêu vị trí</span>'
+                    '<span class="hdr-form-sub">Đặt tên bộ, chọn quốc gia mục tiêu, mục tiêu vị trí và chỉ số chính</span>'
                     '</div>'
                 )
-                c1, c2, c3 = st.columns([2.2, 2.4, 1.4])
+                c1, c2, c3, c4_cs = st.columns([2.2, 2.0, 1.2, 1.4])
                 nb_ten = c1.text_input("Tên bộ", key="tkb-ten", placeholder="vd. Mode – Mỹ & Anh")
                 nb_qg = chon_thi_truong_multi("Thị trường mục tiêu (1 hoặc nhiều quốc gia)", "", "tkb-qg", container=c2)
                 nb_mt = c3.selectbox("Mục tiêu", list(tk.MUC_TIEU), index=1, format_func=tk.MUC_TIEU.get, key="tkb-mt")
+                nb_cs = c4_cs.selectbox("Chỉ số chính", list(tk.CHI_SO_BO), index=0, format_func=tk.CHI_SO_BO.get, key="tkb-cs")
                 if st.button("Tạo bộ", type="primary", disabled=not nb_ten.strip(), key="tkb-tao"):
                     new_id = tk.add_set(nb_ten, nb_qg, nb_mt)
+                    tk.set_chi_so_bo(new_id, nb_cs)
                     dat_chon_id("tkb-chon", new_id, "tkb_chon")
                     dat_chon_id("tkb-sua", new_id, "tkb_sua")
                     st.toast(f"Đã tạo bộ \"{nb_ten}\" – thêm từ khoá ở tab bên cạnh")
@@ -3566,8 +3575,8 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                                                          f"{(' – trang đích ' + page_) if page_ else ''}"))
                         opt_map = {o[1]: o for o in options}
                         pick_s = st.multiselect("Gợi ý", list(opt_map), key=f"tk-sug-{bid}",
-                                                format_func=lambda q: ("🔎 " if opt_map[q][0] == "gsc" else "🎯 ") + opt_map[q][4],
-                                                placeholder="🔎 = đang có lượt hiển thị · 🎯 = từ khoá chiến lược",
+                                                format_func=lambda q: ("[GSC] " if opt_map[q][0] == "gsc" else "[Chiến lược] ") + opt_map[q][4],
+                                                placeholder="[GSC] = đang có lượt hiển thị · [Chiến lược] = từ khoá chiến lược",
                                                 label_visibility="collapsed")
                         if st.button(f"Thêm {len(pick_s)} từ khoá gợi ý đã chọn", disabled=not pick_s, key=f"tk-add-sug-{bid}"):
                             for q in pick_s:
@@ -3663,13 +3672,17 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                             f'<span class="hdr-form-title">Sửa thông tin hoặc xoá bộ từ khoá — {html_escape(eb["ten"])} ({eb["n"]} từ)</span>'
                             '</div>'
                         )
-                        e1, e2, e3 = st.columns([2.2, 2.4, 1.4])
+                        e1, e2, e3, e4_cs = st.columns([2.2, 2.0, 1.2, 1.4])
                         e_ten = e1.text_input("Tên bộ", value=eb["ten"], key=f"tkb-eten-{eid}")
                         e_qg = chon_thi_truong_multi("Thị trường mục tiêu (1 hoặc nhiều quốc gia)", eb["thi_truong"],
                                                      f"tkb-eqg-{eid}", queries=kws_eb, container=e2)
                         e_mt = e3.selectbox("Mục tiêu", list(tk.MUC_TIEU), index=list(tk.MUC_TIEU).index(eb["muc_tieu"])
                                             if eb["muc_tieu"] in tk.MUC_TIEU else 1, format_func=tk.MUC_TIEU.get,
                                             key=f"tkb-emt-{eid}")
+                        cs_eb = eb.get("chi_so_chinh") if tk.hop_le_chi_so_bo(eb.get("chi_so_chinh")) else tk.CHI_SO_BO_MAC_DINH
+                        cs_bo_opts = list(tk.CHI_SO_BO)
+                        e_cs = e4_cs.selectbox("Chỉ số chính", cs_bo_opts, index=cs_bo_opts.index(cs_eb),
+                                               format_func=tk.CHI_SO_BO.get, key=f"tkb-ecs-{eid}")
                         goi_y_qg = tk.goi_y_quoc_gia_bo(eid, last - timedelta(days=27), last)
                         cur_qgs = set(tt.parse_codes(e_qg))
                         new_qgs = [(c_, imp_, clk_) for c_, imp_, clk_ in goi_y_qg if c_ not in cur_qgs and imp_ > 0]
@@ -3679,6 +3692,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                         s1, s_sync, s2 = st.columns([1.2, 2.0, 2.6])
                         if s1.button("Lưu", type="primary", key=f"tkb-luu-{eid}"):
                             tk.update_set(eid, e_ten, e_qg, e_mt)
+                            tk.set_chi_so_bo(eid, e_cs)
                             dat_chon_id("tkb-sua", eid, "tkb_sua")
                             dat_chon_id("tkb-chon", eid, "tkb_chon")
                             st.session_state[f"tkb-sua-msg-{eid}"] = f"Đã cập nhật bộ **{e_ten}**"
@@ -3709,7 +3723,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
     op_all, op_bo = [], {}                    # kết quả on-page các bộ đang hiển thị (gộp cặp trùng) – vẽ ở phần cuối trang
     if any(b["thi_truong"] for b in sets_hien_thi):
         if not tt.co_du_lieu():
-            st.warning("Chưa có dữ liệu theo quốc gia – vào 📈 Search Console & GA4 bấm **Cập nhật từ Google** một lần.")
+            st.warning("Chưa có dữ liệu theo quốc gia – vào Search Console & GA4 bấm **Cập nhật từ Google** một lần.")
         huong_dan(QG_NOTE)
     for bo in sets_hien_thi:
         kws_b = tk.list_keywords(bo["id"])
@@ -3733,17 +3747,46 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                 if r_["path"] and (r_["tu_khoa"], r_["path"]) not in {(x["tu_khoa"], x["path"]) for x in op_all}:
                     op_all.append(r_)
                     op_bo[r_["tu_khoa"]] = bo["ten"]
+        onp_dat_bo = sum(
+            1 for kw_ in [k["tu_khoa"] for k in rows_tk]
+            if onp_list.get(kw_) and any(r_.get("toi_da") and r_.get("diem") == r_.get("toi_da") for r_ in onp_list[kw_])
+        )
+        cs_bo = bo.get("chi_so_chinh") if tk.hop_le_chi_so_bo(bo.get("chi_so_chinh")) else tk.CHI_SO_BO_MAC_DINH
+        hien_thi_bo = tk.get_chi_so_hien_thi_bo(bo)
         with st.container(border=True, key=f"card-bo-{bo['id']}"):
-            hd_tk1, hd_tk2 = st.columns([4.4, 1.4], vertical_alignment="center")
-            hd_tk1.html(f'<div class="hdr-group"><b>{html_escape(bo["ten"])}</b>'
-                        f'<span class="hdr-chip">{tt.ten(bo["thi_truong"])}</span>'
-                        f'<span class="hdr-chip">Mục tiêu: {tk.MUC_TIEU.get(bo["muc_tieu"], bo["muc_tieu"])}</span>'
-                        + (f'<span class="hdr-chip">{nn_tk}: {len(rows_tk)} / {n_bo} từ khoá</span>' if nn_tk != "Cả hai" else "")
-                        + (f'<span class="hdr-chip">⚠️ {len([a for a in al if a["muc_do"] != "thong_tin"])} cảnh báo</span>'
-                           if any(a["muc_do"] != "thong_tin" for a in al) else "") + "</div>")
+            hd_tk1, hd_tk2 = st.columns([4.2, 1.6], vertical_alignment="center")
+            hd_tk1.html(
+                f'<div class="hdr-group"><b>{html_escape(bo["ten"])}</b>'
+                f'<span class="hdr-chip">{tt.ten(bo["thi_truong"])}</span>'
+                f'<span class="hdr-chip">Mục tiêu: {tk.MUC_TIEU.get(bo["muc_tieu"], bo["muc_tieu"])}</span>'
+                f'<span class="hdr-chip">Chỉ số chính: {html_escape(tk.CHI_SO_BO.get(cs_bo, cs_bo))}</span>'
+                + (f'<span class="hdr-chip">{c_["co_so"]} / {sm["n"]} từ khoá có số (GSC)</span>' if rows_tk else "")
+                + (f'<span class="hdr-chip">{nn_tk}: {len(rows_tk)} / {n_bo} từ khoá</span>' if nn_tk != "Cả hai" else "")
+                + (f'<span class="hdr-chip">⚠️ {len([a for a in al if a["muc_do"] != "thong_tin"])} cảnh báo</span>'
+                   if any(a["muc_do"] != "thong_tin" for a in al) else "")
+                + "</div>"
+            )
             cot_hien_thi_bo = tk.get_cot_hien_thi(bo)
-            with hd_tk2.popover("Tuỳ chỉnh cột"):
-                st.markdown("**Chọn các cột hiển thị cố định cho bảng từ khoá này** (tự động nhớ cho các lần mở sau, không bị mất khi đổi kỳ hay tải lại trang):")
+            with hd_tk2.popover("Tuỳ chỉnh chỉ số & cột"):
+                st.markdown("**1. Chọn các chỉ số hiển thị trên 4 thẻ xem nhanh** (tương tự bên Theo dõi URL):")
+                cs_bo_opts = list(tk.CHI_SO_BO)
+                pick_cs_bo = st.selectbox(
+                    "Chỉ số chính (đứng đầu, viền nhấn)",
+                    cs_bo_opts, index=cs_bo_opts.index(cs_bo),
+                    format_func=tk.CHI_SO_BO.get, key=f"tk-pop-cs-{bo['id']}"
+                )
+                other_bo_opts = [k for k in cs_bo_opts if k != pick_cs_bo]
+                default_bo_others = [k for k in hien_thi_bo if k != pick_cs_bo and k in other_bo_opts]
+                if len(default_bo_others) < 3:
+                    for k_ in tk.mac_dinh_hien_thi_bo(pick_cs_bo):
+                        if k_ != pick_cs_bo and k_ not in default_bo_others and k_ in other_bo_opts:
+                            default_bo_others.append(k_)
+                pick_bo_others = st.multiselect(
+                    "Các chỉ số theo dõi thêm (chọn ít nhất 3 để đủ 4 thẻ xem nhanh)",
+                    other_bo_opts, default=default_bo_others,
+                    format_func=tk.CHI_SO_BO.get, key=f"tk-pop-ht-{bo['id']}"
+                )
+                st.markdown("**2. Chọn các cột hiển thị cố định trong bảng chi tiết:**")
                 selectable_cols = [c for c in tk.COT_BANG_TU_KHOA if c != "Từ khoá"]
                 default_cols_bo = [c for c in cot_hien_thi_bo if c in selectable_cols]
                 pick_cols_bo = st.multiselect(
@@ -3751,13 +3794,17 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     selectable_cols, default=default_cols_bo, key=f"tk-pop-cols-{bo['id']}"
                 )
                 pc1, pc2 = st.columns(2)
-                if pc1.button("Lưu cột hiển thị", type="primary", key=f"tk-pop-save-{bo['id']}"):
+                if pc1.button("Lưu hiển thị bộ này", type="primary", key=f"tk-pop-save-{bo['id']}"):
+                    tk.set_chi_so_bo(bo["id"], pick_cs_bo)
+                    tk.set_chi_so_hien_thi_bo(bo["id"], [pick_cs_bo] + pick_bo_others)
                     tk.set_cot_hien_thi(bo["id"], ["Từ khoá"] + pick_cols_bo)
-                    st.toast(f"Đã lưu cấu hình cột cho bộ \"{bo['ten']}\"")
+                    st.toast(f"Đã lưu cấu hình hiển thị cho bộ \"{bo['ten']}\"")
                     st.rerun()
-                if pc2.button("Hiện tất cả cột", key=f"tk-pop-reset-{bo['id']}"):
+                if pc2.button("Khôi phục mặc định", key=f"tk-pop-reset-{bo['id']}"):
+                    tk.set_chi_so_bo(bo["id"], tk.CHI_SO_BO_MAC_DINH)
+                    tk.set_chi_so_hien_thi_bo(bo["id"], [])
                     tk.set_cot_hien_thi(bo["id"], tk.COT_BANG_TU_KHOA)
-                    st.toast(f"Đã khôi phục toàn bộ cột cho bộ \"{bo['ten']}\"")
+                    st.toast(f"Đã khôi phục mặc định cho bộ \"{bo['ten']}\"")
                     st.rerun()
             if not kws_b:
                 st.caption("Bộ chưa có từ khoá – thêm ở Quản lý bộ từ khoá › Thêm / sửa / xoá từ khoá.")
@@ -3765,24 +3812,72 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             if not rows_tk:
                 st.caption(f"Bộ không có từ khoá nào có trang {nn_tk} – đổi công tắc Ngôn ngữ trang ở khung kỳ phía trên.")
                 continue
-            m = st.columns(5)
-            m[0].metric("Có số / tổng", f"{c_['co_so']} / {sm['n']}",
-                        help="Từ khoá có lượt hiển thị trong kỳ (từ khoá quá ít lượt tìm thì Google ẩn)")
-            m[1].metric(f"Đạt top {bo['muc_tieu']}", c_["dat"], delta=doi(c_["dat"], p_["dat"] if prev else None),
-                        help=f"Số từ khoá có vị trí TB ≤ {bo['muc_tieu']} (mục tiêu của bộ).")
-            m[2].metric("Top 3", c_["top3"], delta=doi(c_["top3"], p_["top3"] if prev else None))
-            vt_metric(m[3], "Vị trí TB", f"{c_['vi_tri']:.1f}" if c_["vi_tri"] else "–", c_["vi_tri"],
-                      p_["vi_tri"] if prev else None)
-            m[4].metric("Lượt nhấp", c_["clicks"], delta=doi(c_["clicks"], p_["clicks"] if prev else None))
+            the_bo = {
+                "dat": lambda col: col.metric(
+                    f"Đạt top {bo['muc_tieu']}", f"{c_['dat']} / {sm['n']}",
+                    delta=doi(c_["dat"], p_["dat"] if prev else None),
+                    help=f"Nguồn: Search Console. Số từ khoá có vị trí TB ≤ {bo['muc_tieu']} (mục tiêu của bộ).",
+                ),
+                "vi_tri": lambda col: vt_metric(
+                    col, "Vị trí TB", f"{c_['vi_tri']:.1f}" if c_["vi_tri"] else "–",
+                    c_["vi_tri"], p_["vi_tri"] if prev else None,
+                    help="Nguồn: Search Console. " + VT_HELP,
+                ),
+                "clicks": lambda col: col.metric(
+                    "Lượt nhấp", f"{c_['clicks']:,}",
+                    delta=doi(c_["clicks"], p_["clicks"] if prev else None),
+                    help="Nguồn: Search Console. Tổng lượt nhấp của các từ khoá trong bộ.",
+                ),
+                "impressions": lambda col: col.metric(
+                    "Lượt hiển thị", f"{c_['impressions']:,}",
+                    delta=doi(c_["impressions"], p_["impressions"] if prev else None),
+                    help="Nguồn: Search Console. Tổng lượt hiển thị của các từ khoá trong bộ.",
+                ),
+                "ctr": lambda col: col.metric(
+                    "CTR %", f"{c_['ctr']:.1f}%",
+                    delta=f"{c_['ctr'] - p_['ctr']:+.1f} điểm %" if (prev and p_.get("impressions")) else None,
+                    help="Nguồn: Search Console. Tỷ lệ nhấp = Lượt nhấp / Lượt hiển thị.",
+                ),
+                "top3": lambda col: col.metric(
+                    "Top 3", f"{c_['top3']} / {sm['n']}",
+                    delta=doi(c_["top3"], p_["top3"] if prev else None),
+                    help="Nguồn: Search Console. Số từ khoá có vị trí TB trong Top 1–3.",
+                ),
+                "top10": lambda col: col.metric(
+                    "Top 10 (Trang 1)", f"{c_['top10']} / {sm['n']}",
+                    delta=doi(c_["top10"], p_["top10"] if prev else None),
+                    help="Nguồn: Search Console. Số từ khoá có vị trí TB trong Top 1–10.",
+                ),
+                "co_so": lambda col: col.metric(
+                    "Có số / tổng", f"{c_['co_so']} / {sm['n']}",
+                    delta=doi(c_["co_so"], p_["co_so"] if prev else None),
+                    help="Nguồn: Search Console. Số từ khoá có lượt hiển thị trong kỳ (từ khoá quá ít lượt tìm thì Google ẩn).",
+                ),
+                "dung_trang": lambda col: col.metric(
+                    "Đúng trang đích", f"{c_['dung_trang']} / {sm.get('co_trang_dich') or sm['n']}",
+                    delta=doi(c_["dung_trang"], p_["dung_trang"] if prev else None),
+                    help="Nguồn: Search Console. Số từ khoá đang được Google xếp hạng đúng vào URL đích đã gắn.",
+                ),
+                "onpage_dat": lambda col: col.metric(
+                    "Chuẩn On-page (6/6)", f"{onp_dat_bo} / {sm['n']}",
+                    help="Nguồn: Quét website. Số từ khoá đạt tối đa 6/6 điểm On-page trên trang đích.",
+                ),
+            }
+            quick_4_bo = [k for k in (hien_thi_bo + [k for k in tk.mac_dinh_hien_thi_bo(cs_bo) if k not in hien_thi_bo]) if k in the_bo][:4]
+            m = st.columns(4)
+            with m[0].container(key=f"card-cs-tk-{bo['id']}"):
+                the_bo[quick_4_bo[0]](st)
+            for col, k_ in zip(m[1:], quick_4_bo[1:4]):
+                the_bo[k_](col)
 
             def trend(k):
                 a, b = k["cur"]["position"], k["prev"].get("position")
                 if a is None:
                     return "⚪ chưa có số"
                 if b is None:
-                    return "🆕 mới có số"
+                    return "🔵 mới có số"
                 d = b - a
-                return "⬆️ lên" if d >= 1 else ("⬇️ xuống" if d <= -1 else "➖ giữ")
+                return "↑ lên" if d >= 1 else ("↓ xuống" if d <= -1 else "– giữ")
 
             def _fmt_urls_gsc(k):
                 pds = k["cur"].get("pages_detail") or []
@@ -3810,6 +3905,22 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     return op.nhan_diem(rs[0])
                 return " · ".join(f"{op.nhan_diem(r)} ({r['path']})" for r in rs)
 
+            khoa_sx_bo = {
+                "clicks": lambda k: (-k["cur"]["clicks"], -k["cur"]["impressions"]),
+                "impressions": lambda k: (-k["cur"]["impressions"], -k["cur"]["clicks"]),
+                "ctr": lambda k: (-((k["cur"]["clicks"] / k["cur"]["impressions"]) if k["cur"]["impressions"] else 0.0), -k["cur"]["impressions"]),
+                "vi_tri": lambda k: (k["cur"]["position"] or 999, -k["cur"]["impressions"]),
+                "dat": lambda k: (0 if (k["cur"]["position"] and k["cur"]["position"] <= bo["muc_tieu"]) else 1, k["cur"]["position"] or 999),
+                "top3": lambda k: (0 if (k["cur"]["position"] and k["cur"]["position"] <= 3) else 1, k["cur"]["position"] or 999),
+                "top10": lambda k: (0 if (k["cur"]["position"] and k["cur"]["position"] <= 10) else 1, k["cur"]["position"] or 999),
+                "co_so": lambda k: (0 if k["cur"]["position"] else 1, -k["cur"]["impressions"]),
+                "dung_trang": lambda k: (0 if _fmt_dung_trang(k) == "✅" else 1, k["cur"]["position"] or 999),
+                "onpage_dat": lambda k: (
+                    -(max((r_.get("diem", 0) for r_ in (onp_list.get(k["tu_khoa"]) or [])), default=-1)),
+                    k["cur"]["position"] or 999,
+                ),
+            }.get(cs_bo, lambda k: (k["cur"]["position"] or 999, -k["cur"]["impressions"]))
+
             with st.expander(f"Xem {sm['n']} từ khoá" + (f" · {len(al)} cảnh báo / ghi nhận" if al else ""), key=f"exp-tk-tbl-{bo['id']}"):
                 full_tk_df = so_hoa(pd.DataFrame([{
                     "Từ khoá": k["tu_khoa"],
@@ -3818,6 +3929,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     "Xu hướng": trend(k),
                     "Đạt": "✅" if k["cur"]["position"] and k["cur"]["position"] <= bo["muc_tieu"] else "",
                     "Lượt nhấp": k["cur"]["clicks"], "Lượt hiển thị": k["cur"]["impressions"],
+                    "CTR %": round(k["cur"]["clicks"] / k["cur"]["impressions"] * 100, 1) if k["cur"]["impressions"] else None,
                     "Số URL (GSC)": k["cur"].get("so_url") or None,
                     "Google xếp trang": k["cur"]["top_page"],
                     "Các URL xếp hạng (GSC)": _fmt_urls_gsc(k),
@@ -3825,13 +3937,14 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     "Đúng trang": _fmt_dung_trang(k),
                     "On-page": _fmt_onpage(k["tu_khoa"]),
                     "Khớp": tk.KIEU_KHOP[k["kieu"]], "Cách tìm khớp": ", ".join(k["cur"]["queries"][:8]),
-                } for k in rows_tk]), ["Vị trí", "Kỳ trước", "Số URL (GSC)"])
+                } for k in sorted(rows_tk, key=khoa_sx_bo)]), ["Vị trí", "Kỳ trước", "CTR %", "Số URL (GSC)"])
                 cols_keep = [c for c in cot_hien_thi_bo if c in full_tk_df.columns]
                 show_table(
                     full_tk_df[cols_keep] if cols_keep else full_tk_df,
                     f"tk-tbl-{bo['id']}",
                     column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
                                    "Kỳ trước": st.column_config.NumberColumn(format="%.1f"),
+                                   "CTR %": st.column_config.NumberColumn(format="%.1f"),
                                    "Các URL xếp hạng (GSC)": st.column_config.TextColumn(width="large")})
                 multi_kws = [k for k in rows_tk if (k["cur"].get("so_url") or 0) > 1]
                 if multi_kws:
@@ -3863,7 +3976,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             "(EN đang tạm gác – không đưa vào việc cần làm). Bấm một dòng để xem đủ nội dung; chọn từ khoá bên dưới để xem "
             "từng mục và việc nên làm.")
         if not op_run:
-            st.info("Chưa có lần quét toàn site nào – vào 🔍 Quét & lịch sử để quét.")
+            st.info("Chưa có lần quét toàn site nào – vào Quét & lịch sử để quét.")
         elif not op_all:
             st.caption("Chưa có từ khoá nào có trang đích (đặt trang đích ở Quản lý bộ từ khoá, hoặc chờ Google xếp trang).")
         else:
@@ -3908,12 +4021,12 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
     tieu_de("Theo dõi URL & Cụm chủ đề", "Theo dõi từng URL trên Google & GA4, gom theo **Nhóm URL** hoặc xây dựng "
                "**Ma trận Cụm chủ đề (Topic Cluster)** theo chiến lược nội dung riêng.\n\n"
                "- **Nhóm URL**: gom các trang cùng mục đích (vd. Trang bán hàng, Blog), chọn thị trường, mục tiêu vị trí và **4 chỉ số xem nhanh**.\n"
-               "- **Ma trận Cụm chủ đề (Topic Cluster)**: thiết kế cho **30+ bộ chủ đề**, tách rõ **📌 Bài Pillar**, "
-               "**📂 URL Danh mục (Category)** và **📝 Các bài Cluster**, theo dõi toàn bộ URL, từ khoá, chỉ số theo thời gian "
+               "- **Ma trận Cụm chủ đề (Topic Cluster)**: thiết kế cho **30+ bộ chủ đề**, tách rõ **Bài Pillar**, "
+               "**URL Danh mục (Category)** và **Các bài Cluster**, theo dõi toàn bộ URL, từ khoá, chỉ số theo thời gian "
                "và kiểm tra liên kết nội bộ 2 chiều trong cụm.",
             tom_tat=(f"Nguồn: Search Console tới {last:%d/%m/%Y} · Hành vi & Sự kiện chính: GA4" if last else None))
     if not last:
-        st.info("Chưa có dữ liệu Search Console – vào mục 📈 Search Console & GA4 bấm **Cập nhật từ Google**.")
+        st.info("Chưa có dữ liệu Search Console – vào mục Search Console & GA4 bấm **Cập nhật từ Google**.")
         st.stop()
     groups = tdu.list_groups()
     clusters_all = ccd.list_clusters()
@@ -5127,7 +5240,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
             "- **File HTML độc lập**: Mở trực tiếp trên mọi trình duyệt máy tính / điện thoại không cần cài phần mềm, có sẵn bảng biểu và nút In PDF.\n"
             "- **File PDF chuẩn A4**: Tạo tự động từ bố cục báo cáo, sẵn sàng đính kèm gửi khách hàng / cấp trên.\n"
             "- **File Excel đa sheet**: Mỗi phần được chọn sẽ nằm ở một sheet riêng biệt trong cùng 1 file `.xlsx`.\n"
-            "- **Gửi thẳng qua Email**: Gửi ngay bản báo cáo tổng hợp này (kèm file HTML & PDF) tới danh sách người nhận đã cài trong `⚙️ Cài đặt › Thông báo Email / Telegram`."
+            "- **Gửi thẳng qua Email**: Gửi ngay bản báo cáo tổng hợp này (kèm file HTML & PDF) tới danh sách người nhận đã cài trong `Cài đặt › Thông báo Email / Telegram`."
         )
         g_all_keys = list(xbc.CAC_PHAN_GHEP.keys())
         g_sel_default = [k for k in _gio_bc if k in g_all_keys] or list(xbc.MAC_DINH_GHEP)
@@ -5320,7 +5433,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
         goto_kw = {"vd-lv": [lv]}
         if run_id:
             goto_kw["vd-run"] = run_id
-        if st.button(f"Mở trang báo cáo chi tiết (🧩 Website › Vấn đề – {MUC_DO_TEN[lv]}) →",
+        if st.button(f"Mở trang báo cáo chi tiết (Website › Vấn đề – {MUC_DO_TEN[lv]}) →",
                      type="primary", width="stretch", key=f"bc-dlg-goto-{run_id}-{lv}"):
             st.session_state["_goto_pending"] = ("🧩 Vấn đề", goto_kw)
             st.rerun()
@@ -5361,7 +5474,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
                           help="Bấm vào thẻ này để mở popup xem nhanh các vấn đề và chuyển tới trang báo cáo chi tiết.")
                 if st.button(f"Xem nhanh {MUC_DO_TEN[lv]}", key=f"bclvbtn-{rep_id}-{lv}"):
                     bc_issues_dialog(q_info, lv, ky_txt)
-        st.caption("💡 Bấm vào thẻ **🔴 Lỗi**, **🟡 Cảnh báo** hoặc **🔵 Ghi nhận** ở trên để mở popup xem nhanh vấn đề & chuyển tới trang chi tiết.")
+        st.caption("Bấm vào thẻ **🔴 Lỗi**, **🟡 Cảnh báo** hoặc **🔵 Ghi nhận** ở trên để mở popup xem nhanh vấn đề & chuyển tới trang chi tiết.")
 
     if rep["loai"] == "ngay":
         q = d.get("quet")
@@ -5943,7 +6056,7 @@ else:
                     ("luu_tru", "sau_do"): (lt.get("sau_do"), sau)}, [], "luu-tru")
         n_xoa = len(store.prune_plan({"giu_moi_ban_ngay": int(giu), "sau_do": sau}))
         st.caption(f"Theo quy tắc đang chọn, lần dọn tới sẽ xoá **{n_xoa}** bản quét" +
-                   (" (xem trước ở 🔍 Quét & lịch sử › Dọn theo quy tắc lưu trữ)." if n_xoa else "."))
+                   (" (xem trước ở Quét & lịch sử › Dọn theo quy tắc lưu trữ)." if n_xoa else "."))
         c1, _ = st.columns([1, 3])
         if c1.button("Mở thư mục báo cáo", width="stretch"):
             REPORT_DIR.mkdir(exist_ok=True)
@@ -6094,7 +6207,7 @@ else:
             sample_entry = hist_td[0] if hist_td else {"bat_dau": datetime.now().isoformat(timespec="seconds"), "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": [{"ten": "Kiểm tra Telegram", "ket_qua": "ok", "tom_tat": "Kết nối Telegram hoạt động tốt"}]}
             _, _, _, txt_b = tb.tao_noi_dung_tu_dong(sample_entry, cfg=tmp_cfg)
             with st.spinner("Đang gửi thử tin nhắn Telegram…"):
-                ok_tg, msg_tg = tb.gui_telegram(f"🧪 <b>[Gửi thử]</b>\n{txt_b}", cfg=tmp_cfg)
+                ok_tg, msg_tg = tb.gui_telegram(f"<b>[Gửi thử]</b>\n{txt_b}", cfg=tmp_cfg)
             if ok_tg:
                 st.success(msg_tg)
             else:

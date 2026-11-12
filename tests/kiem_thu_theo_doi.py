@@ -140,6 +140,15 @@ expect(hdr_row["clicks"] == 7 and hdr_row["impressions"] == 160 and hdr_row["so_
 expect([p["page"] for p in hdr_row["pages_detail"]] == ["/en/", "/en/products/"],
        "1 từ khoá dẫn tới nhiều URL: lưu đầy đủ danh sách URL xếp hạng kèm số liệu từng URL")
 
+tk.set_chi_so_bo(b_multi, "clicks")
+tk.set_chi_so_hien_thi_bo(b_multi, ["clicks", "ctr", "impressions", "dung_trang"])
+b_info = next(x for x in tk.list_sets() if x["id"] == b_multi)
+expect(b_info["chi_so_chinh"] == "clicks" and tk.get_chi_so_hien_thi_bo(b_info) == ["clicks", "ctr", "impressions", "dung_trang"],
+       "lưu và đọc đúng 4 chỉ số tuỳ chỉnh (chỉ số chính đứng đầu) của bộ từ khoá")
+sm_multi = tk.tom_tat_bo(st_multi, 10)
+expect(abs(sm_multi["cur"]["ctr"] - 7 / 160 * 100.0) < 1e-6 and "dung_trang" in sm_multi["cur"],
+       "tom_tat_bo tính đầy đủ CTR % và số từ khoá đúng trang đích")
+
 if __name__ == "__main__":
     print(f"\n{'TẤT CẢ ĐẠT' if not failures else f'{failures} MỤC KHÔNG ĐẠT'}")
     sys.exit(1 if failures else 0)

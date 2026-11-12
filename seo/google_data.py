@@ -239,7 +239,7 @@ def analyze(data, cfg, crawl_run=None):
                 f"Lượt nhấp từ Google giảm {_fmt_pct(_pct(c, c0))} ({c0} → {c})",
                 f"Hiển thị {r['impressions_truoc']} → {r['impressions']} · vị trí TB "
                 f"{(r['position_truoc'] or 0):.1f} → {(r['position'] or 0):.1f}. "
-                "Xem tab Từ khoá của trang này để biết từ khoá nào mất; đối chiếu mục 🔄 So sánh 2 lần quét (title/meta/noindex có đổi không).")
+                "Xem tab Từ khoá của trang này để biết từ khoá nào mất; đối chiếu mục So sánh 2 lần quét (title/meta/noindex có đổi không).")
         if p in old_urls and r["impressions"] > 0:
             add(p, THONG_TIN, "Index", "gsc-url-cu",
                 f"URL cũ vẫn có {r['impressions']} lượt hiển thị (đã 301 → {old_urls[p]})",

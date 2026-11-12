@@ -61,7 +61,7 @@ def _retry_busy(fn, log, wait_min=30):
         except BusyError as e:
             if time.time() > deadline:
                 raise
-            log(f"  ⏳ {e} – thử lại sau 2 phút")
+            log(f"  {e} – thử lại sau 2 phút")
             time.sleep(120)
 
 
@@ -190,7 +190,7 @@ def run(jobs=None, today=None, log=print):
         old = store.prune_plan(cfg.get("luu_tru"))
         if old:
             store.delete_runs([r["id"] for r in old])
-            log(f"🧹 Đã dọn {len(old)} bản quét cũ theo quy tắc lưu trữ")
+            log(f"Đã dọn {len(old)} bản quét cũ theo quy tắc lưu trữ")
     except Exception as e:  # noqa: BLE001
         log(f"Dọn bản quét cũ lỗi: {e}")
     entry = {"bat_dau": started, "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": results}

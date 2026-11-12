@@ -258,7 +258,7 @@ def index_table(run):
     rows = []
     for r in run["results"]:
         if "loi" in r:
-            rows.append({"URL": r["path"], "Trạng thái": "❔ Không kiểm tra được", "Google ghi": r["loi"][:200]})
+            rows.append({"URL": r["path"], "Trạng thái": "⚪ Không kiểm tra được", "Google ghi": r["loi"][:200]})
             continue
         gcan = r.get("google_canonical") or ""
         rows.append({"URL": r["path"], "Trạng thái": INDEX_TEN.get(r.get("verdict"), r.get("verdict") or ""),

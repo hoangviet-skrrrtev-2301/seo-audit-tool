@@ -274,11 +274,26 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   position: relative; z-index: 3;
 }
 
-/* Theo dõi URL: chỉ số chính của nhóm (key card-cs-…) – nhấn nhẹ bằng màu thương hiệu */
+/* Khung 4 thẻ chỉ số xem nhanh của Bộ từ khoá (card-bo-), Nhóm URL (card-urlg-) & Cụm chủ đề (card-tc-detail-) đồng bộ 100% */
+[class*="st-key-card-bo-"] [data-testid="stMetric"],
+[class*="st-key-card-urlg-"] [data-testid="stMetric"],
+[class*="st-key-card-tc-detail-"] [data-testid="stMetric"] {
+  border: 1px solid var(--hdr-line) !important;
+  border-top: 2.5px solid var(--hdr-accent-line) !important;
+  background: var(--hdr-filter) !important;
+  border-radius: 10px !important;
+  min-height: 104px !important;
+  padding: .6rem .8rem !important;
+}
+
+/* Chỉ số chính đứng đầu của Bộ từ khoá / Nhóm URL / Cụm chủ đề (key card-cs-…) – nổi bật bằng màu nhấn thương hiệu */
 [class*="st-key-card-cs-"] [data-testid="stMetric"] {
   border: 1.5px solid var(--hdr-accent) !important;
+  border-top: 3px solid var(--hdr-accent) !important;
   background: var(--hdr-accent-soft) !important;
-  min-height: 104px;
+  border-radius: 10px !important;
+  min-height: 104px !important;
+  padding: .6rem .8rem !important;
 }
 
 /* Expander thu gọn */
