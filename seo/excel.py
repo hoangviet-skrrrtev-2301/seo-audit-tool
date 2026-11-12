@@ -28,15 +28,15 @@ def pages_table(run):
             "Meta description": r.get("meta_description") or "",
             "Độ dài meta": len(r.get("meta_description") or ""),
             "H1": " | ".join(r.get("h1", [])),
-            "Số H2": r.get("h2_count", ""),
+            "Số H2": r.get("h2_count"),
             "Canonical": urlparse(r["canonical"]).path if r.get("canonical") else "",
             "Hreflang": ", ".join(sorted((r.get("hreflang") or {}).keys())),
-            "Số từ": r.get("so_tu", ""),
+            "Số từ": r.get("so_tu"),
             "Schema": ", ".join(r.get("schema_types", [])),
             "Ảnh": len(r.get("images", [])),
             "Ảnh thiếu alt": sum(1 for i in r.get("images", []) if not i["co_alt"]),
             "Link nội bộ (ra)": len(r.get("internal_links", [])),
-            "Link trỏ tới (vào)": r.get("link_tro_toi", ""),
+            "Link trỏ tới (vào)": r.get("link_tro_toi"),
             "Link ra ngoài": len(r.get("external_links", [])),
             "og:image": "có" if r.get("og_image") else ("" if "title" not in r else "THIẾU"),
             "Phản hồi (ms)": r.get("ms"),
@@ -71,7 +71,7 @@ def images_table(run):
                 u_info["lcp_lazy"] = True
     rows = []
     for u, d in run.get("images", {}).items():
-        kb = round(d["bytes"] / 1024) if d.get("bytes") else ""
+        kb = round(d["bytes"] / 1024) if d.get("bytes") else None
         ctype = d.get("type") or ""
         p_low = urlparse(u).path.lower()
         u_info = usage.get(u, {"pages": [], "no_alt": 0, "no_dim": 0, "lcp_lazy": False})

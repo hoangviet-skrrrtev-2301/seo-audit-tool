@@ -1127,23 +1127,33 @@ def trang_urls_multi(val):
     return out
 
 
-def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False):
+pd.set_option("styler.render.max_elements", 200000)
+
+
+def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False, format_map=None):
     """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới."""
-    if df is None or df.empty:
+    raw_df = df.data if hasattr(df, "data") and isinstance(df.data, pd.DataFrame) else df
+    if raw_df is None or raw_df.empty:
         st.caption(f"✓ {empty}")
         return None
-    kw = {"width": "stretch", "hide_index": True, "column_config": column_config, "on_select": "rerun",
+    col_cfg = dict(column_config or {})
+    if format_map and isinstance(raw_df, pd.DataFrame):
+        for col_name in format_map:
+            if col_name in raw_df.columns and col_name not in col_cfg:
+                col_cfg[col_name] = st.column_config.NumberColumn(alignment="left")
+    kw = {"width": "stretch", "hide_index": True, "column_config": col_cfg or None, "on_select": "rerun",
           "selection_mode": ["single-row", "single-cell"], "key": f"tbl-{key}"}
     if height:
         kw["height"] = height
-    elif len(df) > 12:
-        kw["height"] = min(40 + 35 * len(df), 520)
-    ev = st.dataframe(df, **kw)
+    elif len(raw_df) > 12:
+        kw["height"] = min(40 + 35 * len(raw_df), 520)
+    disp_df = raw_df.style.format(format_map, na_rep="–") if (format_map and isinstance(df, pd.DataFrame)) else df
+    ev = st.dataframe(disp_df, **kw)
     sel = getattr(ev, "selection", None)
     # bấm ô vuông đầu dòng (rows) hoặc bấm vào bất kỳ ô nào (cells) đều mở dòng đó
     rows = list(getattr(sel, "rows", None) or []) or [c[0] for c in (getattr(sel, "cells", None) or [])]
-    if rows and rows[0] < len(df):
-        rec = df.iloc[rows[0]]
+    if rows and rows[0] < len(raw_df):
+        rec = raw_df.iloc[rows[0]]
         if return_selected:
             return rec
         with st.container(border=True, key=f"card-row-{key}"):
@@ -1158,15 +1168,18 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
             else:
                 st.caption("Nội dung đầy đủ của dòng đang chọn")
             for col, val in rec.items():
-                if val is None or (isinstance(val, float) and pd.isna(val)) or str(val).strip() == "":
+                if val is None or (isinstance(val, (float, pd.Timestamp)) and pd.isna(val)) or str(val).strip() == "":
                     continue
                 multi_u = trang_urls_multi(val)
                 if multi_u:  # 1 hoặc nhiều đường dẫn / URL của site → bấm mở từng trang đích (tab mới)
                     links_md = "  ·  ".join(f"[{md_escape(lbl_u)} ↗]({full_u})" for lbl_u, full_u in multi_u)
                     st.markdown(f"**{md_escape(col)}:** {links_md}")
                     continue
-                text = md_escape(val).replace("\n", "  \n")
-                long = "\n" in str(val) or len(str(val)) > 90
+                disp_val = format_map[col](val) if (format_map and col in format_map) else (
+                    val.strftime("%d/%m/%Y %H:%M") if isinstance(val, pd.Timestamp) else val
+                )
+                text = md_escape(disp_val).replace("\n", "  \n")
+                long = "\n" in str(disp_val) or len(str(disp_val)) > 90
                 st.markdown(f"**{md_escape(col)}:**  \n{text}" if long else f"**{md_escape(col)}:** {text}")
     elif hint:
         st.caption("Bấm vào ô để xem đủ nội dung dòng.")
@@ -1348,21 +1361,25 @@ def _cs_bang_nhom(rows, so, extra=None):
     for r in rows:
         d = {"Nhóm": r["nhom"], "Lượt nhấp": r["clicks"]}
         if so:
-            d["± nhấp"] = f"{r['chenh_nhap']:+d}"
+            d["± nhấp"] = r["chenh_nhap"]
         d["Lượt hiển thị"] = r["impressions"]
         if so:
-            d["± hiển thị"] = f"{r['chenh_hien_thi']:+d}"
-        d["CTR"] = f"{r['ctr'] * 100:.1f}%"
-        d["Vị trí TB"] = _vt(r["position"])
+            d["± hiển thị"] = r["chenh_hien_thi"]
+        d["CTR"] = round(r["ctr"] * 100, 1)
+        d["Vị trí TB"] = round(r["position"], 1) if r["position"] else None
         d["Tỉ trọng hiển thị"] = round(r["ti_trong_hien_thi"] * 100, 1)
         d["Tỉ trọng nhấp"] = round(r["ti_trong_nhap"] * 100, 1)
         for col, k in (extra or {}).items():
             d[col] = r.get(k)
         out.append(d)
-    return pd.DataFrame(out)
+    return so_hoa(pd.DataFrame(out), ["± nhấp", "± hiển thị", "CTR", "Vị trí TB"])
 
 
-CS_COLS = {"Tỉ trọng hiển thị": st.column_config.ProgressColumn(format="%.0f%%", min_value=0, max_value=100),
+CS_COLS = {"± nhấp": st.column_config.NumberColumn(format="%+d"),
+           "± hiển thị": st.column_config.NumberColumn(format="%+d"),
+           "CTR": st.column_config.NumberColumn(format="%.1f%%"),
+           "Vị trí TB": st.column_config.NumberColumn(format="%.1f"),
+           "Tỉ trọng hiển thị": st.column_config.ProgressColumn(format="%.0f%%", min_value=0, max_value=100),
            "Tỉ trọng nhấp": st.column_config.ProgressColumn(format="%.0f%%", min_value=0, max_value=100)}
 
 
@@ -1422,9 +1439,12 @@ def xem_chuyen_sau(cur, prev, gc):
                 x = p.get(dev) or {"clicks": 0, "impressions": 0, "position": None}
                 d[f"{short} nhấp"] = x["clicks"]
                 d[f"{short} hiển thị"] = x["impressions"]
-                d[f"{short} vị trí"] = _vt(x["position"])
+                d[f"{short} vị trí"] = round(x["position"], 1) if x["position"] else None
             rows.append(d)
-        show_table(pd.DataFrame(rows), "cs-tb-trang", empty="Chưa có trang nào trong kỳ.")
+        show_table(so_hoa(pd.DataFrame(rows), ["Điện thoại vị trí", "Máy tính vị trí"]), "cs-tb-trang",
+                   column_config={"Điện thoại vị trí": st.column_config.NumberColumn(format="%.1f"),
+                                  "Máy tính vị trí": st.column_config.NumberColumn(format="%.1f")},
+                   empty="Chưa có trang nào trong kỳ.")
     elif xem == cs.CACH_XEM[2]:
         r = cs.ngon_ngu(cur, prev)
         if not r["co_du_lieu"]:
@@ -1447,9 +1467,11 @@ def xem_chuyen_sau(cur, prev, gc):
                               (c2, "brand", "Từ khoá thương hiệu")):
             with col:
                 st.markdown(f"**{title}**")
-                show_table(pd.DataFrame([{"Từ khoá": q["query"], "Nhấp": q["clicks"], "Hiển thị": q["impressions"],
-                                          "Vị trí TB": _vt(q["position"])}
-                                         for q in r["top"][k]]), f"cs-th-{k}", empty="Không có từ khoá nào.", hint=False)
+                show_table(so_hoa(pd.DataFrame([{"Từ khoá": q["query"], "Nhấp": q["clicks"], "Hiển thị": q["impressions"],
+                                                 "Vị trí TB": round(q["position"], 1) if q["position"] else None}
+                                                for q in r["top"][k]]), ["Vị trí TB"]),
+                           f"cs-th-{k}", column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
+                           empty="Không có từ khoá nào.", hint=False)
     else:
         r = cs.trang_khach(cur, min_impr=gc["luot_hien_thi_toi_thieu"])
         if not r["co_du_lieu"]:
@@ -1466,11 +1488,13 @@ def xem_chuyen_sau(cur, prev, gc):
         chon = st.pills("Nhóm trang", opts, selection_mode="multi", wrap=True, key="cs-nhom-trang",
                         default=[o for o in opts if o != cs.NHOM_TRANG["it"]])
         rows = [{"Trang": x["path"], "Nhóm": x["ten_nhom"], "Lượt hiển thị": x["impressions"], "Lượt nhấp": x["clicks"],
-                 "Vị trí TB": _vt(x["position"]),
+                 "Vị trí TB": round(x["position"], 1) if x["position"] else None,
                  "Phiên từ Google (GA4)": x["phien_ga4"], "Phiên tương tác": x["phien_tuong_tac"],
                  "Sự kiện chính": x["su_kien_chinh"]}
                 for x in r["rows"] if x["ten_nhom"] in (chon or [])]
-        show_table(pd.DataFrame(rows), "cs-trang", empty="Chọn ít nhất một nhóm trang.")
+        show_table(so_hoa(pd.DataFrame(rows), ["Vị trí TB"]), "cs-trang",
+                   column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
+                   empty="Chọn ít nhất một nhóm trang.")
 
 
 @st.dialog("Báo cáo nhanh", width="large")
@@ -2523,7 +2547,7 @@ elif page in ("📋 Kết quả chi tiết", "Kết quả chi tiết", "Chi ti�
             st.markdown(f"**File CSS / JS của site** ({len(res)} file)")
             show_table(pd.DataFrame([{
                 "File": urlparse(u).path + (("?" + urlparse(u).query) if urlparse(u).query else ""),
-                "Loại": i["kind"].upper(), "Mã": i["status"], "KB": round(i["bytes"] / 1024) if i["bytes"] else "",
+                "Loại": i["kind"].upper(), "Mã": i["status"], "KB": round(i["bytes"] / 1024) if i["bytes"] else None,
                 "Số trang dùng": used.get(u, 0),
                 "Đánh giá": "❌ lỗi" if (i["status"] == 0 or i["status"] >= 400) else "✅",
             } for u, i in sorted(res.items(), key=lambda kv: -kv[1]["bytes"])]), "res", empty="Không có file CSS/JS.")
@@ -3089,12 +3113,47 @@ elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)"):
              if (not cf_loai or loai_trang(r["path"]) in cf_loai) and (not cf_lang or ngon_ngu(r["path"]) in cf_lang)
              and (not cf_dev or r["thiet_bi"] in cf_dev) and (not cf_qp or cf_qp.lower() in r["path"].lower())
              and (not cf_rate or ("loi" not in r and worst_rating(r) in cf_rate))]
-    tdf = cwv_table({"results": res_f})
-    if not tdf.empty:
-        tdf.insert(2, "Đo lúc", [fmt_time(r["_luc"]) for r in res_f])
+
+    def _cwv_fmt_fn(m):
+        def _f(v):
+            if v is None or pd.isna(v):
+                return "–"
+            rt = rate(m, v)
+            return fmt(m, v) + (f"  {DANH_GIA[rt]}" if rt else "")
+        return _f
+
+    cwv_rows, cwv_fmt_map = [], {}
+    has_luc = any(r.get("_luc") for r in res_f)
+    has_field = any(r.get("thuc_te_trang") for r in res_f if "loi" not in r)
+    if has_luc:
+        cwv_fmt_map["Đo lúc"] = lambda v: "–" if v is None or pd.isna(v) else datetime.fromtimestamp(v).strftime("%d/%m/%Y %H:%M")
+    for m in ("score", "lcp", "cls", "tbt", "fcp", "ttfb"):
+        cwv_fmt_map[TEN_CHI_SO[m]] = _cwv_fmt_fn(m)
+    if has_field:
+        for m in ("lcp", "inp", "cls"):
+            cwv_fmt_map[f"Thật – {m.upper()}"] = _cwv_fmt_fn(m)
+    for r in res_f:
+        field = r.get("thuc_te_trang") or {}
+        row = {"URL": r["path"], "Thiết bị": THIET_BI[r["thiet_bi"]]}
+        if has_luc:
+            try:
+                row["Đo lúc"] = datetime.fromisoformat(r["_luc"]).timestamp() if r.get("_luc") else None
+            except ValueError:
+                row["Đo lúc"] = None
+        if "loi" in r:
+            row["Ghi chú"] = r["loi"]
+        else:
+            for m in ("score", "lcp", "cls", "tbt", "fcp", "ttfb"):
+                row[TEN_CHI_SO[m]] = r.get(m)
+            if has_field:
+                for m in ("lcp", "inp", "cls"):
+                    row[f"Thật – {m.upper()}"] = field.get(m)
+            row["Gợi ý cải thiện"] = "\n".join(f"{t['tieu_de']} {t['gia_tri']}".strip() for t in r.get("goi_y", []))
+        cwv_rows.append(row)
+    tdf = so_hoa(pd.DataFrame(cwv_rows), list(cwv_fmt_map)) if cwv_rows else pd.DataFrame()
     st.caption(f"Đang hiện **{len(res_f)}** / {len(cur_c['results'])} lượt đo (trang × thiết bị)")
     show_table(tdf, "cwv", column_config={"Gợi ý cải thiện": st.column_config.TextColumn(width="large")},
-               empty="Không có trang nào khớp bộ lọc.", hint=False)
+               empty="Không có trang nào khớp bộ lọc.", hint=False, format_map=cwv_fmt_map)
 
     # ---- Chi tiết một trang
     tieu_de("Chi tiết & lịch sử một trang", sub=True)
@@ -4522,17 +4581,19 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 "Link Cluster → Pillar": f"{lk_i['da_link_pillar']} / {lk_i['so_cluster']}" if lk_i["so_cluster"] else "–",
                 "Từ khoá đạt Top": f"{sm_k['cur']['dat']} / {sm_k['n']}" if sm_k["n"] else "–",
                 "Lượt nhấp (GSC)": cu_u["clicks"],
-                "So kỳ trước": (f"{d_clk:+d}" if d_clk is not None else "–"),
+                "So kỳ trước": d_clk,
                 "Lượt hiển thị": cu_u["impressions"],
                 "Vị trí TB": round(cu_u["vi_tri"], 1) if cu_u["vi_tri"] else None,
                 "Sự kiện chính (GA4)": cu_u["su_kien"],
-                "Thời gian TB": tdu.fmt_thoi_gian(cu_u["thoi_gian_tb"]) if cu_u.get("phien") else "–",
+                "Thời gian TB": cu_u["thoi_gian_tb"] if cu_u.get("phien") else None,
             })
-        master_df = so_hoa(pd.DataFrame(master_rows), ["Vị trí TB", "Sự kiện chính (GA4)"])
+        master_df = so_hoa(pd.DataFrame(master_rows), ["So kỳ trước", "Vị trí TB", "Sự kiện chính (GA4)", "Thời gian TB"])
         sel_master = show_table(
             master_df, "tc-master-tbl", return_selected=True,
             height=min(50 + 35 * len(master_df), 420),
-            column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
+            column_config={"So kỳ trước": st.column_config.NumberColumn(format="%+d"),
+                           "Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
+            format_map={"Thời gian TB": lambda v: "–" if v is None or pd.isna(v) else tdu.fmt_thoi_gian(v)},
         )
         if sel_master is not None:
             picked_ten = sel_master.get("Chủ đề")
@@ -4695,16 +4756,17 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     elif code_m == "dat":
                         row_d["Đạt"] = "✅" if r["cur"]["position"] and r["cur"]["position"] <= ac["muc_tieu"] else ""
                     elif code_m == "thoi_gian_tb":
-                        row_d["Thời gian TB"] = tdu.fmt_thoi_gian(r["cur"]["thoi_gian_tb"]) if r["cur"]["phien"] else "–"
+                        row_d["Thời gian TB"] = r["cur"]["thoi_gian_tb"] if r["cur"]["phien"] else None
                     elif code_m == "phien":
                         row_d["Phiên (GA4)"] = r["cur"]["phien"]
                     elif code_m == "ty_le_tuong_tac":
                         row_d["Tương tác %"] = r["cur"]["ty_le_tuong_tac"] if r["cur"]["phien"] else None
                 url_tc_rows.append(row_d)
-            show_table(so_hoa(pd.DataFrame(url_tc_rows), ["Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %"]),
+            show_table(so_hoa(pd.DataFrame(url_tc_rows), ["Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %", "Thời gian TB"]),
                        f"tc-urls-tbl-{active_cid}",
                        column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
-                                      "Kỳ trước": st.column_config.NumberColumn(format="%.1f")})
+                                      "Kỳ trước": st.column_config.NumberColumn(format="%.1f")},
+                       format_map={"Thời gian TB": lambda v: "–" if v is None or pd.isna(v) else tdu.fmt_thoi_gian(v)})
 
             # ---- Bảng theo dõi Từ khoá của Cụm chủ đề
             st.markdown(f"**Từ khoá thuộc Cụm chủ đề ({len(active_an['rows_tk'])} từ khoá)**")
@@ -5137,17 +5199,18 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                         elif code_m == "dat":
                             row_d["Đạt"] = "✅" if r["cur"]["position"] and r["cur"]["position"] <= grp["muc_tieu"] else ""
                         elif code_m == "thoi_gian_tb":
-                            row_d["Thời gian TB"] = tdu.fmt_thoi_gian(r["cur"]["thoi_gian_tb"]) if r["cur"]["phien"] else "–"
+                            row_d["Thời gian TB"] = r["cur"]["thoi_gian_tb"] if r["cur"]["phien"] else None
                         elif code_m == "phien":
                             row_d["Phiên (GA4)"] = r["cur"]["phien"]
                         elif code_m == "ty_le_tuong_tac":
                             row_d["Tương tác %"] = r["cur"]["ty_le_tuong_tac"] if r["cur"]["phien"] else None
                     tbl_rows.append(row_d)
-                num_cols = ["Sự kiện kỳ trước", "Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %"]
+                num_cols = ["Sự kiện kỳ trước", "Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %", "Thời gian TB"]
                 show_table(so_hoa(pd.DataFrame(tbl_rows), num_cols), f"url-tbl-{grp['id']}",
                            column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
                                           "Kỳ trước": st.column_config.NumberColumn(format="%.1f"),
-                                          "Sự kiện chính": st.column_config.NumberColumn(help="GA4 – số lần bấm trên trang")})
+                                          "Sự kiện chính": st.column_config.NumberColumn(help="GA4 – số lần bấm trên trang")},
+                           format_map={"Thời gian TB": lambda v: "–" if v is None or pd.isna(v) else tdu.fmt_thoi_gian(v)})
                 if al:
                     show_issues(al, f"url-al-{grp['id']}", default_levels=("loi", "canh_bao", "thong_tin"))
 

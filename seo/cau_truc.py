@@ -218,7 +218,7 @@ def tree_rows(run):
             "Trong sitemap": sum(1 for r in recs if r.get("in_sitemap")),
             "🔴 Lỗi": sum(cnt.get((r["path"], "loi"), 0) for r in recs),
             "🟡 Cảnh báo": sum(cnt.get((r["path"], "canh_bao"), 0) for r in recs),
-            "Độ sâu TB": round(sum(depths) / len(depths), 1) if depths else "",
-            "Sâu nhất": max(depths) if depths else "",
+            "Độ sâu TB": round(sum(depths) / len(depths), 1) if depths else None,
+            "Sâu nhất": max(depths) if depths else None,
         })
     return rows
