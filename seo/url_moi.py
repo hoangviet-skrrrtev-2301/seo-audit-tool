@@ -82,7 +82,8 @@ def record(path, result, today=None):
             return
         lan = row["lan_kiem"] + 1
         verdict = result.get("verdict") if "loi" not in result else None
-        coverage = result.get("coverage") or result.get("loi") or ""
+        from .google_data import viet_hoa_coverage
+        coverage = viet_hoa_coverage(result.get("coverage")) if "loi" not in result else (result.get("loi") or "")
         first = date.fromisoformat(row["first_seen"])
         if verdict == "PASS":
             con.execute("UPDATE url_moi SET lan_kiem=?, last_check=?, verdict=?, coverage=?, indexed_on=?, "
@@ -121,6 +122,7 @@ def all_rows():
 
 
 def table_rows(today=None):
+    from .google_data import viet_hoa_coverage
     today = today or date.today()
     out = []
     for r in all_rows():
@@ -130,6 +132,6 @@ def table_rows(today=None):
                     "Thấy lần đầu": first.strftime("%d/%m/%Y"),
                     "Index sau": (f"{days} ngày" if days is not None else
                                   f"(đã {(today - first).days} ngày)" if r["trang_thai"] == "dang_theo_doi" else ""),
-                    "Google ghi": r["coverage"] or "", "Số lần kiểm tra": r["lan_kiem"],
+                    "Google ghi": viet_hoa_coverage(r["coverage"]), "Số lần kiểm tra": r["lan_kiem"],
                     "Kiểm tra tiếp": date.fromisoformat(r["next_check"]).strftime("%d/%m/%Y") if r["next_check"] else ""})
     return out

@@ -152,6 +152,17 @@ expect(not any(u == "/lp-color-mode/" for u, _ in ii), "trang cố ý noindex ch
 expect(("/z/", "idx-robots") in ii and ("/z/", "idx-lau-chua-thu-thap") in ii, "robots chặn + lâu chưa thu thập")
 expect(not any(u == "/" for u, _ in ii), "trang đã index đúng canonical → không báo")
 
+from seo.excel import index_table
+from seo.google_data import viet_hoa_coverage
+expect(viet_hoa_coverage("Submitted and indexed") == "Đã được gửi và lập chỉ mục"
+       and viet_hoa_coverage("Discovered - currently not indexed") == "Đã phát hiện thấy – hiện chưa được lập chỉ mục"
+       and viet_hoa_coverage("Excluded by ‘noindex’ tag") == "Bị loại trừ bởi thẻ 'noindex'"
+       and viet_hoa_coverage("URL is unknown to Google") == "Google không xác định được URL",
+       "đồng bộ toàn bộ thông báo trạng thái Index của Google sang tiếng Việt")
+itbl = index_table(irun)
+expect(list(itbl["Google ghi"][:2]) == ["Đã được gửi và lập chỉ mục", "Đã thu thập dữ liệu – hiện chưa được lập chỉ mục"],
+       "bảng Index hiển thị cột Google ghi đồng bộ tiếng Việt")
+
 
 class FakeResp:
     def __init__(self, code, body):

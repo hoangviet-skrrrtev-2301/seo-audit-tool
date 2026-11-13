@@ -255,6 +255,7 @@ INDEX_TEN = {"PASS": "🟢 Đã index", "NEUTRAL": "⚪ Chưa index", "FAIL": "�
 
 
 def index_table(run):
+    from .google_data import viet_hoa_coverage
     rows = []
     for r in run["results"]:
         if "loi" in r:
@@ -262,7 +263,8 @@ def index_table(run):
             continue
         gcan = r.get("google_canonical") or ""
         rows.append({"URL": r["path"], "Trạng thái": INDEX_TEN.get(r.get("verdict"), r.get("verdict") or ""),
-                     "Google ghi": r.get("coverage") or "", "Thu thập gần nhất": (r.get("last_crawl") or "")[:10],
+                     "Google ghi": viet_hoa_coverage(r.get("coverage")),
+                     "Thu thập gần nhất": (r.get("last_crawl") or "")[:10],
                      "Canonical Google chọn": gcan.replace(run["base"], "") or "",
                      "Thu thập bằng": {"MOBILE": "điện thoại", "DESKTOP": "máy tính"}.get(r.get("crawled_as"), "")})
     return pd.DataFrame(rows)

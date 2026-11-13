@@ -77,6 +77,8 @@ for _mod in (du_an, store, url_moi, vd, tt, tdu, gctd, lk, nk, tk, ccd, sg, tb, 
             _MODULE_MTIMES[_mod.__name__] = _mt
     except Exception:
         pass
+from seo.excel import index_table  # noqa: E402,F811
+from seo.google_data import index_issues  # noqa: E402,F811
 
 THEME_LIGHT = {
     "theme.base": "light",

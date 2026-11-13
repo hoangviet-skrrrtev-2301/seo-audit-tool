@@ -14,6 +14,45 @@ from .checks import CANH_BAO, LOI, THONG_TIN
 # CTR trung bình theo vị trí (top 10, kết quả web thường) – chỉ dùng để phát hiện CTR thấp bất thường
 CTR_MONG_DOI = {1: .28, 2: .15, 3: .11, 4: .08, 5: .065, 6: .05, 7: .04, 8: .035, 9: .03, 10: .025}
 
+# Chuẩn hoá thông báo trạng thái Index (coverageState) của Google URL Inspection sang tiếng Việt đồng nhất
+COVERAGE_VI = {
+    "submitted and indexed": "Đã được gửi và lập chỉ mục",
+    "indexed, not submitted in sitemap": "Đã lập chỉ mục nhưng chưa gửi trong sơ đồ trang web",
+    "indexed, though blocked by robots.txt": "Đã lập chỉ mục dù bị chặn bởi robots.txt",
+    "discovered - currently not indexed": "Đã phát hiện thấy – hiện chưa được lập chỉ mục",
+    "crawled - currently not indexed": "Đã thu thập dữ liệu – hiện chưa được lập chỉ mục",
+    "url is unknown to google": "Google không xác định được URL",
+    "page is not indexed: url is unknown to google": "Google không xác định được URL",
+    "excluded by 'noindex' tag": "Bị loại trừ bởi thẻ 'noindex'",
+    "page cannot be indexed: excluded by 'noindex' tag": "Bị loại trừ bởi thẻ 'noindex'",
+    "page with redirect": "Trang có lệnh chuyển hướng",
+    "alternate page with proper canonical tag": "Trang thay thế có thẻ chính tắc thích hợp",
+    "duplicate without user-selected canonical": "Trang trùng lặp, người dùng chưa chọn trang chính tắc",
+    "duplicate, google chose different canonical than user": "Trang trùng lặp, Google đã chọn trang chính tắc khác với người dùng",
+    "duplicate, submitted url not selected as canonical": "Trang trùng lặp, URL đã gửi không được chọn làm trang chính tắc",
+    "not found (404)": "Không tìm thấy (404)",
+    "soft 404": "Lỗi 404 mềm",
+    "blocked by robots.txt": "Bị chặn bởi robots.txt",
+    "blocked due to unauthorized request (401)": "Bị chặn do yêu cầu không được phép (401)",
+    "blocked due to access forbidden (403)": "Bị chặn do bị cấm truy cập (403)",
+    "blocked due to other 4xx issue": "Bị chặn do sự cố 4xx khác",
+    "server error (5xx)": "Lỗi máy chủ (5xx)",
+    "redirect error": "Lỗi chuyển hướng",
+}
+
+
+def viet_hoa_coverage(text) -> str:
+    """Đổi câu coverageState tiếng Anh (nếu có) sang đúng câu tiếng Việt chuẩn của Google Search Console."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    norm = re.sub(r"\s*[–—-]\s*", " - ", s.replace("‘", "'").replace("’", "'").replace('"', "'")).lower()
+    norm = re.sub(r"\s+", " ", norm).strip()
+    if norm in COVERAGE_VI:
+        return COVERAGE_VI[norm]
+    # Chuẩn hoá dấu nháy cong ở cả câu tiếng Việt đã có sẵn (vd: Bị loại trừ bởi thẻ ‘noindex’)
+    return s.replace("‘", "'").replace("’", "'")
+
 MAC_DINH = {
     "so_ngay": 28,
     "luot_hien_thi_toi_thieu": 20,
@@ -138,7 +177,9 @@ def inspect_pages(cfg, paths=None, progress=None):
         if progress:
             progress(i, len(paths), f"Kiểm tra index: {p}")
         try:
-            r = g.gsc_inspect(sess, s, base + p, lang="en" if p.startswith("/en/") else "vi")
+            r = g.gsc_inspect(sess, s, base + p, lang="vi")
+            if "coverage" in r:
+                r["coverage"] = viet_hoa_coverage(r["coverage"])
         except g.GoogleError as e:
             r = {"loi": str(e)}
         results.append({"path": p, **r})
@@ -431,8 +472,8 @@ def index_issues(run, cfg):
         if "loi" in r:
             add(p, CANH_BAO, "idx-loi", "Không kiểm tra được", r["loi"])
             continue
-        detail = f"Google: {r.get('coverage') or ''}" + (f"\nLần thu thập gần nhất: {r['last_crawl'][:10]}"
-                                                          if r.get("last_crawl") else "")
+        detail = f"Google: {viet_hoa_coverage(r.get('coverage'))}" + (f"\nLần thu thập gần nhất: {r['last_crawl'][:10]}"
+                                                                      if r.get("last_crawl") else "")
         if p in noindex_pages:
             if r.get("verdict") == "PASS":
                 add(p, LOI, "idx-noindex-lai-index", "Trang cố ý noindex lại ĐANG được index", detail)
