@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS url_nhom (nhom_id INTEGER, path TEXT, them_luc TEXT, 
 
 # Nhóm gợi ý tạo nhanh: (tên, điều kiện loại trang, ngôn ngữ, thị trường gợi ý)
 GOI_Y = [
-    ("Trang bán hàng – VI", ("Trang chủ", "Sản phẩm / Mode", "Bảng giá"), "vi", "vnm"),
-    ("Trang bán hàng – EN", ("Trang chủ", "Sản phẩm / Mode", "Bảng giá"), "en", ""),
+    ("Trang bán hàng – VI", ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá"), "vi", "vnm"),
+    ("Trang bán hàng – EN", ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá"), "en", ""),
     ("Blog – VI", ("Bài blog",), "vi", "vnm"),
     ("Blog – EN", ("Bài blog",), "en", ""),
 ]
@@ -301,7 +301,7 @@ def chuan_path(p, base=None):
             from .config import load_config, site_base
             base = site_base(load_config(), "live")
         except Exception:
-            base = "https://hdrmerge.com"
+            base = ""
     p = (p or "").strip()
     if "://" in p:
         u = urlparse(p)

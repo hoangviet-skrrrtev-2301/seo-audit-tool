@@ -13,7 +13,7 @@ from .phan_loai import loai_trang, ngon_ngu
 VI_TRI_TEN = {"noi_dung": "Trong nội dung", "phu": "Khối phụ (mục lục, bài liên quan)", "menu": "Menu & chân trang"}
 
 # Màu loại trang: bảng màu phân loại chuẩn (thứ tự cố định), 2 loại ít quan trọng gộp màu xám "Khác"
-_MAU = [("Trang chủ", "#2a78d6", "#3987e5"), ("Sản phẩm / Mode", "#eb6834", "#d95926"),
+_MAU = [("Trang chủ", "#2a78d6", "#3987e5"), ("Sản phẩm / Dịch vụ", "#eb6834", "#d95926"),
         ("Bảng giá", "#1baf7a", "#199e70"), ("Bài blog", "#eda100", "#c98500"),
         ("Blog – danh mục", "#e87ba4", "#d55181"), ("Giới thiệu / Liên hệ / FAQ", "#008300", "#008300"),
         ("Landing", "#6250d6", "#9085e9")]
@@ -212,24 +212,28 @@ document.getElementById("btn").onclick = () => { net.unselectAll(); reset(); net
 
 
 # ---------------------------------------------------------------- gợi ý thêm link
-_STOP = set("và của cho các với một những là có được trong khi này đó để từ theo bằng như the and for with your how what "
-            "hdr merge tools hdrmerge bất động sản ảnh".split())
+_STOP = set("và của cho các với một những là có được trong khi này đó để từ theo bằng như "
+            "the and for with your how what".split())
 
 
-def _words(rec):
+def _words(rec, extra_stop=()):
     import re
+    stop = _STOP | set(extra_stop)
     text = " ".join([rec.get("title") or "", " ".join(rec.get("h1") or []), (rec.get("path") or "").replace("-", " ")])
-    return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 2 and w not in _STOP}
+    return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 2 and w not in stop}
 
 
 def goi_y(run, rows, url, huong="nguon", n=3):
     """Gợi ý link: huong="nguon" → trang NÊN LINK TỚI `url` (cho trang mồ côi);
     huong="dich" → trang mà `url` nên link sang (cho trang cụt). Cùng ngôn ngữ, index được, chưa có link nội dung,
     xếp theo độ giống chủ đề (chữ trong title / H1 / đường dẫn) rồi sức mạnh nội bộ."""
+    import re
+    from urllib.parse import urlparse
+    host_words = set(re.findall(r"[a-z0-9]+", urlparse(run.get("base") or "").netloc.lower())) - {"www", "com", "vn", "net", "org"}
     nodes, edges, _ = graph(run)
     have = {(s, t) for s, t, z in edges if z in ("noi_dung", "phu")}
     me = nodes.get(url) or {}
-    mw = _words(me)
+    mw = _words(me, host_words)
     lang = ngon_ngu(url)
     out = []
     for r in rows:
@@ -238,7 +242,7 @@ def goi_y(run, rows, url, huong="nguon", n=3):
             continue
         if (huong == "nguon" and (u, url) in have) or (huong == "dich" and (url, u) in have):
             continue
-        w = _words(nodes.get(u) or {})
+        w = _words(nodes.get(u) or {}, host_words)
         sim = len(mw & w) / len(mw | w) if (mw | w) else 0
         out.append((sim, r["suc_manh"], r["path"]))
     out.sort(key=lambda x: (-x[0], -x[1]))

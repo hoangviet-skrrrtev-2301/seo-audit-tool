@@ -1,4 +1,4 @@
-"""Kiểm tra schema JSON-LD theo từng loại (trường bắt buộc / nên có của Google + quy tắc riêng hdrmerge.com).
+"""Kiểm tra schema JSON-LD theo từng loại (trường bắt buộc / nên có của Google + quy tắc thương hiệu trong cau-hinh.yaml).
 
 Schema Rank Math dạng @graph: các nút tham chiếu nhau bằng {"@id": "..."} → chỉ kiểm tra nút ĐẦY ĐỦ,
 nút chỉ có @id là tham chiếu và phải trỏ tới một nút có trong trang.

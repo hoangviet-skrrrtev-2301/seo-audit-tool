@@ -17,7 +17,7 @@ def expect(cond, label):
     failures += 0 if cond else 1
 
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 
 
 def page(path, **kw):
@@ -28,29 +28,29 @@ def page(path, **kw):
 
 
 pages = dict([
-    page("/san-pham/thay-troi-hang-loat/", title="Sky Replacement: Thay bầu trời ảnh ngoại thất - HDR Merge",
-         h1=["Thay trời hàng loạt cho ảnh bất động sản"],
-         meta_description="Thay trời ảnh bất động sản hàng loạt, tự khớp góc chụp.",
-         mo_bai=" ".join(["chữ"] * 120) + " thay trời ảnh bất động sản",
-         images=[{"src": B + "/a.webp", "alt": "Thay trời ảnh bất động sản trước và sau"},
+    page("/san-pham/cham-soc-khach-hang/", title="Customer Care: Hệ thống tiếp nhận yêu cầu - Acme Corp",
+         h1=["Chăm sóc tự động cho khách hàng doanh nghiệp"],
+         meta_description="Chăm sóc khách hàng doanh nghiệp tự động, phản hồi đa kênh.",
+         mo_bai=" ".join(["chữ"] * 120) + " chăm sóc khách hàng doanh nghiệp",
+         images=[{"src": B + "/a.webp", "alt": "Chăm sóc khách hàng doanh nghiệp đa kênh"},
                  {"src": B + "/icon.svg", "alt": ""}]),
     page("/blog/bai-a/", h1=["Bài A"], title="Bài A",
-         anchor_noi_bo={B + "/san-pham/thay-troi-hang-loat/": ["Thay trời ảnh bất động sản"]}),
-    page("/blog/bai-b/", h1=["Cách thay trời ảnh bất động sản bằng Photoshop"], title="Bài B",
-         anchor_noi_bo={B + "/san-pham/thay-troi-hang-loat/": ["Xem Mode 3"]}),
-    page("/en/products/sky-replacement/", html_lang="en", h1=["Thay trời ảnh bất động sản"], title="x"),
-    page("/blog/page/2/", h1=["thay trời ảnh bất động sản"]),
-    page("/an/", noindex=True, h1=["thay trời ảnh bất động sản"]),
+         anchor_noi_bo={B + "/san-pham/cham-soc-khach-hang/": ["Chăm sóc khách hàng doanh nghiệp"]}),
+    page("/blog/bai-b/", h1=["Cách chăm sóc khách hàng doanh nghiệp hiệu quả"], title="Bài B",
+         anchor_noi_bo={B + "/san-pham/cham-soc-khach-hang/": ["Xem chi tiết"]}),
+    page("/en/products/customer-care/", html_lang="en", h1=["Chăm sóc khách hàng doanh nghiệp"], title="x"),
+    page("/blog/page/2/", h1=["chăm sóc khách hàng doanh nghiệp"]),
+    page("/an/", noindex=True, h1=["chăm sóc khách hàng doanh nghiệp"]),
 ])
 
 print("So khớp cụm từ:")
-expect(op.khop("Ghép ảnh HDR", "Cách ghép ảnh hdr bất động sản") == op.DAT, "không phân biệt hoa thường → đạt")
-expect(op.khop("thay trời ảnh bất động sản", "Thay trời hàng loạt cho ảnh bất động sản") == op.GAN, "đủ chữ, không liền cụm → gần đạt")
-expect(op.khop("ghép ảnh", "ghép ảnh, HDR") == op.DAT, "bỏ dấu câu")
-expect(op.khop("hdr", "hdrmerge") == op.CHUA, "không khớp nửa chữ")
+expect(op.khop("Quản lý kho", "Cách quản lý kho doanh nghiệp") == op.DAT, "không phân biệt hoa thường → đạt")
+expect(op.khop("chăm sóc khách hàng doanh nghiệp", "Chăm sóc tự động cho khách hàng doanh nghiệp") == op.GAN, "đủ chữ, không liền cụm → gần đạt")
+expect(op.khop("quản lý", "quản lý, CRM") == op.DAT, "bỏ dấu câu")
+expect(op.khop("crm", "crmsystem") == op.CHUA, "không khớp nửa chữ")
 
 print("Chấm một trang:")
-r = op.cham("thay trời ảnh bất động sản", "/san-pham/thay-troi-hang-loat/", pages)
+r = op.cham("chăm sóc khách hàng doanh nghiệp", "/san-pham/cham-soc-khach-hang/", pages)
 k = {m["ma"]: m["ket_qua"] for m in r["muc"]}
 expect(k["h1"] == op.GAN, "H1 gần đạt")
 expect(k["meta"] == op.DAT, "meta đạt")
@@ -66,13 +66,13 @@ expect(k["url"] == op.CHUA and r["muc"][7]["goi_y"] == "", "URL ghi nhận (so k
 expect(r["en"] is False, "trang VI")
 
 print("Bộ từ khoá:")
-cap = [("thay trời ảnh bất động sản", "/blog/bai-a/")]
-rs = op.cham_bo([{"tu_khoa": "thay trời ảnh bất động sản", "trang_dich": B + "/san-pham/thay-troi-hang-loat/"},
-                 {"tu_khoa": "sky replacement", "trang_dich": ""},
+cap = [("chăm sóc khách hàng doanh nghiệp", "/blog/bai-a/")]
+rs = op.cham_bo([{"tu_khoa": "chăm sóc khách hàng doanh nghiệp", "trang_dich": B + "/san-pham/cham-soc-khach-hang/"},
+                 {"tu_khoa": "customer care", "trang_dich": ""},
                  {"tu_khoa": "không có", "trang_dich": ""},
                  {"tu_khoa": "x", "trang_dich": "/khong-ton-tai/"}],
-                pages, top_pages={"sky replacement": "/en/products/sky-replacement/"}, cap_khac=cap)
-expect(rs[0]["path"] == "/san-pham/thay-troi-hang-loat/", "trang đích dạng URL đầy đủ → đường dẫn")
+                pages, top_pages={"customer care": "/en/products/customer-care/"}, cap_khac=cap)
+expect(rs[0]["path"] == "/san-pham/cham-soc-khach-hang/", "trang đích dạng URL đầy đủ → đường dẫn")
 expect("bộ khác" in rs[0]["muc"][5]["chi_tiet"], "từ khoá gán cho trang khác trong bộ khác → tranh")
 expect(rs[1]["nguon_trang"] == "gsc" and rs[1]["en"], "chưa đặt trang đích → dùng trang Google xếp, nhận ra EN")
 expect(rs[2]["toi_da"] == 0 and rs[2]["loi"], "không có trang → không chấm, có lý do")
@@ -80,18 +80,18 @@ expect(rs[3]["loi"].startswith("Trang đích không có"), "trang đích không 
 
 print("Một từ khoá dẫn tới nhiều trang đích:")
 rs_multi = op.cham_bo(
-    [{"tu_khoa": "thay trời ảnh bất động sản", "trang_dich": "/san-pham/thay-troi-hang-loat/, /blog/bai-a/"}],
+    [{"tu_khoa": "chăm sóc khách hàng doanh nghiệp", "trang_dich": "/san-pham/cham-soc-khach-hang/, /blog/bai-a/"}],
     pages,
-    cap_khac=[("thay trời ảnh bất động sản", "/san-pham/thay-troi-hang-loat/"), ("thay trời ảnh bất động sản", "/blog/bai-a/")],
+    cap_khac=[("chăm sóc khách hàng doanh nghiệp", "/san-pham/cham-soc-khach-hang/"), ("chăm sóc khách hàng doanh nghiệp", "/blog/bai-a/")],
 )
-expect(len(rs_multi) == 2 and rs_multi[0]["path"] == "/san-pham/thay-troi-hang-loat/" and rs_multi[1]["path"] == "/blog/bai-a/",
+expect(len(rs_multi) == 2 and rs_multi[0]["path"] == "/san-pham/cham-soc-khach-hang/" and rs_multi[1]["path"] == "/blog/bai-a/",
        "1 từ khoá có 2 trang đích → chấm riêng 2 dòng")
 expect("bộ khác" not in rs_multi[0]["muc"][5]["chi_tiet"] and "bộ khác" not in rs_multi[1]["muc"][5]["chi_tiet"],
        "các trang đích cùng 1 từ khoá không tự báo tranh nhau là 'bộ khác'")
 
 print("Bản quét cũ (chưa lưu mở bài / anchor):")
 old = {u: {k_: v for k_, v in r_.items() if k_ not in ("mo_bai", "anchor_noi_bo")} for u, r_ in pages.items()}
-r = op.cham("thay trời ảnh bất động sản", "/san-pham/thay-troi-hang-loat/", old)
+r = op.cham("chăm sóc khách hàng doanh nghiệp", "/san-pham/cham-soc-khach-hang/", old)
 k = {m["ma"]: m["ket_qua"] for m in r["muc"]}
 expect(k["mo_bai"] == op.KHONG_RO and k["anchor"] == op.KHONG_RO and r["toi_da"] == 4, "2 mục ⚪ chưa có dữ liệu, chấm trên 4")
 

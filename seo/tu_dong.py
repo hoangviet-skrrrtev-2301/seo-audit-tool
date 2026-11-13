@@ -14,7 +14,7 @@ import traceback
 from datetime import date, datetime, timedelta
 
 from . import store
-from .config import DATA_DIR, load_config
+from .config import DATA_DIR, ROOT, load_config
 from .core import BusyError, compare_with_previous, google_index, google_search, measure_cwv, scan
 
 STATE = DATA_DIR / "tu-dong.json"
@@ -255,4 +255,16 @@ def task_status():
         return None
 
 
-TASK_NAME = "HDRMerge SEO - tu dong"
+def _detect_task_name() -> str:
+    try:
+        import re
+        ps1 = (ROOT / "lich-tu-dong.ps1").read_text(encoding="utf-8", errors="ignore")
+        m = re.search(r"\$name\s*=\s*['\"]([^'\"]+)['\"]", ps1)
+        if m and m.group(1).strip():
+            return m.group(1).strip()
+    except OSError:
+        pass
+    return "SEO Tool - tu dong"
+
+
+TASK_NAME = _detect_task_name()

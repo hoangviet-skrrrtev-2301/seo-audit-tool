@@ -207,7 +207,7 @@ def cmd_so_sanh(args):
 
 def main():
     from seo import du_an
-    p = argparse.ArgumentParser(description="Công cụ SEO hdrmerge.com (hỗ trợ đa dự án)")
+    p = argparse.ArgumentParser(description="Công cụ Quản trị SEO (hỗ trợ đa dự án)")
     p.add_argument("--du-an", help="Mã dự án website muốn chạy (bỏ trống = dự án đang chọn)")
     sub = p.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("quet")

@@ -23,7 +23,7 @@ def expect(cond, label):
     failures += 0 if cond else 1
 
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 CUR = (date(2026, 10, 8), date(2026, 10, 14))
 PREV = (date(2026, 10, 1), date(2026, 10, 7))
 cur_days = [f"2026-10-{d:02d}" for d in range(8, 15)]
@@ -40,8 +40,8 @@ with cs._con() as con:
                 (ds, "trang", B + "/bang-gia/", "", 7 if now else 3, 10, 4.0 * 10),
                 (ds, "trang", B + "/blog/bai-moi/", "", 0, 10, 15.0 * 10)]
         # từ khoá xem được: 8 thương hiệu + 6 không thương hiệu nhấp; 120 hiển thị (80 ẩn)
-        gsc += [(ds, "tk", B + "/", "hdrmerge", 8 if now else 4, 40, 1.0 * 40),
-                (ds, "tk", B + "/bang-gia/", "phần mềm ghép ảnh hdr", 6 if now else 2, 80, 6.0 * 80)]
+        gsc += [(ds, "tk", B + "/", "acmecorp", 8 if now else 4, 40, 1.0 * 40),
+                (ds, "tk", B + "/bang-gia/", "phần mềm quản lý bán hàng", 6 if now else 2, 80, 6.0 * 80)]
         qg += [(ds, "trang_qg", B + "/", "", "vnm", 15 if now else 8, 100, 3.0 * 100),
                (ds, "trang_qg", B + "/en/", "", "usa", 1, 80, 9.0 * 80),
                (ds, "trang_qg", B + "/en/", "", "ind", 0, 5, 20.0 * 5)]
@@ -92,11 +92,11 @@ expect(by["vi"]["phien_ga4"] == 70 and by["en"]["phien_ga4"] == 7 and by["vi"]["
 expect(any("Bản EN" in s and "meta description" in s for s in r["nhan_xet"]), "nhận xét EN CTR thấp → meta description")
 
 print("Thương hiệu:")
-r = cs.thuong_hieu(CUR, PREV, r"hdrmerge|hdr\s*merge\s*tools?|colormode")
+r = cs.thuong_hieu(CUR, PREV, r"acmecorp|acme\s*cloud\s*suite|acmeportal")
 by = {x["ma"]: x for x in r["rows"]}
 expect(by["brand"]["clicks"] == 56 and by["non"]["clicks"] == 42, "tách thương hiệu / không thương hiệu")
 expect(by["an"]["clicks"] == 140 - 98 and by["an"]["impressions"] == 1400 - 840, "phần từ khoá Google ẩn = tổng − xem được")
-expect(r["top"]["non"][0]["query"] == "phần mềm ghép ảnh hdr" and r["top"]["brand"][0]["query"] == "hdrmerge", "top từ khoá")
+expect(r["top"]["non"][0]["query"] == "phần mềm quản lý bán hàng" and r["top"]["brand"][0]["query"] == "acmecorp", "top từ khoá")
 expect(any("chưa biết thương hiệu" in s for s in r["nhan_xet"]), "tỉ trọng nhấp không thương hiệu")
 expect(any("tăng 14 → 42" in s for s in r["nhan_xet"]), "nhấp không thương hiệu tăng so với kỳ trước")
 expect(not any("title" in s.lower() or "đổi url" in s.lower() for k in ("thuong_hieu",)

@@ -82,18 +82,8 @@ def mac_dinh_hien_thi_bo(chi_so_chinh=CHI_SO_BO_MAC_DINH):
     return out
 
 
-# Gợi ý từ khoá chiến lược cho các trang chính (chưa chắc đã có lượt hiển thị) – chỉ là gợi ý, người dùng duyệt mới thêm.
-GOI_Y_CHIEN_LUOC = [
-    ("hdr merge", "chinh_xac", "/en/", "thuật ngữ chung + tên thương hiệu"),
-    ("phần mềm chỉnh ảnh bất động sản", "chua", "/san-pham/", ""),
-    ("chỉnh màu ảnh nội thất", "chua", "/san-pham/chinh-mau-noi-that/", "Mode 1"),
-    ("ghép ảnh hdr bất động sản", "chua", "/san-pham/hdr-ket-hop-chinh-mau/", "Mode 2"),
-    ("thay trời ảnh bất động sản", "chua", "/san-pham/thay-troi-hang-loat/", "Mode 3"),
-    ("hậu kỳ ảnh bất động sản", "chua", "", "2 bài blog cùng chủ đề – theo dõi xem Google chọn bài nào"),
-    ("real estate photo editing", "chua", "/en/products/", ""),
-    ("sky replacement", "chua", "/en/products/sky-replacement/", ""),
-    ("hdr photo editing", "chua", "", ""),
-]
+# Danh sách từ khoá chiến lược tuỳ chọn (mặc định rỗng để trung lập cho mọi dự án; hệ thống gợi ý trực tiếp từ Search Console).
+GOI_Y_CHIEN_LUOC = []
 
 
 def _db():
@@ -216,7 +206,7 @@ def list_keywords(bo_id=None):
                                              (bo_id,))]
 
 
-def parse_trang_dich(val, base="https://hdrmerge.com"):
+def parse_trang_dich(val, base=None):
     """Chuỗi 1 hoặc nhiều URL đích (phân tách bằng phẩy / chấm phẩy / xuống dòng, hoặc dán URL đầy đủ)
     → list đường dẫn chuẩn hoá bắt đầu bằng '/' không trùng."""
     if not val:
@@ -231,11 +221,11 @@ def parse_trang_dich(val, base="https://hdrmerge.com"):
     return out
 
 
-def join_trang_dich(val, base="https://hdrmerge.com"):
+def join_trang_dich(val, base=None):
     return ", ".join(parse_trang_dich(val, base=base))
 
 
-def merge_trang_dich(old_val, new_val, base="https://hdrmerge.com"):
+def merge_trang_dich(old_val, new_val, base=None):
     """Gộp danh sách URL đích cũ và mới, giữ nguyên thứ tự và chống trùng lặp tuyệt đối."""
     old_list = parse_trang_dich(old_val, base=base)
     new_list = parse_trang_dich(new_val, base=base)

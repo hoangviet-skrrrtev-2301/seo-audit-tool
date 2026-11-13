@@ -14,7 +14,7 @@ from seo.google_sync import _con  # noqa: E402
 from seo.phan_loai import ngon_ngu  # noqa: E402
 
 failures = 0
-B = "https://hdrmerge.com"
+B = "https://example.com"
 
 
 def expect(cond, label):

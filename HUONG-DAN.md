@@ -14,7 +14,7 @@ Tài liệu này tóm tắt đầy đủ quy trình cài đặt cho dự án m�
 
 ### 1.2. Thiết lập Website đầu tiên (30 giây trên giao diện)
 Khi mới tải về, công cụ chưa gắn với bất kỳ website nào và sẽ hiện màn hình **🚀 Thiết lập Website đầu tiên**:
-- **Tên dự án / Thương hiệu**: Tên ngắn gọn dễ nhớ (VD: `Dự án Bất động sản`, `Shop Nội thất`).
+- **Tên dự án / Thương hiệu**: Tên ngắn gọn dễ nhớ (VD: `Website Công ty`, `Cửa hàng Trực tuyến`).
 - **URL trang chủ (Domain chính)**: Điền URL đầy đủ (VD: `https://ten-mien-cua-ban.com`).
 - **Thuộc tính Search Console (`GSC_SITE_URL`)**:
   - Nếu trong Google Search Console bạn xác minh theo **Tiền tố URL (URL Prefix)** → để trống (công cụ tự điền `https://ten-mien-cua-ban.com/`) hoặc dán đúng URL có dấu `/` ở cuối.
@@ -39,7 +39,7 @@ Bạn có thể dùng **1 bộ công cụ duy nhất** để theo dõi nhiều w
 
 Công cụ kết nối với Google ở chế độ **Chỉ đọc (Read-only)** thông qua **Tài khoản dịch vụ (Service Account)**. Bạn chỉ cần tạo **1 file `service-account.json` duy nhất trên máy** và cấp quyền xem cho email của tài khoản dịch vụ đó trên các website bạn quản lý.
 
-### Bước A: Tạo प्रोजेक्ट & Bật 3 API trên Google Cloud (Miễn phí)
+### Bước A: Tạo Dự án (Project) & Bật 3 API trên Google Cloud (Miễn phí)
 1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) → tạo một Project mới (ví dụ: `seo-monitor-tool`).
 2. Vào **APIs & Services → Library**, tìm và bấm **Enable (Bật)** cho 3 API sau:
    - **Google Search Console API** (lấy từ khoá, lượt nhấp, hiển thị, vị trí & kiểm tra Index thật).

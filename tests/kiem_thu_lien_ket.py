@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup  # noqa: E402
 from seo import lien_ket as lk  # noqa: E402
 from seo.crawler import _link_zone  # noqa: E402
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 failures = 0
 
 

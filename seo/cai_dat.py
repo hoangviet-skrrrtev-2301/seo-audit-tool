@@ -48,7 +48,7 @@ def _str_val(v):
 
 
 def chuan_path(p):
-    """'/blog/a/' giữ nguyên · 'https://hdrmerge.com/blog/a/' → '/blog/a/' · chữ khác → None."""
+    """'/blog/a/' giữ nguyên · 'https://ten-mien.com/blog/a/' → '/blog/a/' · chữ khác → None."""
     p = _str_val(p)
     if not p:
         return ""

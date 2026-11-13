@@ -2,10 +2,12 @@
 
 Chạy:  .venv\\Scripts\\python tests\\kiem_thu_google.py   (kiem_thu.py cũng tự chạy file này)
 """
+import os
 import sys
 from datetime import date
 from pathlib import Path
 
+os.environ.setdefault("SEO_CONFIG", str(Path(__file__).resolve().parent / "cau-hinh-mau-kiem-thu.yaml"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -13,7 +15,7 @@ from seo import google_api  # noqa: E402
 from seo.config import load_config  # noqa: E402
 from seo.google_data import analyze, index_issues, periods  # noqa: E402
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 cfg = load_config()
 failures = 0
 
@@ -45,7 +47,7 @@ expect(periods(month="2026-01") == ((date(2026, 1, 1), date(2026, 1, 31)), (date
        "báo cáo tháng 01 so với tháng 12 năm trước")
 
 gdata = {
-    "base": B, "gsc_site": "sc-domain:hdrmerge.com", "ky": ["2026-10-07", "2026-11-03"],
+    "base": B, "gsc_site": "sc-domain:example.com", "ky": ["2026-10-07", "2026-11-03"],
     "ky_truoc": ["2026-09-09", "2026-10-06"], "kieu": "28 ngày",
     "gsc": {
         "cur": {
@@ -54,31 +56,31 @@ gdata = {
             "trang": [gr(page=B + "/", clicks=50, impressions=1500, position=3),
                       gr(page=B + "/#faq", clicks=10, impressions=500, position=5),
                       gr(page=B + "/bang-gia/", clicks=2, impressions=300, position=6),
-                      gr(page=B + "/san-pham/sua-anh-ai/", clicks=1, impressions=50, position=9),
+                      gr(page=B + "/san-pham/ban-cu/", clicks=1, impressions=50, position=9),
                       gr(page=B + "/affiliate/", impressions=10, position=30)],
-            "tu_khoa": [gr(query="ghép ảnh hdr", clicks=1, impressions=200, position=12),
-                        gr(query="hdr merge", clicks=5, impressions=44, position=37.4),
-                        gr(query="hdrmerge", clicks=42, impressions=527, position=8.7),
-                        gr(query="bảng giá hdr", impressions=30, position=15)],
+            "tu_khoa": [gr(query="quản lý đơn hàng", clicks=1, impressions=200, position=12),
+                        gr(query="acme cloud", clicks=5, impressions=44, position=37.4),
+                        gr(query="acmecorp", clicks=42, impressions=527, position=8.7),
+                        gr(query="bảng giá crm", impressions=30, position=15)],
             "tu_khoa_trang": [
-                gr(query="ghép ảnh hdr", page=B + "/blog/cach-ghep-anh-hdr-bat-dong-san/", clicks=1, impressions=200,
+                gr(query="quản lý đơn hàng", page=B + "/blog/cach-quan-ly-don-hang/", clicks=1, impressions=200,
                    position=12),
-                gr(query="phần mềm chỉnh ảnh bất động sản", page=B + "/san-pham/", clicks=2, impressions=400, position=3),
-                gr(query="chỉnh màu nội thất", page=B + "/san-pham/chinh-mau-noi-that/", clicks=5, impressions=100,
+                gr(query="phần mềm quản lý bán hàng", page=B + "/san-pham/", clicks=2, impressions=400, position=3),
+                gr(query="quản lý kho hàng", page=B + "/san-pham/quan-ly-kho/", clicks=5, impressions=100,
                    position=6),
-                gr(query="chỉnh màu nội thất", page=B + "/blog/x/", clicks=1, impressions=80, position=9),
-                gr(query="hdrmerge", page=B + "/", clicks=40, impressions=300, position=1),
-                gr(query="hdrmerge", page=B + "/san-pham/", clicks=10, impressions=200, position=2),
-                gr(query="real estate photo editing", page=B + "/en/", clicks=1, impressions=50, position=8),
-                gr(query="hdr merge", page=B + "/en/", clicks=5, impressions=33, position=19.5),
-                gr(query="hdr merge", page=B + "/en/about-us/", impressions=6, position=69),
-                gr(query="hdr merge", page=B + "/en/blog/", impressions=5, position=73),
-                gr(query="hdrmerge", page=B + "/en/", clicks=2, impressions=27, position=9),
-                gr(query="real estate photo editing", page=B + "/", clicks=0, impressions=50, position=9)]},
+                gr(query="quản lý kho hàng", page=B + "/blog/x/", clicks=1, impressions=80, position=9),
+                gr(query="acmecorp", page=B + "/", clicks=40, impressions=300, position=1),
+                gr(query="acmecorp", page=B + "/san-pham/", clicks=10, impressions=200, position=2),
+                gr(query="sales management software", page=B + "/en/", clicks=1, impressions=50, position=8),
+                gr(query="acme cloud", page=B + "/en/", clicks=5, impressions=33, position=19.5),
+                gr(query="acme cloud", page=B + "/en/about-us/", impressions=6, position=69),
+                gr(query="acme cloud", page=B + "/en/blog/", impressions=5, position=73),
+                gr(query="acmecorp", page=B + "/en/", clicks=2, impressions=27, position=9),
+                gr(query="sales management software", page=B + "/", clicks=0, impressions=50, position=9)]},
         "prev": {"tong": [gr(clicks=120, impressions=4000, position=10)],
                  "trang": [gr(page=B + "/", clicks=55, impressions=1800, position=3),
                            gr(page=B + "/bang-gia/", clicks=30, impressions=400, position=4)],
-                 "tu_khoa": [gr(query="bảng giá hdr", clicks=8, impressions=50, position=4)]}},
+                 "tu_khoa": [gr(query="bảng giá crm", clicks=8, impressions=50, position=4)]}},
     "ga4": {
         "cur": {"kenh": [{"sessionDefaultChannelGroup": "Organic Search", "sessions": 300, "totalUsers": 250,
                           "engagedSessions": 150, "keyEvents": 4}],
@@ -93,7 +95,7 @@ gdata = {
 crawl = {"pages": {B + p: crawl_page(p) for p in ("/", "/blog/moi/")}}
 crawl["pages"][B + "/affiliate/"] = crawl_page("/affiliate/", noindex=True)
 crawl["pages"][B + "/chinh-sach/bao-mat-du-lieu/"] = crawl_page("/chinh-sach/bao-mat-du-lieu/")
-crawl["pages"][B + "/san-pham/thay-troi-hang-loat/"] = crawl_page("/san-pham/thay-troi-hang-loat/")
+crawl["pages"][B + "/san-pham/cham-soc-khach-hang/"] = crawl_page("/san-pham/cham-soc-khach-hang/")
 crawl["pages"][B + "/blog/bai-moi/"] = crawl_page("/blog/bai-moi/", schema=[{"@graph": [
     {"@type": "BlogPosting", "datePublished": "2026-11-04T08:00:00+07:00"}]}])
 crawl["pages"][B + "/blog/bai-cu/"] = crawl_page("/blog/bai-cu/", schema=[{"@graph": [
@@ -103,9 +105,9 @@ an = analyze(gdata, cfg, crawl)
 gi = {(i["url"], i["ma"]): i for i in an["issues"]}
 expect(next(r for r in an["pages"] if r["path"] == "/")["clicks"] == 60, "gộp URL có #fragment vào trang gốc")
 expect(gi.get(("/bang-gia/", "gsc-trang-giam"), {}).get("muc_do") == "loi", "trang chính mất ≥ 50% lượt nhấp → lỗi")
-expect(("/san-pham/sua-anh-ai/", "gsc-url-cu") in gi, "URL cũ đã 301 vẫn hiển thị → ghi nhận")
+expect(("/san-pham/ban-cu/", "gsc-url-cu") in gi, "URL cũ đã 301 vẫn hiển thị → ghi nhận")
 expect(("/affiliate/", "gsc-noindex-hien") in gi, "trang cố ý noindex vẫn hiển thị → ghi nhận")
-expect(("/blog/cach-ghep-anh-hdr-bat-dong-san/", "gsc-co-hoi-top10") in gi, "từ khoá vị trí 8–20 → cơ hội top 10")
+expect(("/blog/cach-quan-ly-don-hang/", "gsc-co-hoi-top10") in gi, "từ khoá vị trí 8–20 → cơ hội top 10")
 expect(("/san-pham/", "gsc-ctr-thap") in gi, "vị trí 3 mà CTR 0,5% → CTR thấp")
 expect(("/", "gsc-ctr-thap") not in gi, "từ khoá thương hiệu không tính CTR thấp")
 expect([i["muc_do"] for i in an["issues"]] == sorted((i["muc_do"] for i in an["issues"]),
@@ -113,20 +115,20 @@ expect([i["muc_do"] for i in an["issues"]] == sorted((i["muc_do"] for i in an["i
 expect("giữ nguyên title" in gi.get(("/san-pham/", "gsc-ctr-thap"), {}).get("chi_tiet", ""),
        "gợi ý CTR không đề xuất đổi title")
 tranh_q = {r["tu_khoa"] for r in an["tranh"]}
-expect("chỉnh màu nội thất" in tranh_q, "2 trang tiếng Việt cùng từ khoá → tranh từ khoá")
-expect("hdrmerge" not in tranh_q, "từ khoá thương hiệu không tính tranh từ khoá")
-expect("real estate photo editing" not in tranh_q, "trang VI + EN cùng từ khoá không tính tranh")
-expect(any(i["ma"] == "gsc-tu-khoa-tut" and "bảng giá hdr" in i["mo_ta"] for i in an["issues"]),
+expect("quản lý kho hàng" in tranh_q, "2 trang tiếng Việt cùng từ khoá → tranh từ khoá")
+expect("acmecorp" not in tranh_q, "từ khoá thương hiệu không tính tranh từ khoá")
+expect("sales management software" not in tranh_q, "trang VI + EN cùng từ khoá không tính tranh")
+expect(any(i["ma"] == "gsc-tu-khoa-tut" and "bảng giá crm" in i["mo_ta"] for i in an["issues"]),
        "từ khoá tụt khỏi top 10")
 expect(("/blog/moi/", "gsc-chua-hien-thi") in gi, "trang trong sitemap chưa có lượt hiển thị")
 expect(("/affiliate/", "gsc-chua-hien-thi") not in gi, "trang noindex không bị báo chưa hiển thị")
 expect(("/blog/bai-moi/", "gsc-chua-hien-thi") not in gi and ("/blog/bai-cu/", "gsc-chua-hien-thi") in gi,
        "bài đăng trong 14 ngày cuối kỳ không bị báo chưa hiển thị, bài cũ thì có")
 expect(("/chinh-sach/bao-mat-du-lieu/", "gsc-chua-hien-thi") not in gi, "trang chính sách không bị báo chưa hiển thị")
-expect(("/san-pham/thay-troi-hang-loat/", "gsc-chua-hien-thi") not in gi, "URL mới thay URL cũ không bị báo chưa hiển thị")
+expect(("/san-pham/cham-soc-khach-hang/", "gsc-chua-hien-thi") not in gi, "URL mới thay URL cũ không bị báo chưa hiển thị")
 co = {k["tu_khoa"] for k in an["co_hoi"]}
-expect("hdr merge" in co, "\"hdr merge\" (thuật ngữ chung): trang /en/ vị trí 19,5 → cơ hội dù vị trí gộp 37")
-expect("hdrmerge" not in co, "từ khoá thương hiệu không tính cơ hội top 10")
+expect("acme cloud" in co, "từ khoá không khớp mẫu thương hiệu: trang /en/ vị trí 19,5 → cơ hội dù vị trí gộp 37")
+expect("acmecorp" not in co, "từ khoá thương hiệu không tính cơ hội top 10")
 expect(an["tong"]["co_ky_truoc"] and not analyze({**gdata, "gsc": {**gdata["gsc"], "prev": {"tong": [gr()]}}}, cfg)["tong"]["co_ky_truoc"],
        "nhận biết kỳ trước chưa có dữ liệu")
 expect(("/", "ga4-tuong-tac-thap") in gi, "GA4: khách từ Google ít tương tác")
@@ -141,14 +143,14 @@ irun = {"base": B, "results": [
     {"path": "/bang-gia/", "verdict": "NEUTRAL", "coverage": "Crawled - currently not indexed"},
     {"path": "/blog/x/", "verdict": "PASS", "user_canonical": B + "/blog/x/", "google_canonical": B + "/blog/y/"},
     {"path": "/affiliate/", "verdict": "PASS"},
-    {"path": "/lp-color-mode/", "verdict": "NEUTRAL"},
+    {"path": "/lp-khuyen-mai/", "verdict": "NEUTRAL"},
     {"path": "/z/", "verdict": "FAIL", "robots": "DISALLOWED", "last_crawl": "2026-01-01T00:00:00Z"},
     {"path": "/loi/", "loi": "403"}]}
 ii = {(i["url"], i["ma"]): i["muc_do"] for i in index_issues(irun, cfg)}
 expect(ii.get(("/bang-gia/", "idx-chua-index")) == "loi", "trang chính chưa index → lỗi")
 expect(ii.get(("/blog/x/", "idx-canonical")) == "canh_bao", "Google chọn canonical khác")
 expect(ii.get(("/affiliate/", "idx-noindex-lai-index")) == "loi", "trang cố ý noindex lại được index → lỗi")
-expect(not any(u == "/lp-color-mode/" for u, _ in ii), "trang cố ý noindex chưa index → không báo")
+expect(not any(u == "/lp-khuyen-mai/" for u, _ in ii), "trang cố ý noindex chưa index → không báo")
 expect(("/z/", "idx-robots") in ii and ("/z/", "idx-lau-chua-thu-thap") in ii, "robots chặn + lâu chưa thu thập")
 expect(not any(u == "/" for u, _ in ii), "trang đã index đúng canonical → không báo")
 
@@ -181,17 +183,17 @@ class FakeSess:
         return self.replies.pop(0)
 
 
-gs = {"gsc_site": "sc-domain:hdrmerge.com", "ga4_property": "123", "email": "x@y.iam.gserviceaccount.com"}
+gs = {"gsc_site": "sc-domain:example.com", "ga4_property": "123", "email": "x@y.iam.gserviceaccount.com"}
 row = {"keys": ["a"], "clicks": 1, "impressions": 2, "ctr": .5, "position": 3}
 fs = FakeSess([FakeResp(200, {"rows": [row, row]}), FakeResp(200, {"rows": [row]})])
 rows = google_api.gsc_query(fs, gs, "2026-10-01", "2026-10-28", ["query"], page_regex="^x", row_limit=2)
 expect(len(rows) == 3 and fs.bodies[1]["startRow"] == 2 and rows[0]["query"] == "a", "Search Console tự lật trang")
 expect(fs.bodies[0]["dimensionFilterGroups"][0]["filters"][0]["operator"] == "includingRegex",
-       "lọc chỉ trang hdrmerge.com")
+       "lọc chỉ trang domain chính")
 fs = FakeSess([FakeResp(200, {"rows": [{"dimensionValues": [{"value": "/"}],
                                          "metricValues": [{"value": "12"}, {"value": "0.5"}]}]})])
 r = google_api.ga4_report(fs, gs, "a", "b", ["landingPage"], ["sessions", "engagementRate"],
-                          filters=[("hostName", "exact", "hdrmerge.com"), ("x", "regex", ".*")])
+                          filters=[("hostName", "exact", "example.com"), ("x", "regex", ".*")])
 expect(r == [{"landingPage": "/", "sessions": 12, "engagementRate": 0.5}]
        and len(fs.bodies[0]["dimensionFilter"]["andGroup"]["expressions"]) == 2, "GA4 đọc số + ghép bộ lọc")
 for msg, want in (("Google Search Console API has not been used in project 1", "chưa được bật"),

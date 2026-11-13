@@ -7,7 +7,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = Path(os.environ.get("SEO_CONFIG") or ROOT / "cau-hinh.yaml")  # kiểm thử giao diện dùng bản sao
 DATA_DIR = Path(os.environ.get("SEO_DATA_DIR") or ROOT / "du-lieu")  # kiểm thử dùng thư mục riêng
-REPORT_DIR = ROOT / "bao-cao"
+REPORT_DIR = Path(os.environ.get("SEO_REPORT_DIR") or ROOT / "bao-cao")
 
 
 def load_config(path=None):

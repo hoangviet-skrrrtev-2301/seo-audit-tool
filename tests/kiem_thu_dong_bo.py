@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 os.environ["SEO_DATA_DIR"] = tempfile.mkdtemp(prefix="seo-test-")
+os.environ.setdefault("SEO_CONFIG", str(Path(__file__).resolve().parent / "cau-hinh-mau-kiem-thu.yaml"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -44,19 +45,19 @@ expect(gs.compare_range((date(2026, 10, 1), date(2026, 10, 31)), "Cùng kỳ nă
        "cùng kỳ năm trước")
 expect(gs.compare_range((date(2026, 10, 1), date(2026, 10, 31)), "Không so sánh") is None, "không so sánh")
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 with gs._con() as con:
     rows = []
     for d in range(1, 15):
         ds = f"2026-10-{d:02d}"
         rows += [(ds, "tong", "", "", d, 10 * d, 5.0 * 10 * d),
                  (ds, "trang", B + "/", "", d, 10 * d, 5.0 * 10 * d),
-                 (ds, "tk", B + "/", "hdr merge", d, 10 * d, 20.0 * 10 * d)]
+                 (ds, "tk", B + "/", "cloud sync", d, 10 * d, 20.0 * 10 * d)]
     con.executemany("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)", rows)
     con.executemany("INSERT INTO ga4_ngay VALUES (?,?,?,?,?,?,?,?)",
                     [(f"2026-10-{d:02d}", "kenh", "Organic Search", "", 10, 8, 5, 1) for d in range(1, 15)]
                     + [(f"2026-10-{d:02d}", "ai", "chatgpt.com", "/", 1, 1, 1, 0) for d in range(8, 15)])
-    con.execute("INSERT INTO dong_bo VALUES ('gsc', '2026-10-01', '2026-10-14', 'x', 'https://hdrmerge.com/')")
+    con.execute("INSERT INTO dong_bo VALUES ('gsc', '2026-10-01', '2026-10-14', 'x', 'https://example.com/')")
     con.execute("INSERT INTO dong_bo VALUES ('ga4', '2026-10-01', '2026-10-14', 'x', '1')")
 cfg = load_config()
 data = gs.build_data(cfg, (date(2026, 10, 8), date(2026, 10, 14)), (date(2026, 10, 1), date(2026, 10, 7)))

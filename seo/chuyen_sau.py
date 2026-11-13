@@ -211,7 +211,8 @@ def ngon_ngu(cur, prev=None):
 
 # ---------------------------------------------------------------- 4. thương hiệu
 def thuong_hieu(cur, prev, brand_regex, top=15):
-    brand = re.compile(brand_regex, re.I)
+    _brx = (brand_regex or "").strip()
+    brand = re.compile(_brx, re.I) if _brx else re.compile(r"(?!x)x")
     tk_sql = "SELECT query, clicks, impressions, pos_sum FROM gsc_ngay WHERE kieu = 'tk' AND date BETWEEN ? AND ?"
     tong_sql = "SELECT clicks, impressions, pos_sum FROM gsc_ngay WHERE kieu = 'tong' AND date BETWEEN ? AND ?"
 
@@ -248,7 +249,7 @@ def thuong_hieu(cur, prev, brand_regex, top=15):
     if known_c:
         share = (n["clicks"] if n else 0) / known_c
         nx.append(f"🔵 {_pct(share)} lượt nhấp (trong số từ khoá xem được) đến từ người **chưa biết thương hiệu** – "
-                  "đây là phần SEO thật sự mang về; phần thương hiệu chủ yếu nhờ người đã biết HDR Merge.")
+                  "đây là phần SEO thật sự mang về; phần thương hiệu chủ yếu nhờ người đã biết thương hiệu.")
     if n and prev is not None and n.get("clicks_truoc") is not None:
         if n["clicks_truoc"] and n["clicks"] < n["clicks_truoc"] * 0.7:
             nx.append(f"🟡 Lượt nhấp không thương hiệu giảm {n['clicks_truoc']} → {n['clicks']} so với kỳ trước – "

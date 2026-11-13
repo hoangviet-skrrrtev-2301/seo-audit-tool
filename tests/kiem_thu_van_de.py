@@ -44,7 +44,7 @@ def iss(url, ma, muc="canh_bao", mo_ta="x"):
 
 print("Tổng hợp + so sánh:")
 cur = [iss("/a/", "thieu-meta"), iss("/b/", "thieu-meta"), iss("/c/", "link-gay", "loi"),
-       iss("/x/", "quy-tac", "loi", "Còn nhắc Merge HDR Brackets [noi_dung]"),
+       iss("/x/", "quy-tac", "loi", "Còn nhắc Legacy Sync Module [noi_dung]"),
        iss("/vi/", "vien-thieu-en", "thong_tin")]
 prev = [iss("/a/", "thieu-meta"), iss("/d/", "anh-loi", "loi")]
 T = {t["loai"]: t for t in vd.tong_hop(vd.loc(cur), vd.loc(prev))}
@@ -52,7 +52,7 @@ expect("vien-thieu-en" not in T, "thiếu bản EN không tính là vấn đề 
 expect(T["thieu-meta"]["so_url"] == 2 and T["thieu-meta"]["chenh"] == 1 and T["thieu-meta"]["moi"] == ["/b/"],
        "đếm URL, chênh lệch +1, URL mới")
 expect(T["anh-loi"]["so_url"] == 0 and T["anh-loi"]["het"] == ["/d/"], "loại đã hết so với lần trước vẫn hiện (✅ đã hết)")
-expect("quy-tac:Còn nhắc Merge HDR Brackets" in T, "mỗi quy tắc riêng là một loại")
+expect("quy-tac:Còn nhắc Legacy Sync Module" in T, "mỗi quy tắc riêng là một loại")
 order = [t["nhom"] for t in vd.tong_hop(vd.loc(cur))]
 expect(order == sorted(order, key=vd.NHOM_LON.index), "sắp theo thứ tự nhóm Technical → On-page → Liên kết …")
 expect(vd.dem_muc(vd.loc(cur)) == {"loi": 2, "canh_bao": 2, "thong_tin": 0}, "đếm theo mức độ")
@@ -77,14 +77,14 @@ expect(gctd.load()[gctd.khoa(dict(c, truoc="Z"))]["ghi_chu"] == "upload bảng g
 gctd.save(c, "", "")
 expect(gctd.khoa(c) not in gctd.load(), "xoá trạng thái + ghi chú → bỏ dòng")
 from seo import lien_ket as lk  # noqa: E402
-B = "https://hdrmerge.com"
+B = "https://example.com"
 P = {B + p: {"url": B + p, "path": p, "status": 200, "chuyen_huong": [], "title": t, "h1": [t], "noindex": False,
              "internal_links": [B + x for x in links], "link_vi_tri": {B + x: "noi_dung" for x in links}}
-     for p, t, links in [("/", "Trang chủ", ["/blog/ghep-hdr/"]), ("/blog/ghep-hdr/", "Ghép ảnh HDR nội thất", []),
-                         ("/blog/hdr-noi-that/", "Mẹo HDR nội thất", ["/"]), ("/blog/troi/", "Thay trời", ["/"])]}
+     for p, t, links in [("/", "Trang chủ", ["/blog/quan-ly-kho/"]), ("/blog/quan-ly-kho/", "Hướng dẫn quản lý kho hàng", []),
+                         ("/blog/meo-kho-hang/", "Mẹo quản lý kho hàng", ["/"]), ("/blog/ke-toan/", "Nghiệp vụ kế toán", ["/"])]}
 lrun = {"base": B, "pages": P}
 rows_, _ = lk.metrics(lrun)
-expect(lk.goi_y(lrun, rows_, B + "/blog/hdr-noi-that/", "nguon")[0] == "/blog/ghep-hdr/",
+expect(lk.goi_y(lrun, rows_, B + "/blog/meo-kho-hang/", "nguon")[0] == "/blog/quan-ly-kho/",
        "gợi ý trang nên link tới trang mồ côi: chủ đề gần nhất đứng đầu")
 
 if __name__ == "__main__":

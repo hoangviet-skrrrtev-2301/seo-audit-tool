@@ -21,6 +21,7 @@ from ruamel.yaml import YAML
 from . import config
 
 ROOT_DATA_DIR = config.ROOT / "du-lieu"
+ROOT_REPORT_DIR = config.ROOT / "bao-cao"
 PROJECTS_FILE = ROOT_DATA_DIR / "du-an.json"
 PROJECTS_DIR = ROOT_DATA_DIR / "du-an"
 TEMPLATE_CONFIG = config.ROOT / "cau-hinh.yaml"
@@ -35,7 +36,7 @@ def _is_test_env():
 
 
 def slugify(text):
-    """'Dự án Bất Động Sản (hdrmerge.com)' → 'du-an-bat-dong-san-hdrmerge-com'."""
+    """'Dự án Thương mại (ten-mien.com)' → 'du-an-thuong-mai-ten-mien-com'."""
     s = (text or "").strip().lower().replace("đ", "d")
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
     s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
@@ -136,9 +137,9 @@ def chua_co_website():
 def duong_dan_du_an(ma, dung_goc=False):
     """Trả về (data_dir, config_path, report_dir) của dự án `ma`."""
     if dung_goc:
-        return ROOT_DATA_DIR, TEMPLATE_CONFIG, config.ROOT / "bao-cao"
+        return ROOT_DATA_DIR, TEMPLATE_CONFIG, ROOT_REPORT_DIR
     d = PROJECTS_DIR / ma
-    return d, d / "cau-hinh.yaml", config.ROOT / "bao-cao" / ma
+    return d, d / "cau-hinh.yaml", ROOT_REPORT_DIR / ma
 
 
 def kich_hoat(ma=None):

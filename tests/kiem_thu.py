@@ -5,11 +5,14 @@ Chạy:  .venv\\Scripts\\python tests\\kiem_thu.py
 import copy
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 _sample_cfg = Path(__file__).resolve().parent / "cau-hinh-mau-kiem-thu.yaml"
 if _sample_cfg.exists() and not os.environ.get("SEO_CONFIG"):
     os.environ["SEO_CONFIG"] = str(_sample_cfg)
+os.environ.setdefault("SEO_DATA_DIR", tempfile.mkdtemp(prefix="seo-test-main-"))
+os.environ.setdefault("SEO_REPORT_DIR", tempfile.mkdtemp(prefix="seo-rep-main-"))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
@@ -20,14 +23,14 @@ from seo.cwv import cwv_issues, fmt, rate, worst_rating  # noqa: E402
 from seo.diff import compare  # noqa: E402
 from seo.schema_check import validate as validate_schema  # noqa: E402
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 
 
 def page(path, **kw):
     rec = {
         "url": B + path, "path": path, "in_sitemap": True, "status": 200, "loi_ket_noi": None,
         "chuyen_huong": [], "final_url": B + path, "ms": 300, "content_type": "text/html",
-        "title": "Trang thử nghiệm HDR Merge Tools – tiêu đề chuẩn", "meta_description": "m" * 120,
+        "title": "Trang thử nghiệm Acme Cloud Suite – tiêu đề chuẩn", "meta_description": "m" * 120,
         "robots": "index, follow", "x_robots_tag": "", "noindex": False, "canonical": B + path,
         "hreflang": {}, "html_lang": "en-US" if path.startswith("/en/") else "vi", "h1": ["Tiêu đề"],
         "h2_count": 3, "so_tu": 800, "og_title": "t", "og_description": "d", "og_image": B + "/og.jpg",
@@ -61,21 +64,21 @@ codes = lambda issues: {(i["url"], i["ma"]) for i in issues}
 
 print("Bộ kiểm tra:")
 pages = [
-    page("/", internal_links=[B + "/blog/a/", B + "/san-pham/sua-anh-ai/", B + "/khong-ton-tai/"]),
-    page("/blog/a/", _text="HDR Merge Tools có 4 chế độ, gồm Merge HDR Brackets", h1=[]),
+    page("/", internal_links=[B + "/blog/a/", B + "/san-pham/ban-cu/", B + "/khong-ton-tai/"]),
+    page("/blog/a/", _text="Acme Cloud Suite có 4 gói dịch vụ, gồm Legacy Sync Module", h1=[]),
     page("/bang-gia/", noindex=True, robots="noindex"),
-    page("/lp-color-mode/", in_sitemap=False),  # cố ý noindex nhưng lại index
-    page("/en/pricing/", _schema_raw='{"description":"a million billion editing operations"}',
+    page("/lp-khuyen-mai/", in_sitemap=False),  # cố ý noindex nhưng lại index
+    page("/en/pricing/", _schema_raw='{"description":"1000% guaranteed uptime"}',
          hreflang={"en": B + "/en/pricing/", "vi": B + "/bang-gia/"}),
     page("/mo-coi/", internal_links=[]),
 ]
 run = make_run(pages, link_status={
-    B + "/san-pham/sua-anh-ai/": {"status": 301, "chuyen_huong": [{"url": B + "/san-pham/sua-anh-ai/", "status": 301}],
-                                  "final_url": B + "/san-pham/thay-troi-hang-loat/"},
+    B + "/san-pham/ban-cu/": {"status": 301, "chuyen_huong": [{"url": B + "/san-pham/ban-cu/", "status": 301}],
+                              "final_url": B + "/san-pham/cham-soc-khach-hang/"},
     B + "/khong-ton-tai/": {"status": 404, "chuyen_huong": [], "final_url": B + "/khong-ton-tai/"},
-}, redirects=[{"tu": "/san-pham/ghep-anh-hdr/", "den_mong_doi": "/san-pham/hdr-ket-hop-chinh-mau/",
-               "status_dau": 302, "den_thuc_te": "/san-pham/hdr-ket-hop-chinh-mau/", "status_cuoi": 200, "so_buoc": 1}],
-    llms_text="It has 4 modes and Merge HDR Brackets")
+}, redirects=[{"tu": "/san-pham/ban-hang-cu/", "den_mong_doi": "/san-pham/quan-ly-ban-hang/",
+               "status_dau": 302, "den_thuc_te": "/san-pham/quan-ly-ban-hang/", "status_cuoi": 200, "so_buoc": 1}],
+    llms_text="It has 4 service plans and Legacy Sync Module")
 got = codes(run_checks(run, cfg))
 issues = run_checks(make_run(copy.deepcopy(pages), **{k: run[k] for k in ("link_status", "redirects", "llms_text")}), cfg)
 rules = [i for i in issues if i["ma"] == "quy-tac"]
@@ -83,14 +86,14 @@ expect(("/", "link-gay") in got, "link nội bộ gãy 404")
 expect(("/", "link-qua-chuyen-huong") in got, "link còn trỏ URL cũ (qua 301)")
 expect(("/blog/a/", "thieu-h1") in got, "thiếu H1")
 expect(("/bang-gia/", "noindex-trong-sitemap") in got, "noindex nhưng nằm trong sitemap")
-expect(("/lp-color-mode/", "mo-index-ngoai-y-muon") in got, "trang cố ý noindex lại cho index")
+expect(("/lp-khuyen-mai/", "mo-index-ngoai-y-muon") in got, "trang cố ý noindex lại cho index")
 expect(("/mo-coi/", "mo-coi") in got, "trang mồ côi")
-expect(("/san-pham/ghep-anh-hdr/", "301-sai-ma") in got, "URL cũ trả 302 thay vì 301")
+expect(("/san-pham/ban-hang-cu/", "301-sai-ma") in got, "URL cũ trả 302 thay vì 301")
 expect(("/en/pricing/", "hreflang-mot-chieu") in got, "hreflang một chiều (EN → VI không trỏ lại)")
-expect(any("Merge HDR Brackets" in i["mo_ta"] and i["url"] == "/blog/a/" for i in rules), "quy tắc: Merge HDR Brackets")
-expect(any("4 Mode" in i["mo_ta"] and i["url"] == "/blog/a/" for i in rules), "quy tắc: \"4 chế độ\"")
-expect(any("triệu tỷ" in i["mo_ta"] and i["url"] == "/en/pricing/" and "[schema]" in i["mo_ta"] for i in rules),
-       "quy tắc: \"a million billion\" trong schema")
+expect(any("Legacy Sync Module" in i["mo_ta"] and i["url"] == "/blog/a/" for i in rules), "quy tắc: Legacy Sync Module")
+expect(any("4 Gói" in i["mo_ta"] and i["url"] == "/blog/a/" for i in rules), "quy tắc: \"4 gói dịch vụ\"")
+expect(any("1000%" in i["mo_ta"] and i["url"] == "/en/pricing/" and "[schema]" in i["mo_ta"] for i in rules),
+       "quy tắc: \"1000% guaranteed\" trong schema")
 expect(any(i["url"] == "/llms.txt" for i in rules), "quy tắc áp dụng cho llms.txt")
 expect(not any(i["url"] == "/" and i["ma"] == "quy-tac" for i in rules), "không báo nhầm trang sạch")
 
@@ -103,27 +106,27 @@ expect(not robots_allows(rt, "/blog/?s=abc"), "wildcard /*?s=")
 expect(not robots_allows(rt, "/an/trang/"), "chặn /an/")
 
 print("So sánh 2 lần quét:")
-old = make_run([page("/"), page("/a/"), page("/b/"), page("/lp-color-mode/", noindex=True, in_sitemap=False)])
+old = make_run([page("/"), page("/a/"), page("/b/"), page("/lp-khuyen-mai/", noindex=True, in_sitemap=False)])
 new = copy.deepcopy(old)
 new["pages"][B + "/a/"].update(noindex=True, title="Title mới hoàn toàn khác")
 new["pages"][B + "/b/"].update(status=404)
 new["pages"][B + "/"].update(canonical=B + "/khac/")
-new["pages"][B + "/lp-color-mode/"].update(noindex=False)
+new["pages"][B + "/lp-khuyen-mai/"].update(noindex=False)
 new["pages"][B + "/moi/"] = page("/moi/")
 for r in (old, new):
     r["issues"], r["meta"] = [], {}
-changes, _, _ = compare(old, new, noindex_list={"/lp-color-mode/"})
+changes, _, _ = compare(old, new, noindex_list={"/lp-khuyen-mai/"})
 ch = {(c["url"], c["loai"], c["muc_do"]) for c in changes}
 expect(("/a/", "Trang chuyển sang NOINDEX", "nghiem_trong") in ch, "phát hiện chuyển sang noindex")
 expect(("/a/", "Title thay đổi", "can_xem") in ch, "phát hiện đổi title")
 expect(("/b/", "Mã trạng thái thay đổi", "nghiem_trong") in ch, "phát hiện trang thành 404")
 expect(("/", "Canonical thay đổi", "nghiem_trong") in ch, "phát hiện đổi canonical")
-expect(("/lp-color-mode/", "Trang được mở INDEX", "nghiem_trong") in ch, "trang cố ý noindex bị mở index")
+expect(("/lp-khuyen-mai/", "Trang được mở INDEX", "nghiem_trong") in ch, "trang cố ý noindex bị mở index")
 expect(("/moi/", "URL mới xuất hiện", "thong_tin") in ch, "URL mới")
 
 print("Schema:")
 good_graph = {"@context": "https://schema.org", "@graph": [
-    {"@type": "Organization", "@id": B + "/#organization", "name": "HDR Merge", "url": B + "/",
+    {"@type": "Organization", "@id": B + "/#organization", "name": "Acme Corp", "url": B + "/",
      "logo": {"@type": "ImageObject", "url": B + "/logo.png"}, "sameAs": ["https://facebook.com/x"],
      "contactPoint": {"@type": "ContactPoint", "contactType": "sales", "telephone": "+84"}},
     {"@type": "WebPage", "@id": B + "/bang-gia/#webpage", "name": "Bảng giá", "url": B + "/bang-gia/",
@@ -131,7 +134,7 @@ good_graph = {"@context": "https://schema.org", "@graph": [
     {"@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": "1", "item": {"@id": B + "/", "name": "Trang chủ"}},
         {"@type": "ListItem", "position": "2", "item": {"@id": B + "/bang-gia/", "name": "Bảng giá"}}]},
-    {"@type": "SoftwareApplication", "name": "HDR Merge Tools", "applicationCategory": "x", "operatingSystem": "Web",
+    {"@type": "SoftwareApplication", "name": "Acme Cloud Suite", "applicationCategory": "x", "operatingSystem": "Web",
      "offers": {"@type": "AggregateOffer", "lowPrice": "100000", "highPrice": "24000000", "offerCount": "4",
                 "priceCurrency": "VND"}},
 ]}
@@ -139,7 +142,7 @@ vrec = {"path": "/bang-gia/"}
 expect(validate_schema([good_graph], vrec, cfg) == [], "schema chuẩn (giống Rank Math) không báo gì")
 bad_graph = copy.deepcopy(good_graph)
 g = bad_graph["@graph"]
-g[0]["name"] = "HDR Merge Company"
+g[0]["name"] = "Acme Wrong Company"
 g[1]["name"] = "Bảng giá &amp; quota"
 g[1]["dateModified"] = "05/11/2026"
 g[1]["isPartOf"] = {"@id": B + "/#khong-co"}
@@ -147,7 +150,7 @@ g[1]["inLanguage"] = "en-US"
 g[2]["itemListElement"][0]["item"] = {"@id": B + "/"}
 del g[3]["offers"]
 codes_s = {c[1] for c in validate_schema([bad_graph], vrec, cfg)}
-expect("schema-ten-thuong-hieu" in codes_s, "tên Organization khác \"HDR Merge\"")
+expect("schema-ten-thuong-hieu" in codes_s, "tên Organization khác \"Acme Corp\"")
 expect("schema-ky-tu-html" in codes_s, "ký tự &amp; trong schema")
 expect("schema-ngay-sai" in codes_s, "ngày không đúng ISO")
 expect("schema-id-treo" in codes_s, "tham chiếu @id không tồn tại")
@@ -201,7 +204,7 @@ _sample_html = """<!doctype html><html lang="vi"><head><title>Trang thử ảnh<
 <header><img src="/logo.svg" alt=""></header>
 <main>
   <h1>Tiêu đề trang ảnh</h1>
-  <p>Đoạn mở đầu giới thiệu công cụ chỉnh màu nội thất chuyên nghiệp.</p>
+  <p>Đoạn mở đầu giới thiệu công cụ quản lý kho hàng chuyên nghiệp.</p>
   <img src="/hero.jpg" alt="Ảnh đầu bài" loading="lazy">
   <img src="/detail.webp" alt="Ảnh thứ hai" width="800" height="600" loading="lazy">
   <noscript><img src="/pixel.png"></noscript>
@@ -228,20 +231,22 @@ expect(("/thu-anh/", "anh-dinh-dang-cu") in _img_codes, "ghi nhận ảnh JPG > 
 expect(all(vd.kb_key(m) is not None for m in ("anh-lcp-lazy", "anh-thieu-kich-thuoc", "anh-dinh-dang-cu")),
        "mọi mã kiểm tra ảnh mới đều có giải thích trong seo/van_de.py")
 
-_s_res = tmn.tim_trong_ban_quet(_img_run, "chỉnh màu nội thất", pham_vi=["noi_dung"])
+_s_res = tmn.tim_trong_ban_quet(_img_run, "quản lý kho hàng", pham_vi=["noi_dung"])
 expect(not _s_res["loi"] and "/thu-anh/" in _s_res["url_khop"], "tìm toàn văn trong nội dung trang")
 _s_html = tmn.tim_trong_ban_quet(_img_run, r'loading="lazy"', pham_vi=["html"], dung_regex=True)
 expect(not _s_html["loi"] and "/thu-anh/" in _s_html["url_khop"], "tìm regex trong mã nguồn HTML thô")
 
 print("Quản lý Đa dự án (nhiều Website):")
 import os, shutil, tempfile  # noqa: E402
-from seo import du_an as da  # noqa: E402
+from seo import config as _cfg_mod, du_an as da  # noqa: E402
 _tmp_da = Path(tempfile.mkdtemp(prefix="seo-duan-"))
-_old_rd, _old_pf, _old_pd, _old_tc = da.ROOT_DATA_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR, da.TEMPLATE_CONFIG
+_old_rd, _old_rr, _old_pf, _old_pd, _old_tc = da.ROOT_DATA_DIR, da.ROOT_REPORT_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR, da.TEMPLATE_CONFIG
+_old_cfg_dd, _old_cfg_cp, _old_cfg_rp = _cfg_mod.DATA_DIR, _cfg_mod.CONFIG_PATH, _cfg_mod.REPORT_DIR
 _old_env_cfg = os.environ.pop("SEO_CONFIG", None)
 _old_env_dd = os.environ.pop("SEO_DATA_DIR", None)
 try:
     da.ROOT_DATA_DIR = _tmp_da
+    da.ROOT_REPORT_DIR = _tmp_da / "bao-cao"
     da.PROJECTS_FILE = _tmp_da / "du-an.json"
     da.PROJECTS_DIR = _tmp_da / "du-an"
     da.TEMPLATE_CONFIG = _tmp_da / "cau-hinh-goc-khong-co.yaml"
@@ -258,12 +263,12 @@ try:
     da.xoa(p2["ma"], xoa_du_lieu=True)
     da.xoa(p1["ma"], xoa_du_lieu=True)
 finally:
-    da.ROOT_DATA_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR, da.TEMPLATE_CONFIG = _old_rd, _old_pf, _old_pd, _old_tc
-    da._cap_nhat_bien_duong_dan(_old_rd, _old_tc, _old_tc.parent / "bao-cao")
     if _old_env_cfg:
         os.environ["SEO_CONFIG"] = _old_env_cfg
     if _old_env_dd:
         os.environ["SEO_DATA_DIR"] = _old_env_dd
+    da.ROOT_DATA_DIR, da.ROOT_REPORT_DIR, da.PROJECTS_FILE, da.PROJECTS_DIR, da.TEMPLATE_CONFIG = _old_rd, _old_rr, _old_pf, _old_pd, _old_tc
+    da._cap_nhat_bien_duong_dan(_old_cfg_dd, _old_cfg_cp, _old_cfg_rp)
     shutil.rmtree(_tmp_da, ignore_errors=True)
 
 print("Đợt 2 – Nhật ký tối ưu SEO, Ma trận Topic Cluster (30+ chủ đề) & Content Decay:")
@@ -285,14 +290,14 @@ try:
             _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
                        (d_str, "tong", "", "", clk, imp, pos * imp))
             _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
-                       (d_str, "trang", "https://hdrmerge.com/hdr-merge-pro/", "", clk, imp, pos * imp))
+                       (d_str, "trang", "https://example.com/giai-phap-pro/", "", clk, imp, pos * imp))
             _c.execute("INSERT INTO ga4_ngay VALUES (?,?,?,?,?,?,?,?)",
-                       (d_str, "cta", "/hdr-merge-pro/", "", 0, 2, 0, 1 if i <= 14 else 4))
-    nk_id = nk.them("2026-10-14", "Tối ưu mở bài + thêm 3 internal link về trang Mode 2",
-                    url="https://hdrmerge.com/hdr-merge-pro/", tu_khoa="hdr merge pro", hang_muc="Nội dung / On-page")
-    expect(nk_id is not None and len(nk.danh_sach_thu_cong(url="/hdr-merge-pro/")) == 1,
+                       (d_str, "cta", "/giai-phap-pro/", "", 0, 2, 0, 1 if i <= 14 else 4))
+    nk_id = nk.them("2026-10-14", "Tối ưu mở bài + thêm 3 internal link về trang sản phẩm chính",
+                    url="https://example.com/giai-phap-pro/", tu_khoa="giải pháp pro", hang_muc="Nội dung / On-page")
+    expect(nk_id is not None and len(nk.danh_sach_thu_cong(url="/giai-phap-pro/")) == 1,
            "thêm & đọc ghi chú Nhật ký tối ưu SEO (tự chuẩn hoá URL đầy đủ)")
-    ev_nk = nk.danh_gia_truoc_sau("2026-10-14", url="/hdr-merge-pro/", so_ngay=10, last_date="2026-10-30")
+    ev_nk = nk.danh_gia_truoc_sau("2026-10-14", url="/giai-phap-pro/", so_ngay=10, last_date="2026-10-30")
     expect(ev_nk and ev_nk["trang_thai"] == "du" and ev_nk["chenh_clicks"] == 70 and ev_nk["chenh_su_kien"] == 30,
            "đánh giá hiệu quả Trước vs Sau mốc tối ưu (GSC clicks +70, GA4 sự kiện +30)")
 
@@ -300,35 +305,35 @@ try:
     for idx_c in range(1, 33):
         ccd.add_cluster(
             ten=f"Chủ đề {idx_c:02d}",
-            pillar_url=f"https://hdrmerge.com/pillar-{idx_c}/" if idx_c > 1 else "/hdr-merge-pro/",
+            pillar_url=f"https://example.com/pillar-{idx_c}/" if idx_c > 1 else "/giai-phap-pro/",
             category_url=f"/blog/category/chu-de-{idx_c}/",
             cluster_urls=[f"/blog/bai-{idx_c}-a/", f"/blog/bai-{idx_c}-b/"],
             thi_truong="", muc_tieu=10, tu_khoa_rieng=f"từ khoá cụm {idx_c}"
         )
     ds_tc = ccd.list_clusters()
-    expect(len(ds_tc) == 32 and ds_tc[0]["pillars"] == ["/hdr-merge-pro/"]
+    expect(len(ds_tc) == 32 and ds_tc[0]["pillars"] == ["/giai-phap-pro/"]
            and ds_tc[0]["categories"] == ["/blog/category/chu-de-1/"] and ds_tc[0]["so_cluster"] == 2,
            "tạo & quản lý mượt 32 Cụm chủ đề (tách riêng Bài Pillar, URL Category và các bài Cluster)")
 
     fake_crawl = {
         "pages": {
-            "https://hdrmerge.com/hdr-merge-pro/": {
-                "status": 200, "path": "/hdr-merge-pro/", "title": "HDR Merge Pro",
-                "internal_links": ["https://hdrmerge.com/blog/bai-1-a/"],
-                "link_vi_tri": {"https://hdrmerge.com/blog/bai-1-a/": "noi_dung"},
+            "https://example.com/giai-phap-pro/": {
+                "status": 200, "path": "/giai-phap-pro/", "title": "Giải pháp Pro",
+                "internal_links": ["https://example.com/blog/bai-1-a/"],
+                "link_vi_tri": {"https://example.com/blog/bai-1-a/": "noi_dung"},
             },
-            "https://hdrmerge.com/blog/category/chu-de-1/": {
+            "https://example.com/blog/category/chu-de-1/": {
                 "status": 200, "path": "/blog/category/chu-de-1/", "title": "Danh mục Chủ đề 1",
-                "internal_links": ["https://hdrmerge.com/blog/bai-1-a/", "https://hdrmerge.com/blog/bai-1-b/"],
-                "link_vi_tri": {"https://hdrmerge.com/blog/bai-1-a/": "noi_dung", "https://hdrmerge.com/blog/bai-1-b/": "noi_dung"},
+                "internal_links": ["https://example.com/blog/bai-1-a/", "https://example.com/blog/bai-1-b/"],
+                "link_vi_tri": {"https://example.com/blog/bai-1-a/": "noi_dung", "https://example.com/blog/bai-1-b/": "noi_dung"},
             },
-            "https://hdrmerge.com/blog/bai-1-a/": {
+            "https://example.com/blog/bai-1-a/": {
                 "status": 200, "path": "/blog/bai-1-a/", "title": "Bài vệ tinh 1A",
-                "internal_links": ["https://hdrmerge.com/hdr-merge-pro/"],
-                "link_vi_tri": {"https://hdrmerge.com/hdr-merge-pro/": "noi_dung"},
-                "anchor_noi_bo": {"https://hdrmerge.com/hdr-merge-pro/": ["phần mềm ghép ảnh HDR"]},
+                "internal_links": ["https://example.com/giai-phap-pro/"],
+                "link_vi_tri": {"https://example.com/giai-phap-pro/": "noi_dung"},
+                "anchor_noi_bo": {"https://example.com/giai-phap-pro/": ["phần mềm quản trị doanh nghiệp"]},
             },
-            "https://hdrmerge.com/blog/bai-1-b/": {
+            "https://example.com/blog/bai-1-b/": {
                 "status": 200, "path": "/blog/bai-1-b/", "title": "Bài vệ tinh 1B",
                 "internal_links": [],
                 "link_vi_tri": {},
@@ -343,44 +348,44 @@ try:
 
     # 2b. Kiểm thử phân bổ & chỉnh sửa linh hoạt Từ khoá ↔ Trang đích riêng trong Cụm chủ đề
     cid_kw_test = ccd.add_cluster(
-        ten="Hậu kỳ ảnh bất động sản",
-        pillar_url="/blog/hau-ky-anh-bat-dong-san-la-gi/",
-        category_url="/blog/hau-ky-anh-bat-dong-san/",
+        ten="Quản trị bán hàng đa kênh",
+        pillar_url="/blog/quan-tri-ban-hang-da-kenh-la-gi/",
+        category_url="/blog/quan-tri-ban-hang-da-kenh/",
         cluster_urls=[
-            "/blog/cach-chinh-anh-sang-anh-noi-that/",
-            "/blog/can-bang-trang-anh-noi-that/",
-            "/blog/chinh-mau-anh-noi-that/",
-            "/blog/retouch-anh-bat-dong-san/",
+            "/blog/cach-theo-doi-ton-kho-hang-hoa/",
+            "/blog/quy-trinh-doi-soat-don-hang/",
+            "/blog/phan-mem-quan-ly-cua-hang/",
+            "/blog/dong-bo-don-hang-da-kenh/",
         ],
         tu_khoa_rieng=(
-            "hậu kỳ ảnh bất động sản\n"
-            "retouch ảnh bất động sản\n"
-            "chỉnh ánh sáng ảnh nội thất\n"
-            "chỉnh màu ảnh nội thất\n"
-            "cân bằng trắng ảnh nội thất"
+            "quản trị bán hàng đa kênh\n"
+            "đồng bộ đơn hàng đa kênh\n"
+            "theo dõi tồn kho hàng hoá\n"
+            "phần mềm quản lý cửa hàng\n"
+            "quy trình đối soát đơn hàng"
         ),
     )
     cl_kw_obj = ccd.get_cluster(cid_kw_test)
     kws_mapped = {x["tu_khoa"]: x["trang_dich"] for x in ccd.danh_sach_tu_khoa_cum(cl_kw_obj)}
     expect(
-        kws_mapped.get("hậu kỳ ảnh bất động sản") == "/blog/hau-ky-anh-bat-dong-san-la-gi/"
-        and kws_mapped.get("retouch ảnh bất động sản") == "/blog/retouch-anh-bat-dong-san/"
-        and kws_mapped.get("chỉnh ánh sáng ảnh nội thất") == "/blog/cach-chinh-anh-sang-anh-noi-that/"
-        and kws_mapped.get("chỉnh màu ảnh nội thất") == "/blog/chinh-mau-anh-noi-that/"
-        and kws_mapped.get("cân bằng trắng ảnh nội thất") == "/blog/can-bang-trang-anh-noi-that/",
+        kws_mapped.get("quản trị bán hàng đa kênh") == "/blog/quan-tri-ban-hang-da-kenh-la-gi/"
+        and kws_mapped.get("đồng bộ đơn hàng đa kênh") == "/blog/dong-bo-don-hang-da-kenh/"
+        and kws_mapped.get("theo dõi tồn kho hàng hoá") == "/blog/cach-theo-doi-ton-kho-hang-hoa/"
+        and kws_mapped.get("phần mềm quản lý cửa hàng") == "/blog/phan-mem-quan-ly-cua-hang/"
+        and kws_mapped.get("quy trình đối soát đơn hàng") == "/blog/quy-trinh-doi-soat-don-hang/",
         "tạo Cụm chủ đề: tự động gợi ý khớp chính xác 5 từ khoá về 5 URL (Pillar & các bài Cluster) tương ứng thay vì gom hết về Pillar",
     )
-    res_add_ck = ccd.add_cluster_keywords_bulk(cid_kw_test, "từ khoá mới thêm | /blog/retouch-anh-bat-dong-san/")
+    res_add_ck = ccd.add_cluster_keywords_bulk(cid_kw_test, "từ khoá mới thêm | /blog/dong-bo-don-hang-da-kenh/")
     expect(res_add_ck["them_moi"] == 1 and res_add_ck["added"] == 1 and len(ccd.list_cluster_keywords(cid_kw_test)) == 6,
            "thêm từ khoá mới kèm trang đích tuỳ chọn vào Cụm chủ đề")
     ccd.replace_cluster_keywords(cid_kw_test, [
-        {"tu_khoa": "hậu kỳ ảnh bất động sản", "kieu": "chinh_xac", "trang_dich": "/blog/hau-ky-anh-bat-dong-san-la-gi/", "ghi_chu": "Pillar"},
-        {"tu_khoa": "retouch ảnh bất động sản", "kieu": "chua", "trang_dich": "/blog/chinh-mau-anh-noi-that/", "ghi_chu": "Đổi trang đích"},
+        {"tu_khoa": "quản trị bán hàng đa kênh", "kieu": "chinh_xac", "trang_dich": "/blog/quan-tri-ban-hang-da-kenh-la-gi/", "ghi_chu": "Pillar"},
+        {"tu_khoa": "đồng bộ đơn hàng đa kênh", "kieu": "chua", "trang_dich": "/blog/phan-mem-quan-ly-cua-hang/", "ghi_chu": "Đổi trang đích"},
     ])
     kws_after_edit = ccd.list_cluster_keywords(cid_kw_test)
     expect(
         len(kws_after_edit) == 2
-        and next(x["trang_dich"] for x in kws_after_edit if x["tu_khoa"] == "retouch ảnh bất động sản") == "/blog/chinh-mau-anh-noi-that/",
+        and next(x["trang_dich"] for x in kws_after_edit if x["tu_khoa"] == "đồng bộ đơn hàng đa kênh") == "/blog/phan-mem-quan-ly-cua-hang/",
         "sửa trang đích, kiểu khớp và xoá bớt từ khoá trong Cụm chủ đề hoạt động chính xác",
     )
 
@@ -408,14 +413,14 @@ try:
             imp_d = 300 if i <= 10 else (200 if i <= 20 else 100)
             pos_d = 4.0 if i <= 10 else (6.5 if i <= 20 else 9.5)
             _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
-                       (d_str, "trang", "https://hdrmerge.com/blog/bai-dang-giam/", "", clk_d, imp_d, pos_d * imp_d))
+                       (d_str, "trang", "https://example.com/blog/bai-dang-giam/", "", clk_d, imp_d, pos_d * imp_d))
             _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
-                       (d_str, "tk", "https://hdrmerge.com/blog/bai-dang-giam/", "cách chụp ảnh hdr", clk_d, imp_d, pos_d * imp_d))
+                       (d_str, "tk", "https://example.com/blog/bai-dang-giam/", "cách quản lý tồn kho", clk_d, imp_d, pos_d * imp_d))
     dc_res = sg.phan_tich_decay(cfg, so_ngay_moi_ky=10, end_date="2026-10-30")
     decay_paths = [r["path"] for r in dc_res["trang"]]
-    expect(dc_res["du_du_lieu"] and "/blog/bai-dang-giam/" in decay_paths and "/hdr-merge-pro/" not in decay_paths,
+    expect(dc_res["du_du_lieu"] and "/blog/bai-dang-giam/" in decay_paths and "/giai-phap-pro/" not in decay_paths,
            "phát hiện chính xác trang suy giảm liên tiếp qua 3 chu kỳ (Content Decay), không báo nhầm trang đang tăng")
-    expect(any(k["tu_khoa"] == "cách chụp ảnh hdr" for k in dc_res["tu_khoa"]),
+    expect(any(k["tu_khoa"] == "cách quản lý tồn kho" for k in dc_res["tu_khoa"]),
            "phát hiện chính xác từ khoá suy giảm liên tiếp qua 3 chu kỳ")
 
     # ============================================================== Kiểm thử Đợt 3 (Thông báo Email/Telegram & Xuất báo cáo ghép HTML/PDF/Excel)

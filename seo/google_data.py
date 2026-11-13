@@ -56,11 +56,11 @@ def viet_hoa_coverage(text) -> str:
 MAC_DINH = {
     "so_ngay": 28,
     "luot_hien_thi_toi_thieu": 20,
-    # "hdr merge" đứng một mình là thuật ngữ nhiếp ảnh chung (HDR merge trong Lightroom) → KHÔNG tính là thương hiệu
-    "tu_khoa_thuong_hieu": r"hdrmerge|hdr\s*merge\s*tools?|colormode",
+    # Mẫu regex từ khoá thương hiệu (khai báo riêng theo từng dự án trong cau-hinh.yaml)
+    "tu_khoa_thuong_hieu": "",
     "nguon_ai": r"chatgpt|openai|perplexity|gemini|bard|copilot|claude|deepseek|you\.com|meta\.ai|grok|mistral",
     "kiem_index": "trang_chinh",
-    "su_kien_chinh": "cta_click",          # sự kiện chính GA4 (có từ 03/11/2026) – chỉ số chính nhóm URL theo trang bấm
+    "su_kien_chinh": "cta_click",          # sự kiện chính GA4 – chỉ số chính nhóm URL theo trang bấm
     # trang ít ai tìm (chính sách, liên hệ, chuyên mục) → không báo "chưa có lượt hiển thị"
     "bo_qua_chua_hien_thi": r"/(chinh-sach|policies|lien-he|contact|chu-de|topics|knowledge|kien-thuc)/",
 }
@@ -109,7 +109,7 @@ def fetch(cfg, days=None, month=None, progress=None):
     s = g.settings()
     sess = g.session(s)
     cur, prev = periods(days or gc["so_ngay"], month)
-    # Thuộc tính kiểu Miền (sc-domain:) gồm cả colormode.hdrmerge.com → lọc chỉ trang hdrmerge.com.
+    # Thuộc tính kiểu Miền (sc-domain:) gồm cả các subdomain khác → lọc chỉ trang thuộc domain chính.
     # Kiểu Tiền tố URL đã đúng phạm vi → không lọc, để số tổng khớp giao diện Search Console.
     page_re = "^" + re.escape(base) + "/" if s["gsc_site"].startswith("sc-domain:") else None
     steps = [
@@ -249,7 +249,8 @@ def analyze(data, cfg, crawl_run=None):
     gc = gcfg(cfg)
     base = data["base"]
     min_imp = gc["luot_hien_thi_toi_thieu"]
-    brand = re.compile(gc["tu_khoa_thuong_hieu"], re.I)
+    _brx = (gc.get("tu_khoa_thuong_hieu") or "").strip()
+    brand = re.compile(_brx, re.I) if _brx else re.compile(r"(?!x)x")
     main_pages = set(cfg["trang_chinh"])
     noindex_pages = set(cfg["trang_co_y_noindex"])
     old_urls = {r["tu"]: r["den"] for r in cfg["chuyen_huong_bat_buoc"]}
@@ -339,7 +340,7 @@ def analyze(data, cfg, crawl_run=None):
         exp, act, imp, qs = 0.0, 0, 0, []
         for q, pages_q in qp.items():
             d = pages_q.get(p)
-            # bỏ từ khoá thương hiệu: người tìm "hdr merge" hay bấm sang trang đăng nhập tool (không tính ở đây)
+            # bỏ từ khoá thương hiệu: người tìm tên thương hiệu hay bấm thẳng trang chủ / trang đăng nhập (không tính CTR thấp ở đây)
             if not d or not d["position"] or d["position"] > 10.5 or brand.search(q):
                 continue
             e = d["impressions"] * CTR_MONG_DOI[min(max(round(d["position"]), 1), 10)]

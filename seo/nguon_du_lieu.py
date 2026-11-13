@@ -1,6 +1,6 @@
 """Tình trạng từng NGUỒN DỮ LIỆU – mỗi nguồn trả một loại số, vào một lúc khác nhau:
 
-  Quét website   công cụ tự đọc hdrmerge.com            mỗi sáng                     → có ngay
+  Quét website   công cụ tự đọc website đang chọn       mỗi sáng                     → có ngay
   Search Console Google: nhấp, hiển thị, vị trí          mỗi sáng lấy về              → trễ 2–3 ngày mới đủ số
   GA4            Google: phiên, sự kiện chính (cta_click) mỗi sáng lấy về              → có tới hôm qua
   PageSpeed      Google: tốc độ từng trang               trang chính / tuần, toàn bộ / tháng

@@ -1,15 +1,15 @@
-"""Phân loại URL của hdrmerge.com (dùng cho bộ lọc): loại trang + ngôn ngữ."""
+"""Phân loại URL của website (dùng cho bộ lọc): loại trang + ngôn ngữ."""
 import re
 from urllib.parse import urlparse
 
-LOAI = ["Trang chủ", "Sản phẩm / Mode", "Bảng giá", "Bài blog", "Blog – danh mục",
+LOAI = ["Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Bài blog", "Blog – danh mục",
         "Giới thiệu / Liên hệ / FAQ", "Chính sách", "Landing", "Trang khác"]
 NGON_NGU = {"vi": "🇻🇳 Tiếng Việt", "en": "🇬🇧 English"}
 
 _RULES = [
     (r"^/(en/)?$", "Trang chủ"),
-    (r"^/(san-pham|en/products)/", "Sản phẩm / Mode"),
-    (r"^/(bang-gia|en/pricing)/", "Bảng giá"),
+    (r"^/(san-pham|dich-vu|products|services|en/products|en/services)/", "Sản phẩm / Dịch vụ"),
+    (r"^/(bang-gia|pricing|en/pricing)/", "Bảng giá"),
     (r"^/(en/)?blog/(page/\d+/|chu-de/|topics/|knowledge/|kien-thuc/|category/)?$", "Blog – danh mục"),
     (r"^/(en/)?blog/(chu-de|topics|knowledge|kien-thuc|category)/", "Blog – danh mục"),
     (r"^/(en/)?blog/[^/]+/$", "Bài blog"),

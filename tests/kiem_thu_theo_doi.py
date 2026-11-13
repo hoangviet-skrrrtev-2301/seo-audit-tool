@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 os.environ["SEO_DATA_DIR"] = tempfile.mkdtemp(prefix="seo-test-")
+os.environ.setdefault("SEO_CONFIG", str(Path(__file__).resolve().parent / "cau-hinh-mau-kiem-thu.yaml"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -16,7 +17,7 @@ from seo import tu_khoa as tk  # noqa: E402
 from seo.google_sync import _con  # noqa: E402
 
 failures = 0
-B = "https://hdrmerge.com"
+B = "https://example.com"
 
 
 def expect(cond, label):
@@ -30,24 +31,24 @@ with _con() as con:
     tt.ensure(con)
     # danh sách phẳng cũ → phải được chuyển vào bộ "Chung"
     con.executescript(tk.SCHEMA)
-    con.execute("INSERT INTO tu_khoa VALUES ('hdr merge', 'chinh_xac', '/en/', '', '2026-11-01')")
+    con.execute("INSERT INTO tu_khoa VALUES ('cloud crm', 'chinh_xac', '/en/', '', '2026-11-01')")
     rows = [  # date, kieu, page, query, clicks, impressions, pos_sum
-        (d1, "tk", B + "/en/", "hdr merge", 2, 100, 100 * 8.0), (d2, "tk", B + "/en/", "hdr merge", 3, 100, 100 * 6.0),
+        (d1, "tk", B + "/en/", "cloud crm", 2, 100, 100 * 8.0), (d2, "tk", B + "/en/", "cloud crm", 3, 100, 100 * 6.0),
         (d1, "trang", B + "/bang-gia/", "", 5, 50, 50 * 4.0), (d2, "trang", B + "/bang-gia/", "", 1, 50, 50 * 9.0),
         (d1, "tong", "", "", 7, 150, 0), (d2, "tong", "", "", 4, 150, 0)]
     con.executemany("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)", rows)
     con.executemany("INSERT INTO gsc_qg VALUES (?,?,?,?,?,?,?,?)", [
-        (d1, "tk_qg", B + "/en/", "hdr merge", "usa", 1, 40, 40 * 12.0),
-        (d2, "tk_qg", B + "/en/", "hdr merge", "usa", 2, 60, 60 * 5.0),
-        (d1, "tk_qg", B + "/en/", "hdr merge", "vnm", 1, 60, 60 * 5.0),
+        (d1, "tk_qg", B + "/en/", "cloud crm", "usa", 1, 40, 40 * 12.0),
+        (d2, "tk_qg", B + "/en/", "cloud crm", "usa", 2, 60, 60 * 5.0),
+        (d1, "tk_qg", B + "/en/", "cloud crm", "vnm", 1, 60, 60 * 5.0),
         (d1, "trang_qg", B + "/bang-gia/", "", "vnm", 4, 30, 30 * 3.0)])
 
 print("Bộ từ khoá:")
 sets = tk.list_sets()
 expect(len(sets) == 1 and sets[0]["ten"] == "Chung" and sets[0]["n"] == 1, "danh sách cũ tự chuyển vào bộ \"Chung\"")
 us = tk.add_set("Mỹ", "usa", 3)
-tk.add_keyword("HDR  Merge", "chinh_xac", "/en/", bo_id=us)
-expect([k["tu_khoa"] for k in tk.list_keywords(us)] == ["hdr merge"], "cùng từ khoá nằm được ở 2 bộ (chuẩn hoá chữ)")
+tk.add_keyword("Cloud  CRM", "chinh_xac", "/en/", bo_id=us)
+expect([k["tu_khoa"] for k in tk.list_keywords(us)] == ["cloud crm"], "cùng từ khoá nằm được ở 2 bộ (chuẩn hoá chữ)")
 st_all = tk.stats((date(2026, 11, 1), date(2026, 11, 2)), keywords=tk.list_keywords(sets[0]["id"]))
 st_us = tk.stats((date(2026, 11, 1), date(2026, 11, 2)), keywords=tk.list_keywords(us), country="usa")
 expect(st_all[0]["cur"]["impressions"] == 200 and abs(st_all[0]["cur"]["position"] - 7.0) < 0.01,
@@ -103,23 +104,23 @@ expect(cwv_missing_pages("live") == ["/bai-moi/"], "tự động phát hiện đ
 
 print("Sửa / xoá từng từ khoá và từng URL:")
 sb = tk.add_set("Sửa thử", "vnm", 10)
-tk.add_keyword("Chỉnh  Màu", "chinh_xac", "", bo_id=sb)
-tk.add_keyword("hdr editor", "chua", "/", bo_id=sb)
-expect(tk.update_keyword(sb, "chỉnh màu", "Chỉnh màu ảnh nội thất", "chua", "/san-pham/", "Mode 1") == "",
+tk.add_keyword("Quản  Lý", "chinh_xac", "", bo_id=sb)
+tk.add_keyword("crm tool", "chua", "/", bo_id=sb)
+expect(tk.update_keyword(sb, "quản lý", "Quản lý kho hàng", "chua", "/san-pham/", "Gói 1") == "",
        "sửa chữ + kiểu khớp + trang đích + ghi chú")
 kw_ = {k["tu_khoa"]: k for k in tk.list_keywords(sb)}
-expect("chỉnh màu ảnh nội thất" in kw_ and "chỉnh màu" not in kw_ and kw_["chỉnh màu ảnh nội thất"]["kieu"] == "chua"
-       and kw_["chỉnh màu ảnh nội thất"]["trang_dich"] == "/san-pham/", "từ khoá mới thay từ khoá cũ, chữ thường")
-expect(tk.update_keyword(sb, "hdr editor", "chỉnh màu ảnh nội thất", "chua") != "", "không cho trùng từ khoá trong bộ")
-expect(tk.update_keyword(sb, "hdr editor", "   ", "chua") != "", "không cho từ khoá trống")
-tk.remove_keywords(["hdr editor"], sb)
-expect([k["tu_khoa"] for k in tk.list_keywords(sb)] == ["chỉnh màu ảnh nội thất"], "xoá một từ khoá")
+expect("quản lý kho hàng" in kw_ and "quản lý" not in kw_ and kw_["quản lý kho hàng"]["kieu"] == "chua"
+       and kw_["quản lý kho hàng"]["trang_dich"] == "/san-pham/", "từ khoá mới thay từ khoá cũ, chữ thường")
+expect(tk.update_keyword(sb, "crm tool", "quản lý kho hàng", "chua") != "", "không cho trùng từ khoá trong bộ")
+expect(tk.update_keyword(sb, "crm tool", "   ", "chua") != "", "không cho từ khoá trống")
+tk.remove_keywords(["crm tool"], sb)
+expect([k["tu_khoa"] for k in tk.list_keywords(sb)] == ["quản lý kho hàng"], "xoá một từ khoá")
 gu = tdu.add_group("Sửa URL thử", "", 10)
 tdu.add_urls(gu, ["/a/", "/b/"])
-expect(tdu.rename_url(gu, "/a/", "https://hdrmerge.com/a-moi/") == "" and tdu.list_urls(gu) == ["/a-moi/", "/b/"],
+expect(tdu.rename_url(gu, "/a/", "https://example.com/a-moi/") == "" and tdu.list_urls(gu) == ["/a-moi/", "/b/"],
        "đổi URL (dán URL đầy đủ → đường dẫn)")
 expect(tdu.rename_url(gu, "/b/", "/a-moi/") != "", "không cho trùng URL trong nhóm")
-expect(tdu.rename_url(gu, "/b/", "https://soft3ds.com/x/") != "" and tdu.rename_url(gu, "/b/", "abc") != "",
+expect(tdu.rename_url(gu, "/b/", "https://other-site.org/x/") != "" and tdu.rename_url(gu, "/b/", "abc") != "",
        "từ chối URL site khác / không phải đường dẫn")
 tdu.remove_urls(gu, ["/b/"])
 expect(tdu.list_urls(gu) == ["/a-moi/"], "xoá một URL")
@@ -127,20 +128,20 @@ expect(tdu.list_urls(gu) == ["/a-moi/"], "xoá một URL")
 print("Đa quốc gia + tự động gợi ý quốc gia + nhập nhiều từ khoá + 1 từ khoá nhiều URL:")
 with _con() as con:
     con.executemany("INSERT INTO gsc_qg VALUES (?,?,?,?,?,?,?,?)", [
-        (d1, "tk_qg", B + "/en/products/", "hdr merge", "usa", 3, 20, 20 * 4.0),
-        (d2, "tk_qg", B + "/en/", "hdr merge", "aus", 2, 50, 50 * 3.0)])
+        (d1, "tk_qg", B + "/en/products/", "cloud crm", "usa", 3, 20, 20 * 4.0),
+        (d2, "tk_qg", B + "/en/", "cloud crm", "aus", 2, 50, 50 * 3.0)])
 b_multi = tk.add_set("Quốc tế EN", ["usa", "vnm"], 10)
-res_bulk = tk.add_keywords_bulk(b_multi, "hdr merge\nreal estate photo | /en/products/ | chua\nHDR Merge\nreal estate photo")
+res_bulk = tk.add_keywords_bulk(b_multi, "cloud crm\nsales software | /en/products/ | chua\nCloud CRM\nsales software")
 expect(res_bulk["them_moi"] == 2 and res_bulk["bo_qua"] == 0 and len(tk.list_keywords(b_multi)) == 2,
        "nhập nhiều từ khoá 1 lúc: tự loại trùng trong danh sách nhập")
-res_dup = tk.add_keywords_bulk(b_multi, ["hdr merge", "sky replacement"])
+res_dup = tk.add_keywords_bulk(b_multi, ["cloud crm", "customer care"])
 expect(res_dup["them_moi"] == 1 and res_dup["bo_qua"] == 1 and len(tk.list_keywords(b_multi)) == 3,
        "nhập lại từ khoá đã có trong bộ → bỏ qua, không tạo trùng lặp")
 qg_auto = [c for c, _, _ in tk.goi_y_quoc_gia_bo(b_multi)]
 expect(set(qg_auto) == {"usa", "vnm", "aus"},
        "tự động phát hiện thêm quốc gia mới (aus) khi có truy vấn từ khoá EN trong GSC")
 st_multi = tk.stats((date(2026, 11, 1), date(2026, 11, 2)), keywords=tk.list_keywords(b_multi), country="usa,vnm")
-hdr_row = next(x for x in st_multi if x["tu_khoa"] == "hdr merge")["cur"]
+hdr_row = next(x for x in st_multi if x["tu_khoa"] == "cloud crm")["cur"]
 # d1 usa: 2 URL (/en/ imp 40 pos 12, /en/products/ imp 20 pos 4) → gộp d1 usa: imp=max(40,20)=40, pos=min(12,4)=4, clicks=1+3=4
 # d2 usa: /en/ imp 60 pos 5, clicks=2
 # d1 vnm: /en/ imp 60 pos 5, clicks=1
@@ -160,22 +161,22 @@ expect(abs(sm_multi["cur"]["ctr"] - 7 / 160 * 100.0) < 1e-6 and "dung_trang" in 
        "tom_tat_bo tính đầy đủ CTR % và số từ khoá đúng trang đích")
 with _con() as con:
     con.executemany("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)", [
-        (d1, "tk", B + "/en/", "hdrmerge", 4, 30, 30 * 2.0),
+        (d1, "tk", B + "/en/", "acmecorp", 4, 30, 30 * 2.0),
     ])
     con.executemany("INSERT INTO gsc_qg VALUES (?,?,?,?,?,?,?,?)", [
-        (d1, "tk_qg", B + "/en/", "hdrmerge", "usa", 4, 25, 25 * 2.0),
+        (d1, "tk_qg", B + "/en/", "acmecorp", "usa", 4, 25, 25 * 2.0),
     ])
 st_u_kw_all = tdu.stats(["/en/", "/bang-gia/"], (date(2026, 11, 1), date(2026, 11, 2)))
 en_cur_all = next(r for r in st_u_kw_all if r["path"] == "/en/")["cur"]
-expect(en_cur_all["so_tu_khoa"] == 2 and en_cur_all["top_query"] == "hdr merge"
-       and [q["query"] for q in en_cur_all["queries_detail"]] == ["hdr merge", "hdrmerge"]
+expect(en_cur_all["so_tu_khoa"] == 2 and en_cur_all["top_query"] == "cloud crm"
+       and [q["query"] for q in en_cur_all["queries_detail"]] == ["cloud crm", "acmecorp"]
        and en_cur_all["queries_detail"][0]["impressions"] == 200
        and en_cur_all["queries_detail"][1]["impressions"] == 30,
        "1 URL trong Theo dõi URL (mọi thị trường): lưu đầy đủ danh sách từ khoá truy vấn dẫn tới URL đó kèm số liệu")
 st_u_kw_qg = tdu.stats(["/en/"], (date(2026, 11, 1), date(2026, 11, 2)), country="usa,vnm")
 en_cur_qg = st_u_kw_qg[0]["cur"]
 expect(en_cur_qg["so_tu_khoa"] == 2
-       and [q["query"] for q in en_cur_qg["queries_detail"]] == ["hdr merge", "hdrmerge"]
+       and [q["query"] for q in en_cur_qg["queries_detail"]] == ["cloud crm", "acmecorp"]
        and en_cur_qg["queries_detail"][0]["impressions"] == 160
        and en_cur_qg["queries_detail"][1]["impressions"] == 25,
        "1 URL trong Theo dõi URL (theo quốc gia): gộp chính xác các từ khoá truy vấn dẫn tới URL theo thị trường")

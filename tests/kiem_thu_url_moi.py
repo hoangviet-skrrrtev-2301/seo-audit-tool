@@ -12,7 +12,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 from seo import url_moi  # noqa: E402
 from seo.core import parse_url_list  # noqa: E402
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 failures = 0
 
 
@@ -27,10 +27,10 @@ def run(*paths):
 
 
 print("Danh sách URL dán vào:")
-ok, bad = parse_url_list("https://hdrmerge.com/blog/a/\n/en/x/ , hdrmerge.com/bang-gia/#faq\nhttps://www.hdrmerge.com/\n"
-                         "https://soft3ds.com/x/\nhttps://hdrmerge.com/blog/a/", B)
+ok, bad = parse_url_list("https://example.com/blog/a/\n/en/x/ , example.com/bang-gia/#faq\nhttps://www.example.com/\n"
+                         "https://other-site.org/x/\nhttps://example.com/blog/a/", B)
 expect(ok == ["/blog/a/", "/en/x/", "/bang-gia/", "/"], "nhận URL đầy đủ, đường dẫn /, thiếu https, có www; bỏ #, bỏ trùng")
-expect(bad == ["https://soft3ds.com/x/"], "URL của site khác bị bỏ qua")
+expect(bad == ["https://other-site.org/x/"], "URL của site khác bị bỏ qua")
 
 print("URL mới trong sitemap:")
 d0 = date(2026, 11, 7)

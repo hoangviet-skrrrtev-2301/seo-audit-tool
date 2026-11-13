@@ -1,7 +1,7 @@
 {
-  "name": "hdrmerge-seo-tools",
+  "name": "seo-audit-tool",
   "private": true,
-  "description": "Lighthouse cho công cụ SEO hdrmerge.com (đo Core Web Vitals trên máy)",
+  "description": "Lighthouse cho Công cụ Quản trị SEO (đo Core Web Vitals trên máy)",
   "dependencies": {
     "lighthouse": "^12.8.2"
   }

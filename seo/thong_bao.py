@@ -33,7 +33,7 @@ MAC_DINH = {
     "smtp_host": "smtp.gmail.com",
     "smtp_port": 587,
     "email_gui": "",
-    "ten_nguoi_gui": "Công cụ SEO HDRMerge",
+    "ten_nguoi_gui": "Công cụ Quản trị SEO",
     "danh_sach_nhan": [],   # [{"email": "...", "ten": "...", "bat": True}]
     "bat_telegram": False,
     "telegram_chat_id": "",

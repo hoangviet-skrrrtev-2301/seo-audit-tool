@@ -121,7 +121,7 @@ def apply_streamlit_theme(mode):
 
 
 du_an.kich_hoat()
-st.set_page_config(page_title="Công cụ SEO hdrmerge.com", layout="wide")
+st.set_page_config(page_title="Công cụ Quản trị SEO", layout="wide")
 
 st.html("<style>" + (Path(__file__).parent / "giao-dien.css").read_text(encoding="utf-8") + "</style>")
 # Gắn html[data-hdr-theme] = light | dark theo nút chuyển chế độ Sáng/Tối ở thanh bên (hoặc màu nền hệ thống)
@@ -224,8 +224,8 @@ st.html("""<script>
 </script>""", unsafe_allow_javascript=True)
 
 cfg = load_config()
-ACTIVE_BASE = site_base(cfg, "live") or "https://hdrmerge.com"
-ACTIVE_HOST = urlparse(ACTIVE_BASE).netloc or "hdrmerge.com"
+ACTIVE_BASE = site_base(cfg, "live") or "https://ten-mien.com"
+ACTIVE_HOST = urlparse(ACTIVE_BASE).netloc or "ten-mien.com"
 MODE_TEN = {"full": "Toàn bộ site", "nhanh": "Nhanh (trang chính)", "url": "Danh sách URL"}
 
 
@@ -657,11 +657,13 @@ if(e){{e.scrollIntoView({{behavior:"smooth",block:"start"}});clearInterval(t);}}
 
 def ket_noi_google_ui(mo=False):
     """Hướng dẫn kết nối Google (một lần) + nút Kiểm tra kết nối – ở ⚙️ Cài đặt › Kết nối Google; mục Search Console
-    chỉ hiện khi CHƯA kết nối (đợt giao diện C, 09/11)."""
+    chỉ hiện khi CHƯA kết nối."""
+    _gsc_domain = ACTIVE_HOST or "ten-mien-cua-ban.com"
+    _gsc_prefix = f"{ACTIVE_BASE.rstrip('/')}/" if ACTIVE_BASE else "https://ten-mien-cua-ban.com/"
     with st.expander("Hướng dẫn kết nối Google (một lần, khoảng 10 phút)", expanded=mo):
         st.markdown(
             "**A. Tạo tài khoản dịch vụ (Google Cloud – miễn phí)**\n"
-            "1. Mở https://console.cloud.google.com → chọn dự án đã tạo key PageSpeed (hoặc **New project**, đặt tên `hdrmerge-seo`).\n"
+            "1. Mở https://console.cloud.google.com → chọn dự án đã tạo key PageSpeed (hoặc **New project**, đặt tên ví dụ `seo-analytics`).\n"
             "2. **APIs & Services → Library** → tìm và bấm **Enable** cho 2 API: **Google Search Console API** và "
             "**Google Analytics Data API**.\n"
             "3. **IAM & Admin → Service Accounts → + Create service account** → tên `seo-tool` → **Done** "
@@ -670,16 +672,16 @@ def ket_noi_google_ui(mo=False):
             "5. Đổi tên file thành **`service-account.json`** và chép vào thư mục công cụ "
             f"(`{ROOT}`). File này là khoá – **không gửi cho ai, không đưa lên mạng**.\n\n"
             "**B. Cấp quyền chỉ xem** (dùng email dạng `seo-tool@….iam.gserviceaccount.com` trong file / trang tài khoản dịch vụ)\n\n"
-            "6. **Search Console** → thuộc tính hdrmerge.com → **Cài đặt → Người dùng và quyền → Thêm người dùng** → "
+            f"6. **Search Console** → thuộc tính `{_gsc_domain}` → **Cài đặt → Người dùng và quyền → Thêm người dùng** → "
             "dán email, quyền **Bị hạn chế**.\n"
             "7. **GA4** → **Quản trị → (thẻ Tài sản) Quản lý quyền truy cập vào tài sản → + → Thêm người dùng** → "
             "dán email, vai trò **Người xem**, bỏ tick gửi email thông báo.\n"
-            "8. GA4 → **Quản trị → Thông tin về tài sản** → chép **Mã tài sản** (dãy số, ví dụ 412345678 – "
-            "không phải mã G-SBQWXV0BP6).\n\n"
+            "8. GA4 → **Quản trị → Thông tin về tài sản** → chép **Mã tài sản** (dãy số, ví dụ `412345678` – "
+            "không phải mã đo lường dạng `G-XXXXXXXXXX`).\n\n"
             "**C. Điền vào file `.env`** (chép `.env.example` thành `.env` nếu chưa có, mở bằng Notepad):\n"
-            "```\nGOOGLE_SERVICE_ACCOUNT_FILE=service-account.json\nGA4_PROPERTY_ID=<mã thuộc tính>\n"
-            "GSC_SITE_URL=sc-domain:hdrmerge.com\n```\n"
-            "Nếu Search Console của anh/chị là kiểu *Tiền tố URL* thì dòng cuối là `GSC_SITE_URL=https://hdrmerge.com/` "
+            f"```\nGOOGLE_SERVICE_ACCOUNT_FILE=service-account.json\nGA4_PROPERTY_ID=<mã thuộc tính>\n"
+            f"GSC_SITE_URL=sc-domain:{_gsc_domain}\n```\n"
+            f"Nếu Search Console của anh/chị là kiểu *Tiền tố URL* thì dòng cuối là `GSC_SITE_URL={_gsc_prefix}` "
             "(bấm Kiểm tra kết nối – công cụ sẽ liệt kê đúng tên).")
     if st.button("Kiểm tra kết nối", key="kn-google-btn"):
         steps, _ = check_connection()
@@ -928,11 +930,11 @@ def chon_thi_truong_multi(label, cur_code, key, queries=None, container=None):
 
 
 def chuan_url_tim(s):
-    """Dán URL đầy đủ (https://hdrmerge.com/bang-gia/?...) hoặc gõ một phần đường dẫn → chuỗi đường dẫn chuẩn để lọc/khớp."""
+    """Dán URL đầy đủ (https://ten-mien.com/bang-gia/?...) hoặc gõ một phần đường dẫn → chuỗi đường dẫn chuẩn để lọc/khớp."""
     s = (s or "").strip().strip('"<>')
     if not s:
         return ""
-    if s.startswith(("http://", "https://")) or "hdrmerge" in s.lower() or "localhost" in s.lower():
+    if s.startswith(("http://", "https://")) or (ACTIVE_HOST and ACTIVE_HOST.lower() in s.lower()) or "localhost" in s.lower():
         u = urlparse(s if "://" in s else "https://" + s)
         return (u.path or "/").split("#")[0]
     return s.split("#")[0]
@@ -945,7 +947,7 @@ def chon_url_co_loc(label, paths, key, allow_empty=False, empty_label="— khôn
     c1, c2 = ui.columns([1.4, 2.2])
     f_loai = c1.multiselect("Loại trang", LOAI, key=f"{key}-loai", placeholder="Tất cả loại trang")
     q_raw = c2.text_input("Dán URL đầy đủ hoặc gõ tìm nhanh", key=f"{key}-q",
-                          placeholder="https://hdrmerge.com/... hoặc gõ từ khoá")
+                          placeholder=f"{ACTIVE_BASE}/... hoặc gõ từ khoá")
     qp = chuan_url_tim(q_raw)
     matched = [p for p in clean_paths if (not f_loai or loai_trang(p) in f_loai)
                and (not qp or qp.lower() in p.lower() or p.lower() in qp.lower())]
@@ -981,7 +983,7 @@ def chon_url_multi_co_loc(label, paths, key, default=None, placeholder="Gõ tên
     c1, c2 = st.columns([1.4, 2.2])
     f_loai = c1.multiselect("Lọc loại trang", LOAI, key=f"{key}-loai", placeholder="Tất cả loại")
     q_raw = c2.text_input("Tìm kiếm hoặc dán URL", key=f"{key}-q",
-                          placeholder="vd. retouch, bang-gia hoặc dán https://...")
+                          placeholder="vd. san-pham, bang-gia hoặc dán https://...")
     qp = chuan_url_tim(q_raw)
     pasted_exact = tdu.chuan_path(q_raw) if (q_raw and ("/" in q_raw or q_raw.startswith("http"))) else ""
 
@@ -1581,8 +1583,8 @@ def xem_chuyen_sau(cur, prev, gc):
         cs.CACH_XEM[2]: "Trang có đường dẫn bắt đầu bằng /en/ là bản tiếng Anh, còn lại là bản tiếng Việt. Cột GA4 = phiên "
                         "từ Google (Organic Search) theo trang đích.\n\nGhép cặp từng trang VI ↔ EN, hreflang và kế hoạch "
                         "bản EN: mục VI ↔ EN.",
-        cs.CACH_XEM[3]: f"Từ khoá thương hiệu = khớp mẫu `{gc['tu_khoa_thuong_hieu']}` (sửa ở `tu_khoa_thuong_hieu` trong "
-                        "cau-hinh.yaml). \"hdr merge\" đứng riêng là thuật ngữ nhiếp ảnh chung nên tính là không thương hiệu.",
+        cs.CACH_XEM[3]: f"Từ khoá thương hiệu = khớp mẫu `{gc['tu_khoa_thuong_hieu'] or '(chưa đặt)'}` (sửa ở `tu_khoa_thuong_hieu` trong "
+                        "cau-hinh.yaml hoặc mục Cài đặt › Ngưỡng & Google).",
         cs.CACH_XEM[4]: "Ghép Search Console (lượt hiển thị, nhấp) với GA4 (phiên từ Google theo trang đích, sự kiện chính). "
                         f"\"Chỉ có lượt hiển thị\" = ≥ {gc['luot_hien_thi_toi_thieu']} lượt hiển thị, chưa có nhấp nào.",
     }
@@ -1788,7 +1790,7 @@ def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=
             in_url = st.text_input("URL áp dụng (để trống = toàn site)", value=url or "", key=f"{key_prefix}-nk-url",
                                    placeholder="/bang-gia/ hoặc https://...")
             in_tk = st.text_input("Từ khoá mục tiêu liên quan (tuỳ chọn)", key=f"{key_prefix}-nk-tk",
-                                  placeholder="vd. chỉnh màu ảnh bất động sản")
+                                  placeholder="vd. phần mềm quản lý bán hàng")
             in_mota = st.text_input("Việc đã làm *", key=f"{key_prefix}-nk-mota",
                                     placeholder="vd. Viết lại meta description + thêm 3 link nội bộ từ bài blog")
             in_gc = st.text_area("Ghi chú chi tiết (tuỳ chọn)", height=68, key=f"{key_prefix}-nk-gc")
@@ -1910,7 +1912,7 @@ def them_du_an_dialog():
     st.caption("Mỗi dự án website có kho dữ liệu (`seo.db`), cấu hình (`cau-hinh.yaml`), bộ từ khoá, nhóm URL và báo cáo độc lập. "
                "Bạn có thể chuyển đổi qua lại giữa các website bất kỳ lúc nào ở góc trên thanh bên trái.")
     c1, c2 = st.columns(2)
-    ten_da = c1.text_input("Tên dự án / Thương hiệu *", placeholder="VD: Dự án Bất động sản, Shop Thời trang...", key="dlg-da-ten")
+    ten_da = c1.text_input("Tên dự án / Thương hiệu *", placeholder="VD: Website Công ty, Cửa hàng Trực tuyến...", key="dlg-da-ten")
     base_da = c2.text_input("URL trang chủ (Domain chính) *", placeholder="https://ten-mien-cua-ban.com", key="dlg-da-base")
     c3, c4 = st.columns(2)
     gsc_da = c3.text_input("Thuộc tính Search Console (GSC_SITE_URL)",
@@ -2002,7 +2004,7 @@ if TRONG_WEBSITE:
     _lr = next((r for r in runs if r["mode"] == "full"), None)
     tieu_de("Website", "Mọi thứ của **bản quét website**: vấn đề, danh sách URL, chi tiết kỹ thuật (ảnh, schema, "
             "chuyển hướng, cấu trúc), so sánh 2 lần quét, cặp VI ↔ EN.\n\nNguồn: **Quét website** – công cụ tự đọc "
-            "hdrmerge.com, không có số liệu Google. Quét mới ở Quét & lịch sử.",
+            f"`{ACTIVE_HOST}`, không có số liệu Google. Quét mới ở Quét & lịch sử.",
             tom_tat=(f"Bản quét mới nhất: {ten_ban_quet(_lr)}" if _lr else "Chưa có bản quét toàn site"))
     page = WEB_TABS[tab_bar(list(WEB_TABS), "web-tab", "web_tab")]
 
@@ -2184,7 +2186,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
         huong_dan("Dán tối đa 50 URL (mỗi dòng một URL hoặc đường dẫn /…). Công cụ quét riêng các trang này, lưu thành "
                    "một bản quét kiểu **Danh sách URL** trong lịch sử, và so với lần quét toàn bộ gần nhất.")
         ltxt = st.text_area("Danh sách URL", key="scan-list", height=120, label_visibility="collapsed",
-                            placeholder="https://hdrmerge.com/bang-gia/\n/blog/bai-vua-sua/")
+                            placeholder=f"{ACTIVE_BASE}/bang-gia/\n/blog/bai-vua-sua/")
         l_ok, l_bad = parse_url_list(ltxt or "", cfg["sites"][site]["base"])
         if l_bad:
             st.warning(f"Bỏ qua {len(l_bad)} dòng không thuộc website đang chọn: " + ", ".join(l_bad[:5]))
@@ -2487,12 +2489,12 @@ elif page in ("📄 Danh sách URL", "Danh sách URL"):
     with _loc.expander("Tìm trong mã nguồn & nội dung (tìm chữ / regex toàn site & lưu thành quy tắc)"):
         s1, s2, s3 = st.columns([2.2, 2.2, 0.9], vertical_alignment="bottom")
         src_q = s1.text_input("Cụm từ hoặc biểu thức (Regex) cần tìm", key="ds-src-q",
-                              placeholder="VD: 1 triệu tỷ, Merge HDR Brackets, gtag, wp-content/...")
+                              placeholder="VD: khuyến mãi cũ, năm 2024, gtag, wp-content/...")
         src_scopes = s2.multiselect("Phạm vi tìm", list(tmn.PHAM_VI_TIM),
                                     default=["noi_dung", "title", "meta", "schema"],
                                     format_func=tmn.PHAM_VI_TIM.get, key="ds-src-scopes")
         src_rx = s3.checkbox("Dạng Regex", value=False, key="ds-src-rx",
-                             help="Bật để tìm bằng biểu thức chính quy (ví dụ: 4\\s*(mode|chế độ))")
+                             help="Bật để tìm bằng biểu thức chính quy (ví dụ: \\b2024\\b|phiên\\s*bản\\s*cũ)")
         u1, u2, u3 = st.columns([1.5, 1.5, 1.5], vertical_alignment="bottom")
         src_only = u1.text_input("Chỉ áp dụng URL khớp mẫu (tuỳ chọn)", key="ds-src-only", placeholder="VD: ^/blog/")
         src_skip = u2.text_input("Loại trừ URL khớp mẫu (tuỳ chọn)", key="ds-src-skip", placeholder="VD: ^/en/")
@@ -2765,7 +2767,7 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
     with st.container(key="loc-hs-chon"):
         c1, c2, c3 = st.columns([2.6, 2, 1.1])
         q = c1.text_input("Dán URL hoặc gõ một phần đường dẫn", key="hs-q",
-                          placeholder="https://hdrmerge.com/bang-gia/  hoặc  bang-gia")
+                          placeholder=f"{ACTIVE_BASE}/bang-gia/  hoặc  bang-gia")
         f_loai = c2.multiselect("Loại trang", LOAI, key="hs-loai", placeholder="Tất cả loại")
         f_lang = c3.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="hs-lang") or []
         qs = (q or "").strip()
@@ -2915,7 +2917,7 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
         st.caption(op_ghi_chu_quet(run))
         cap_ = op_cap_tat_ca()
         gan = sorted({k for k, d in cap_ if (urlparse(d).path if d.startswith("http") else d) == path})
-        thu = st.text_input("Chấm thử từ khoá khác", key="hs-op-thu", placeholder="vd. thay trời ảnh bất động sản")
+        thu = st.text_input("Chấm thử từ khoá khác", key="hs-op-thu", placeholder="vd. dịch vụ thiết kế website")
         kws_ = gan + ([thu.strip().lower()] if thu.strip() and thu.strip().lower() not in gan else [])
         if not kws_:
             st.info("Chưa có từ khoá nào đặt trang này làm trang đích. Đặt ở Từ khoá › Quản lý bộ từ khoá › "
@@ -3029,7 +3031,7 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
         huong_dan("**Sức mạnh nội bộ** (0–100, trang mạnh nhất = 100) cho biết trang nhận được bao nhiêu \"sức mạnh\" qua "
                     "link nội bộ – kiểu PageRank: link trong nội dung tính nặng nhất, khối phụ vừa, menu nhẹ. Trang quan trọng "
                     "để bán hàng nên nằm nhóm đầu.")
-        sales = [r for r in lk_rows if r["loai"] in ("Sản phẩm / Mode", "Bảng giá") and r["index"]]
+        sales = [r for r in lk_rows if r["loai"] in ("Sản phẩm / Dịch vụ", "Bảng giá") and r["index"]]
         c1, c2 = st.columns(2)
         with c1:
             st.markdown("**10 trang mạnh nhất**")
@@ -3524,14 +3526,14 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
                     for q, dd in sorted(page_queries(d, pick).items(), key=lambda kv: -kv[1]["impressions"])]
             show_table(pd.DataFrame(rows), "g-page-kw", empty="Trang này chưa có từ khoá trong kỳ.")
     if gsc_idx == 5:
-        hide_brand = st.toggle("Ẩn từ khoá thương hiệu (hdr merge…)", value=False)
+        hide_brand = st.toggle("Ẩn từ khoá thương hiệu", value=False)
         kw = [k for k in an["keywords"] if not (hide_brand and k["thuong_hieu"])]
         show_table(gsc_keywords_table(kw), "g-kw")
     if gsc_idx == 6:
         if not an["ga4"]:
             st.info(an.get("ga4_loi") or "Chưa có GA4 – điền GA4_PROPERTY_ID trong .env rồi lấy dữ liệu lại.")
         else:
-            st.markdown("**Kênh** (chỉ hdrmerge.com, đã lọc lưu lượng nội bộ theo bộ lọc GA4)")
+            st.markdown(f"**Kênh** (chỉ `{ACTIVE_HOST}`, đã lọc lưu lượng nội bộ theo bộ lọc GA4)")
             show_table(ga4_channels_table(an), "g-kenh", hint=False)
             st.markdown("**Trang đích của khách từ Google**")
             show_table(ga4_organic_table(an), "g-organic", empty="Chưa có phiên nào từ Google.")
@@ -3564,13 +3566,13 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
             st.info("Chưa kiểm tra lần nào.")
 
         st.markdown("##### Kiểm tra danh sách URL")
-        huong_dan("Dán URL (mỗi dòng một URL, hoặc đường dẫn bắt đầu bằng /). Chỉ nhận URL của hdrmerge.com – "
+        huong_dan(f"Dán URL (mỗi dòng một URL, hoặc đường dẫn bắt đầu bằng /). Chỉ nhận URL của `{ACTIVE_HOST}` – "
                    "Search Console chỉ kiểm tra được URL của site mình. Tối đa 300 URL/lần, ~1 giây/URL.")
         bulk_txt = st.text_area("Danh sách URL", key="idx-bulk", height=140, label_visibility="collapsed",
-                                placeholder="https://hdrmerge.com/blog/bai-moi/\n/en/blog/new-post/")
+                                placeholder=f"{ACTIVE_BASE}/blog/bai-moi/\n/en/blog/new-post/")
         b_ok, b_bad = parse_url_list(bulk_txt or "", cfg["sites"]["live"]["base"])
         if b_bad:
-            st.warning(f"Bỏ qua {len(b_bad)} dòng không thuộc hdrmerge.com: " + ", ".join(b_bad[:5])
+            st.warning(f"Bỏ qua {len(b_bad)} dòng không thuộc {ACTIVE_HOST}: " + ", ".join(b_bad[:5])
                        + (" …" if len(b_bad) > 5 else ""))
         if st.button(f"Kiểm tra {len(b_ok[:300])} URL", disabled=not b_ok, key="idx-bulk-btn"):
             bar = st.progress(0.0, text="Đang bắt đầu…")
@@ -3703,7 +3705,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
 elif page in ("🎯 Từ khoá", "Từ khoá"):
     first, last = data_bounds()
     tieu_de("Từ khoá mục tiêu", "Theo dõi theo **bộ từ khoá** – mỗi bộ có thể chọn **một hoặc nhiều quốc gia mục tiêu** "
-               "và một mục tiêu vị trí (top 3 / 10 / 20), vd. \"Mode – Mỹ & Anh\".\n\n"
+               "và một mục tiêu vị trí (top 3 / 10 / 20), vd. \"Sản phẩm chủ lực – Việt Nam\".\n\n"
                "- **Vị trí** = vị trí TRUNG BÌNH trên Google (Search Console), không phải một lần tìm cụ thể.\n"
                "- Một từ khoá có thể dẫn tới **nhiều URL** trên Google – bảng hiện đầy đủ số URL và chi tiết từng URL.\n"
                "- **On-page**: điểm trang đích của từ khoá (thu gọn ở cuối trang, mở khi cần).\n\n"
@@ -3726,7 +3728,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     '</div>'
                 )
                 c1, c2, c3, c4_cs = st.columns([2.2, 2.0, 1.2, 1.4])
-                nb_ten = c1.text_input("Tên bộ", key="tkb-ten", placeholder="vd. Mode – Mỹ & Anh")
+                nb_ten = c1.text_input("Tên bộ", key="tkb-ten", placeholder="vd. Sản phẩm chủ lực – Việt Nam")
                 nb_qg = chon_thi_truong_multi("Thị trường mục tiêu (1 hoặc nhiều quốc gia)", "", "tkb-qg", container=c2)
                 nb_mt = c3.selectbox("Mục tiêu", list(tk.MUC_TIEU), index=1, format_func=tk.MUC_TIEU.get, key="tkb-mt")
                 nb_cs = c4_cs.selectbox("Chỉ số chính", list(tk.CHI_SO_BO), index=0, format_func=tk.CHI_SO_BO.get, key="tkb-cs")
@@ -3769,7 +3771,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                         new_kw_raw = a1.text_area(
                             "Nhập một hoặc nhiều từ khoá (mỗi dòng 1 từ, ngăn cách phẩy/chấm phẩy, hoặc `từ khoá | /url-1/, /url-2/`)",
                             key=f"tk-new-{bid}-{in_ver}", height=104,
-                            placeholder="chỉnh màu ảnh nội thất\nhdr merge bất động sản\nchỉnh ảnh kiến trúc")
+                            placeholder="phần mềm quản lý bán hàng\ngiải pháp quản trị doanh nghiệp\nbảng giá dịch vụ")
                         new_kind = a1.selectbox("Kiểu khớp", list(tk.KIEU_KHOP), format_func=tk.KIEU_KHOP.get, key=f"tk-kind-{bid}",
                                                 help="Đúng từ khoá: chỉ đúng cụm đó. Có chứa: gộp mọi cách tìm có chứa cụm đó.")
                         with a2:
@@ -3801,7 +3803,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                             f'<div class="hdr-form-head">'
                             f'<span class="hdr-form-step">2</span>'
                             f'<span class="hdr-form-title">Gợi ý từ khoá cho bộ này ({tt.ten(bo["thi_truong"])}, 28 ngày gần nhất)</span>'
-                            f'<span class="hdr-form-sub">Chọn nhanh các cụm từ đang có hiển thị trên GSC hoặc từ khoá chiến lược</span>'
+                            f'<span class="hdr-form-sub">Chọn nhanh các cụm từ đang có lượt hiển thị thực tế trên Search Console</span>'
                             f'</div>'
                         )
                         have = {k["tu_khoa"] for k in kws_b}
@@ -3815,7 +3817,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                         opt_map = {o[1]: o for o in options}
                         pick_s = st.multiselect("Gợi ý", list(opt_map), key=f"tk-sug-{bid}",
                                                 format_func=lambda q: ("[GSC] " if opt_map[q][0] == "gsc" else "[Chiến lược] ") + opt_map[q][4],
-                                                placeholder="[GSC] = đang có lượt hiển thị · [Chiến lược] = từ khoá chiến lược",
+                                                placeholder="Chọn từ khoá đang có lượt hiển thị trên Search Console...",
                                                 label_visibility="collapsed")
                         if st.button(f"Thêm {len(pick_s)} từ khoá gợi ý đã chọn", disabled=not pick_s, key=f"tk-add-sug-{bid}"):
                             for q in pick_s:
@@ -3948,7 +3950,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
 
                 _khung_sua_xoa_bo_tk()
     if not sets:
-        st.info("Chưa có bộ từ khoá nào – tạo bộ đầu tiên ở khung trên (vd. \"Mode – Việt Nam\", thị trường Việt Nam).")
+        st.info("Chưa có bộ từ khoá nào – tạo bộ đầu tiên ở khung trên (vd. \"Sản phẩm chủ lực – Việt Nam\", thị trường Việt Nam).")
         st.stop()
 
     cur, prev, unit, nn_tk = ky_card("tk", "7 ngày gần nhất", nn=True)
@@ -4299,7 +4301,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
     if url_main_tab.startswith("Ma trận Cụm chủ đề"):
         huong_dan(
             "**Ma trận Cụm chủ đề (Topic Cluster)** – xây dựng và theo dõi chiến lược nội dung (hỗ trợ **30+ chủ đề** gọn gàng):\n"
-            "- **Bài Pillar**: Trang đích chính của chủ đề (vd. trang sản phẩm / Mode hoặc bài hướng dẫn tổng thể).\n"
+            "- **Bài Pillar**: Trang đích chính của chủ đề (vd. trang sản phẩm / dịch vụ hoặc bài hướng dẫn tổng thể).\n"
             "- **URL Danh mục (Category)**: Đường dẫn tới chuyên mục chứa các bài của chủ đề, bấm mở trực tiếp.\n"
             "- **Các bài Cluster**: Các bài viết chuyên sâu bổ trợ và đặt link nội bộ trỏ về Bài Pillar.\n"
             "- **Bộ từ khoá & Chỉ số theo thời gian**: Theo dõi đầy đủ Lượt nhấp, Hiển thị, CTR, Vị trí TB, Sự kiện chính (GA4), "
@@ -4325,7 +4327,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     )
                     r1a, r1b, r1c, r1d = st.columns([2.2, 2.0, 1.2, 1.4])
                     c_ten = r1a.text_input("Tên bộ chủ đề *", key="tc-new-ten",
-                                           placeholder="vd. Chủ đề 01: HDR Merge Bất Động Sản")
+                                           placeholder="vd. Chủ đề 01: Giải pháp Phần mềm Doanh nghiệp")
                     c_qg = chon_thi_truong_multi("Thị trường mục tiêu", "", "tc-new-qg", container=r1b)
                     c_mt = r1c.selectbox("Mục tiêu thứ hạng", list(tk.MUC_TIEU), index=1, format_func=tk.MUC_TIEU.get, key="tc-new-mt")
                     c_cs = r1d.selectbox("Chỉ số chính", list(chi_so_map), index=list(chi_so_map).index(tdu.CHI_SO_MAC_DINH) if tdu.CHI_SO_MAC_DINH in chi_so_map else 0,
@@ -4345,14 +4347,14 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                         c_pillar = st.selectbox("Bài Pillar", pillar_opts, key="tc-new-pillar",
                                                 format_func=lambda x: "— chọn từ website hoặc dán URL bên dưới —" if not x else f"{x} · {loai_trang(x)}")
                         c_pillar_paste = st.text_input("Hoặc dán URL Bài Pillar", key="tc-new-pillar-p",
-                                                       placeholder="https://hdrmerge.com/hdr-merge-pro/")
+                                                       placeholder=f"{ACTIVE_BASE}/san-pham/giai-phap-chinh/")
                     with r2b:
                         cat_only = [p for p in idx_paths if loai_trang(p) == "Blog – danh mục"]
                         cat_opts = [""] + cat_only + [p for p in idx_paths if p not in cat_only]
                         c_cat = st.selectbox("URL Danh mục (Category)", cat_opts, key="tc-new-cat",
                                              format_func=lambda x: "— chọn chuyên mục hoặc dán URL bên dưới —" if not x else f"{x} · {loai_trang(x)}")
                         c_cat_paste = st.text_input("Hoặc dán URL Danh mục (Category)", key="tc-new-cat-p",
-                                                    placeholder="https://hdrmerge.com/blog/category/hdr-merge/")
+                                                    placeholder=f"{ACTIVE_BASE}/blog/category/giai-phap/")
 
                 with st.container(border=True, key="card-form-tc-3"):
                     st.html(
@@ -4368,7 +4370,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     )
                     c_clusters_paste = st.text_area("Hoặc dán danh sách URL bài Cluster (mỗi dòng 1 URL hoặc cách nhau dấu phẩy)",
                                                     height=76, key="tc-new-cl-paste",
-                                                    placeholder="https://hdrmerge.com/blog/bai-1/\nhttps://hdrmerge.com/blog/bai-2/")
+                                                    placeholder=f"{ACTIVE_BASE}/blog/bai-1/\n{ACTIVE_BASE}/blog/bai-2/")
 
                 with st.container(border=True, key="card-form-tc-4"):
                     st.html(
@@ -4386,7 +4388,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     c_tk_rieng = r4b.text_area(
                         "Từ khoá riêng của chủ đề này (mỗi dòng 1 từ hoặc cách nhau dấu phẩy)",
                         height=84, key="tc-new-tkrieng",
-                        placeholder="hậu kỳ ảnh bất động sản\nretouch ảnh bất động sản\nchỉnh ánh sáng ảnh nội thất"
+                        placeholder="phần mềm quản lý bán hàng\nhướng dẫn quản lý kho\nkinh nghiệm vận hành cửa hàng"
                     )
                     pillar_preview = ccd.parse_paths([c_pillar, c_pillar_paste])
                     cat_preview = ccd.parse_paths([c_cat, c_cat_paste])
@@ -4561,7 +4563,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                             kw_add_raw = ka1.text_area(
                                 "Nhập thêm 1 hoặc nhiều từ khoá (mỗi dòng 1 từ, hoặc `từ khoá | /url-1/, /url-2/`)",
                                 height=92, key=f"tc-k-add-raw-{sel_cid_k}-{in_ver_ck}",
-                                placeholder="chỉnh màu ảnh nội thất\ncân bằng trắng ảnh nội thất"
+                                placeholder="quy trình quản lý kho\ncách tối ưu chi phí vận hành"
                             )
                             kw_add_kieu = ka1.selectbox("Kiểu khớp", list(tk.KIEU_KHOP), format_func=tk.KIEU_KHOP.get, key=f"tc-k-add-kieu-{sel_cid_k}")
                             with ka2:
@@ -5111,7 +5113,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     '</div>'
                 )
                 c1, c2, c3, c4_cs = st.columns([2.2, 2.0, 1.2, 1.4])
-                ng_ten = c1.text_input("Tên nhóm", key="urlg-ten", placeholder="vd. Trang Mode – Mỹ")
+                ng_ten = c1.text_input("Tên nhóm", key="urlg-ten", placeholder="vd. Nhóm trang Sản phẩm – Việt Nam")
                 ng_qg = chon_thi_truong_multi("Thị trường (1 hoặc nhiều quốc gia)", "", "urlg-qg", container=c2)
                 ng_mt = c3.selectbox("Mục tiêu", list(tk.MUC_TIEU), index=1, format_func=tk.MUC_TIEU.get, key="urlg-mt")
                 ng_cs = c4_cs.selectbox("Chỉ số chính", list(chi_so_map), index=list(chi_so_map).index(tdu.CHI_SO_MAC_DINH) if tdu.CHI_SO_MAC_DINH in chi_so_map else 0,
@@ -5123,7 +5125,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                           format_func=lambda p: f"{p} · {loai_trang(p)}",
                                           placeholder="Chọn URL (gõ để tìm)")
                 ng_paste = st.text_input("Hoặc dán nhanh URL đầy đủ (cách nhau dấu phẩy / khoảng trắng)", key="urlg-paste",
-                                         placeholder="https://hdrmerge.com/bang-gia/, https://hdrmerge.com/vi/")
+                                         placeholder=f"{ACTIVE_BASE}/bang-gia/, {ACTIVE_BASE}/san-pham/")
                 ng_pasted_paths = [tdu.chuan_path(x) for x in (ng_paste or "").replace(",", " ").split() if tdu.chuan_path(x)]
                 if st.button("Tạo nhóm", type="primary", disabled=not ng_ten.strip(), key="urlg-tao"):
                     gid = tdu.add_group(ng_ten, ng_qg, ng_mt)
@@ -5168,7 +5170,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                                                 placeholder="Chọn URL (gõ để tìm)")
                         paste_u = st.text_input("Hoặc dán URL đầy đủ / đường dẫn (tự động gợi ý khớp dữ liệu đã có)",
                                                 key=f"urlg-paste-{gid}-{u_in_ver}",
-                                                placeholder="https://hdrmerge.com/bang-gia/  hoặc  nhiều URL cách nhau dấu phẩy")
+                                                placeholder=f"{ACTIVE_BASE}/bang-gia/  hoặc  nhiều URL cách nhau dấu phẩy")
                         pasted_list = [tdu.chuan_path(x) for x in (paste_u or "").replace(",", " ").split() if tdu.chuan_path(x)]
                         if pasted_list:
                             in_crawl = [p for p in pasted_list if p in idx_paths]
@@ -6211,7 +6213,7 @@ else:
             st.info("Chưa kết nối Google – làm theo hướng dẫn bên dưới.")
         ket_noi_google_ui(mo=not _gs["email"])
     elif tab == "Trang theo dõi":
-        huong_dan("Dán đường dẫn (`/bang-gia/`) hoặc URL đầy đủ của hdrmerge.com – công cụ tự đổi thành đường dẫn, bỏ dòng "
+        huong_dan(f"Dán đường dẫn (`/bang-gia/`) hoặc URL đầy đủ của `{ACTIVE_HOST}` – công cụ tự đổi thành đường dẫn, bỏ dòng "
                   "trùng. **Thêm**: gõ vào dòng trống cuối bảng. **Xoá**: tick ô đầu dòng rồi bấm phím Delete (hoặc biểu "
                   "tượng thùng rác trên bảng).\n\n- **Trang chính**: dùng cho *Kiểm tra nhanh* sau upload và cảnh báo mạnh "
                   "hơn khi trang chính có vấn đề.\n- **Đo tốc độ hằng tuần**: lịch tự động đo các trang này mỗi tuần "
@@ -6250,7 +6252,7 @@ else:
 
     elif tab == "Quy tắc nội dung":
         huong_dan("Mỗi lần quét, công cụ tìm các cụm từ này trên mọi trang và báo thành vấn đề nhóm **Quy tắc riêng** – "
-                  "dùng cho những thứ phải canh mãi (tên Mode cũ, giá cũ, câu chữ đã bỏ).\n\n"
+                  "dùng cho những thứ phải canh mãi (tên sản phẩm cũ, giá cũ, câu chữ đã bỏ).\n\n"
                   "- **Cụm từ cần tìm**: không phân biệt hoa thường. Viết dạng biểu thức (regex): `|` = hoặc, `\\s+` = "
                   "khoảng trắng, `\\b` = ranh giới từ, `\\.` = dấu chấm thật.\n- **Tìm trong**: Nội dung (chữ khách "
                   "thấy), Title, Meta (description + og), Schema (JSON-LD), llms.txt.\n- **Chỉ URL / Trừ URL**: chỉ áp "
@@ -6280,8 +6282,7 @@ else:
     elif tab == "Ngưỡng & Google":
         huong_dan("**Ngưỡng** quyết định khi nào công cụ ghi nhận / cảnh báo. Title dài chỉ được **ghi nhận**, công cụ không "
                   "bao giờ đề xuất đổi title.\n\n**Mẫu từ khoá thương hiệu** (regex): từ khoá khớp mẫu không tính vào "
-                  "\"tranh từ khoá\" và \"CTR thấp\", và tách riêng ở tab Chuyên sâu. \"hdr merge\" đứng một mình là "
-                  "thuật ngữ nhiếp ảnh chung nên không nằm trong mẫu.")
+                  "\"tranh từ khoá\" và \"CTR thấp\", và tách riêng ở tab Chuyên sâu (ví dụ: `tencongty|ten\\s*cong\\s*ty`).")
         ng, gg = cfg["nguong"], cfg.get("google") or {}
         sc = ((cfg.get("schema") or {}).get("ten_mong_doi") or {})
         NG = [("title_ngan_toi_thieu", "Title ngắn hơn (ký tự)", 10, 100), ("title_dai_toi_da", "Title dài hơn (ký tự)", 30, 120),
@@ -6446,7 +6447,7 @@ else:
             "   - Mật khẩu ứng dụng và Token Telegram **chỉ lưu trong file `.env` trên máy bạn** (đã chặn tuyệt đối trong `.gitignore`, không bao giờ lọt vào `cau-hinh.yaml` hay GitHub).\n\n"
             "2. **Cách lấy Mật khẩu ứng dụng Gmail (1 phút)**:\n"
             "   - Mở [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) (cần bật Xác minh 2 bước trên Gmail).\n"
-            "   - Đặt tên ứng dụng `HDRMerge SEO Tool` → bấm **Tạo** → copy 16 ký tự dán vào ô **Mật khẩu ứng dụng** bên dưới.\n\n"
+            "   - Đặt tên ứng dụng `SEO Audit Tool` → bấm **Tạo** → copy 16 ký tự dán vào ô **Mật khẩu ứng dụng** bên dưới.\n\n"
             "3. **Hỗ trợ nhiều Email người nhận**:\n"
             "   - Thêm không giới hạn email nhận (của bạn, Sếp, đồng nghiệp), có nút **Đang nhận** để bật / tắt từng người nhận bất kỳ lúc nào."
         )

@@ -1,14 +1,16 @@
 """Kiểm thử cấu trúc site (độ sâu, gần trùng, CSS/JS, link ngoài, http, H1 trùng, robots) bằng dữ liệu giả lập."""
+import os
 import sys
 from pathlib import Path
 
+os.environ.setdefault("SEO_CONFIG", str(Path(__file__).resolve().parent / "cau-hinh-mau-kiem-thu.yaml"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from seo.cau_truc import branch_of, click_depth, near_duplicates, structure_checks, tree_rows  # noqa: E402
 from seo.config import load_config  # noqa: E402
 
-B = "https://hdrmerge.com"
+B = "https://example.com"
 cfg = load_config()
 failures = 0
 
@@ -19,8 +21,8 @@ def expect(cond, label):
     failures += 0 if cond else 1
 
 
-NAV = " ".join(f"menu{i} chân trang liên hệ hdr merge tools bảng giá blog" for i in range(30))   # khối lặp mọi trang
-LOREM = "ảnh bất động sản cần chỉnh màu nội thất cân bằng trắng ghép hdr bầu trời cửa sổ ánh sáng tự nhiên"
+NAV = " ".join(f"menu{i} chân trang liên hệ acme cloud suite bảng giá blog" for i in range(30))   # khối lặp mọi trang
+LOREM = "doanh nghiệp thương mại cần quản lý kho hàng tự động đối soát đơn hàng báo cáo doanh thu thời gian thực"
 
 
 def text(seed, n=200):
@@ -41,11 +43,11 @@ same = text("giongnhau")
 pages = {B + p["path"]: p for p in [
     page("/", ["/blog/", "/san-pham/"], resources=[{"url": B + "/wp-content/a.css", "kind": "css"},
                                                     {"url": B + "/wp-content/mat.js", "kind": "js"},
-                                                    {"url": "http://hdrmerge.com/old.js", "kind": "js"}],
-         external_links=["https://chet.example/", "https://www.facebook.com/hdrmerge", "https://site.vn/xoa"]),
+                                                    {"url": "http://example.com/old.js", "kind": "js"}],
+         external_links=["https://chet.example/", "https://www.facebook.com/acmecorp", "https://site.vn/xoa"]),
     page("/blog/", ["/blog/a/"]),
-    page("/blog/a/", ["/blog/b/"], _main_text=same, h1=["Ghép ảnh HDR"]),
-    page("/blog/b/", ["/blog/c/"], _main_text=same + " thêm vài chữ", h1=["Ghép ảnh HDR"]),
+    page("/blog/a/", ["/blog/b/"], _main_text=same, h1=["Quản lý kho hàng"]),
+    page("/blog/b/", ["/blog/c/"], _main_text=same + " thêm vài chữ", h1=["Quản lý kho hàng"]),
     page("/blog/c/", ["/blog/d/"]),
     page("/blog/d/", []),
     page("/san-pham/", []),
@@ -66,7 +68,7 @@ run = {"base": B, "mode": "full", "pages": pages, "sitemap_urls": [B + "/blog/",
        "resources": {B + "/wp-content/a.css": {"status": 200, "bytes": 400 * 1024, "kind": "css"},
                      B + "/wp-content/mat.js": {"status": 404, "bytes": 0, "kind": "js"}},
        "external_status": {"https://chet.example/": {"status": 0, "loi": "NameResolutionError: Failed to resolve"},
-                           "https://www.facebook.com/hdrmerge": {"status": 403, "loi": None},
+                           "https://www.facebook.com/acmecorp": {"status": 403, "loi": None},
                            "https://site.vn/xoa": {"status": 404, "loi": None}},
        "robots_text": "User-agent: *\nDisallow: /wp-content/\nDisallow: /private/\nSitemap: x"}
 issues = []

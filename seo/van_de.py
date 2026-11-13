@@ -21,7 +21,7 @@ NHOM_MO_TA = {
     "On-page": "Nội dung trên từng trang: title, meta description, heading, nội dung, ảnh, schema.",
     "Liên kết": "Link nội bộ và link ra ngoài: link hỏng, link qua chuyển hướng, độ sâu, trang khó tìm tới.",
     "Đa ngôn ngữ": "Hreflang và sự tương ứng giữa bản tiếng Việt và tiếng Anh (chi tiết ở mục VI ↔ EN).",
-    "Quy tắc riêng": "Quy tắc truyền thông riêng của hdrmerge.com (cách gọi Mode, con số, cụm từ đã bỏ) – sửa trong "
+    "Quy tắc riêng": "Quy tắc nội dung riêng của dự án (tên sản phẩm cũ, con số, cụm từ đã bỏ) – sửa trong "
                      "cau-hinh.yaml.",
 }
 
@@ -72,7 +72,7 @@ _KB = {
                                "Thêm dòng Allow cho thư mục bị chặn (vd. Allow: /wp-content/plugins/contact-form-7/)."),
     "robots-khong-sitemap": ("Technical", "Index & crawl", "robots.txt không khai báo Sitemap",
                              "Dòng Sitemap: trong robots.txt giúp mọi công cụ tìm kiếm tìm thấy sitemap.",
-                             "Thêm dòng Sitemap: https://hdrmerge.com/sitemap_index.xml vào robots.txt."),
+                             "Thêm dòng Sitemap: https://ten-mien-cua-ban.com/sitemap_index.xml vào robots.txt."),
     "mo-index-ngoai-y-muon": ("Technical", "Index & crawl", "Trang cố ý noindex lại cho index",
                               "Trang trong danh sách \"cố ý noindex\" (chưa công bố) nay lại cho Google index.",
                               "Bật lại noindex trong Rank Math cho trang đó – hoặc nếu đã quyết định mở index thì bỏ trang "
@@ -245,7 +245,7 @@ _KB = {
                          "Chỉ ghi nhận – thống nhất khi chỉnh schema."),
     # ---------- Quy tắc riêng
     "quy-tac": ("Quy tắc riêng", "Quy tắc nội dung", "Vi phạm quy tắc nội dung",
-                "Trang có cụm từ / con số đã bỏ theo quy tắc truyền thông của hdrmerge.com.",
+                "Trang có cụm từ / con số đã bỏ theo quy tắc nội dung của dự án trong cau-hinh.yaml.",
                 "Sửa câu chữ trên trang (cột Chi tiết ghi đoạn tìm thấy)."),
 }
 
