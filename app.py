@@ -1,5 +1,6 @@
 """Giao diện web của công cụ SEO – chạy bằng MO-CONG-CU-SEO.bat (mở http://localhost:8501)."""
 import os
+import re
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -1129,16 +1130,154 @@ def trang_urls_multi(val):
 
 pd.set_option("styler.render.max_elements", 200000)
 
+COT_BANG_TK_URL_CT = [
+    "Từ khoá", "Thứ tự URL", "URL trên Google", "Vị trí TB", "Lượt nhấp", "Lượt hiển thị", "Tỷ trọng hiển thị %"
+]
+COT_BANG_URL_KW_CT = [
+    "URL", "Thứ tự từ khoá", "Từ khoá truy vấn (GSC)", "Vị trí TB", "Lượt nhấp", "Lượt hiển thị", "Tỷ trọng hiển thị %"
+]
+COT_BANG_TC_KW = [
+    "Từ khoá", "Vị trí", "Kỳ trước", "Đạt", "Lượt nhấp", "Lượt hiển thị", "Trang đang xếp hạng (GSC)", "Trang đích"
+]
+
+
+def _cot_bang_nhom_url(hien_thi, has_prev, chi_so_map, include_gsc_kw=True, prefix_cols=None):
+    """Danh sách tất cả cột của bảng Nhóm URL hoặc bảng URL trong Cụm chủ đề theo cấu hình chỉ số hiện tại."""
+    cols = list(prefix_cols) if prefix_cols else ["URL", "Loại trang"]
+    for code_m in (hien_thi or []):
+        if code_m == "su_kien":
+            cols.append(chi_so_map.get("su_kien", "Sự kiện chính"))
+            if has_prev and include_gsc_kw:
+                cols.append("Sự kiện kỳ trước")
+        elif code_m.startswith("ev:"):
+            cols.append(chi_so_map.get(code_m, code_m[3:]))
+        elif code_m == "nguoi_bam":
+            cols.append("Người bấm sự kiện")
+        elif code_m == "clicks":
+            cols.append("Lượt nhấp")
+            if has_prev:
+                cols.append("Nhấp kỳ trước")
+        elif code_m == "impressions":
+            cols.append("Lượt hiển thị")
+        elif code_m == "ctr":
+            cols.append("CTR %")
+        elif code_m == "vi_tri":
+            cols.append("Vị trí")
+            if has_prev:
+                cols.append("Kỳ trước")
+        elif code_m == "dat":
+            cols.append("Đạt")
+        elif code_m == "thoi_gian_tb":
+            cols.append("Thời gian TB")
+        elif code_m == "phien":
+            cols.append("Phiên (GA4)")
+        elif code_m == "ty_le_tuong_tac":
+            cols.append("Tương tác %")
+    if include_gsc_kw:
+        cols.extend(["Số từ khoá (GSC)", "Từ khoá chính (GSC)", "Các từ khoá truy vấn (GSC)"])
+    return list(dict.fromkeys(cols))
+
+
+def _norm_tbl_key(key):
+    """Chuẩn hoá khoá bảng để lưu cấu hình cột hiển thị dùng chung cho các bảng chi tiết động."""
+    k = str(key or "").strip()
+    k = re.sub(r"^tk-multi-url-\d+$", "tk-multi-url", k)
+    k = re.sub(r"^url-multi-kw-\d+$", "url-multi-kw", k)
+    k = re.sub(r"^tc-urls-tbl-\d+$", "tc-urls-tbl", k)
+    k = re.sub(r"^tc-kw-tbl-\d+$", "tc-kw-tbl", k)
+    k = re.sub(r"^bc-dlg-iss-\d+-", "bc-dlg-iss-", k)
+    k = re.sub(r"^bc-(nn|tang|giam|ch|ctr)-\d+$", r"bc-\1", k)
+    k = re.sub(r"^img-/.*$", "img-page", k)
+    return k
+
+
+def get_saved_table_cols(key, all_cols):
+    """Trả về danh sách cột hiển thị đã lưu của bảng `key` (mặc định hiện tất cả `all_cols`)."""
+    all_cols = list(all_cols or [])
+    if not all_cols:
+        return []
+    nk = _norm_tbl_key(key)
+    cot_map = pref("cot_bang", {})
+    if not isinstance(cot_map, dict):
+        cot_map = {}
+    entry = cot_map.get(nk)
+    if not entry:
+        m_tk = re.match(r"^tk-tbl-(\d+)$", str(key))
+        if m_tk:
+            bo_id = int(m_tk.group(1))
+            bo_obj = next((b for b in tk.list_sets() if b["id"] == bo_id), None)
+            if bo_obj and bo_obj.get("cot_hien_thi"):
+                db_cols = tk.get_cot_hien_thi(bo_obj)
+                res = [c for c in all_cols if c in db_cols]
+                return res if res else all_cols
+        m_url = re.match(r"^url-tbl-(\d+)$", str(key))
+        if m_url:
+            grp_id = int(m_url.group(1))
+            grp_obj = next((g for g in tdu.list_groups() if g["id"] == grp_id), None)
+            if grp_obj and grp_obj.get("cot_hien_thi"):
+                res = tdu.get_cot_hien_thi_url(grp_obj, all_cols)
+                return res if res else all_cols
+        return all_cols
+    if isinstance(entry, dict):
+        saved_cols = entry.get("cols") or []
+        known_cols = entry.get("known") or saved_cols
+        res = [c for c in all_cols if c in saved_cols or c not in known_cols]
+    elif isinstance(entry, list):
+        res = [c for c in all_cols if c in entry]
+    else:
+        res = all_cols
+    return res if res else all_cols
+
+
+def set_saved_table_cols(key, picked_cols, all_cols=None):
+    """Lưu danh sách cột hiển thị cho bảng `key` vào giao-dien.json (và đồng bộ DB nếu là bảng TK/URL)."""
+    nk = _norm_tbl_key(key)
+    cot_map = pref("cot_bang", {})
+    if not isinstance(cot_map, dict):
+        cot_map = {}
+    else:
+        cot_map = dict(cot_map)
+    all_cols = list(all_cols or [])
+    if picked_cols is None:
+        cot_map.pop(nk, None)
+    else:
+        clean_picked = [c for c in picked_cols if c]
+        if not clean_picked and all_cols:
+            clean_picked = [all_cols[0]]
+        if all_cols and len(clean_picked) >= len(all_cols) and set(clean_picked) >= set(all_cols):
+            cot_map.pop(nk, None)
+        else:
+            old_entry = cot_map.get(nk)
+            old_known = old_entry.get("known", []) if isinstance(old_entry, dict) else []
+            merged_known = list(dict.fromkeys(list(old_known) + all_cols + clean_picked))
+            cot_map[nk] = {"cols": clean_picked, "known": merged_known}
+        picked_cols = clean_picked
+    set_pref("cot_bang", cot_map)
+    st.session_state[f"_col_ver_{nk}"] = st.session_state.get(f"_col_ver_{nk}", 0) + 1
+    m_tk = re.match(r"^tk-tbl-(\d+)$", str(key))
+    if m_tk:
+        bo_id = int(m_tk.group(1))
+        tk.set_cot_hien_thi(bo_id, tk.COT_BANG_TU_KHOA if picked_cols is None else picked_cols)
+    m_url = re.match(r"^url-tbl-(\d+)$", str(key))
+    if m_url:
+        grp_id = int(m_url.group(1))
+        tdu.set_cot_hien_thi_url(grp_id, [] if picked_cols is None else picked_cols, all_cols)
+
 
 def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False, format_map=None):
-    """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới."""
-    raw_df = df.data if hasattr(df, "data") and isinstance(df.data, pd.DataFrame) else df
-    if raw_df is None or raw_df.empty:
+    """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới. Có lưu tuỳ chọn cột hiển thị."""
+    full_raw_df = df.data if hasattr(df, "data") and isinstance(df.data, pd.DataFrame) else df
+    if full_raw_df is None or full_raw_df.empty:
         st.caption(f"✓ {empty}")
         return None
-    col_cfg = dict(column_config or {})
-    if format_map and isinstance(raw_df, pd.DataFrame):
-        for col_name in format_map:
+    all_cols = list(full_raw_df.columns)
+    allow_col_select = len(all_cols) >= 3
+    vis_cols = get_saved_table_cols(key, all_cols) if allow_col_select else all_cols
+    raw_df = full_raw_df[vis_cols] if (allow_col_select and vis_cols != all_cols) else full_raw_df
+    col_cfg = {k: v for k, v in (column_config or {}).items() if k in raw_df.columns}
+    fmt_map = {k: v for k, v in (format_map or {}).items() if k in raw_df.columns}
+    if fmt_map and isinstance(raw_df, pd.DataFrame):
+        for col_name in fmt_map:
             if col_name in raw_df.columns and col_name not in col_cfg:
                 col_cfg[col_name] = st.column_config.NumberColumn(alignment="left")
     kw = {"width": "stretch", "hide_index": True, "column_config": col_cfg or None, "on_select": "rerun",
@@ -1147,13 +1286,49 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
         kw["height"] = height
     elif len(raw_df) > 12:
         kw["height"] = min(40 + 35 * len(raw_df), 520)
-    disp_df = raw_df.style.format(format_map, na_rep="–") if (format_map and isinstance(df, pd.DataFrame)) else df
+    disp_df = raw_df.style.format(fmt_map, na_rep="–") if (fmt_map and isinstance(raw_df, pd.DataFrame)) else raw_df
     ev = st.dataframe(disp_df, **kw)
     sel = getattr(ev, "selection", None)
     # bấm ô vuông đầu dòng (rows) hoặc bấm vào bất kỳ ô nào (cells) đều mở dòng đó
     rows = list(getattr(sel, "rows", None) or []) or [c[0] for c in (getattr(sel, "cells", None) or [])]
-    if rows and rows[0] < len(raw_df):
-        rec = raw_df.iloc[rows[0]]
+    has_sel = bool(rows and rows[0] < len(full_raw_df))
+
+    if allow_col_select:
+        nk = _norm_tbl_key(key)
+        ver = st.session_state.get(f"_col_ver_{nk}", 0)
+        is_custom_cols = len(vis_cols) < len(all_cols)
+        pop_lbl = f"Tuỳ chỉnh cột ({len(vis_cols)}/{len(all_cols)})" if is_custom_cols else "Tuỳ chỉnh cột"
+        fc1, fc2 = st.columns([4.4, 1.4], vertical_alignment="center")
+        if hint and not has_sel:
+            cap_txt = "Bấm vào ô để xem đủ nội dung dòng."
+            if is_custom_cols:
+                cap_txt += f" · Đang hiện {len(vis_cols)}/{len(all_cols)} cột (đã lưu)."
+            fc1.caption(cap_txt)
+        elif is_custom_cols:
+            fc1.caption(f"Đang hiện {len(vis_cols)}/{len(all_cols)} cột (đã lưu tuỳ chọn).")
+        with fc2.popover(pop_lbl, width="stretch"):
+            st.markdown("**Chọn các cột hiển thị trong bảng** (tự động nhớ cho những lần mở sau):")
+            picked_ms = st.multiselect(
+                "Các cột hiển thị",
+                all_cols,
+                default=[c for c in vis_cols if c in all_cols],
+                key=f"tbl-cols-ms-{key}-{ver}",
+            )
+            if st.button("Lưu cột hiển thị", type="primary", width="stretch", key=f"tbl-cols-save-{key}"):
+                final_cols = [c for c in all_cols if c in picked_ms] or [all_cols[0]]
+                set_saved_table_cols(key, final_cols, all_cols)
+                st.toast(f"Đã lưu hiển thị {len(final_cols)}/{len(all_cols)} cột cho bảng này")
+                st.rerun()
+            if is_custom_cols:
+                if st.button("Hiện tất cả cột (mặc định)", width="stretch", key=f"tbl-cols-reset-{key}"):
+                    set_saved_table_cols(key, None, all_cols)
+                    st.toast("Đã khôi phục tất cả cột của bảng")
+                    st.rerun()
+    elif hint and not has_sel:
+        st.caption("Bấm vào ô để xem đủ nội dung dòng.")
+
+    if has_sel:
+        rec = full_raw_df.iloc[rows[0]]
         if return_selected:
             return rec
         with st.container(border=True, key=f"card-row-{key}"):
@@ -1181,8 +1356,8 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
                 text = md_escape(disp_val).replace("\n", "  \n")
                 long = "\n" in str(disp_val) or len(str(disp_val)) > 90
                 st.markdown(f"**{md_escape(col)}:**  \n{text}" if long else f"**{md_escape(col)}:** {text}")
-    elif hint:
-        st.caption("Bấm vào ô để xem đủ nội dung dòng.")
+        return rec
+    return None
 
 
 def show_issues(issues, key, default_levels=("loi", "canh_bao")):
@@ -3828,7 +4003,10 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                    if any(a["muc_do"] != "thong_tin" for a in al) else "")
                 + "</div>"
             )
-            cot_hien_thi_bo = tk.get_cot_hien_thi(bo)
+            cot_hien_thi_bo = get_saved_table_cols(f"tk-tbl-{bo['id']}", tk.COT_BANG_TU_KHOA)
+            cot_hien_thi_tk_ct = get_saved_table_cols("tk-multi-url", COT_BANG_TK_URL_CT)
+            ver_tk_pop = st.session_state.get(f"_col_ver_tk-tbl-{bo['id']}", 0)
+            ver_tk_ct = st.session_state.get("_col_ver_tk-multi-url", 0)
             with hd_tk2.popover("Tuỳ chỉnh chỉ số & cột"):
                 st.markdown("**1. Chọn các chỉ số hiển thị trên 4 thẻ xem nhanh** (tương tự bên Theo dõi URL):")
                 cs_bo_opts = list(tk.CHI_SO_BO)
@@ -3848,24 +4026,33 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     other_bo_opts, default=default_bo_others,
                     format_func=tk.CHI_SO_BO.get, key=f"tk-pop-ht-{bo['id']}"
                 )
-                st.markdown("**2. Chọn các cột hiển thị cố định trong bảng chi tiết:**")
+                st.markdown("**2. Chọn các cột hiển thị cố định trong bảng từ khoá:**")
                 selectable_cols = [c for c in tk.COT_BANG_TU_KHOA if c != "Từ khoá"]
                 default_cols_bo = [c for c in cot_hien_thi_bo if c in selectable_cols]
                 pick_cols_bo = st.multiselect(
                     "Các cột hiển thị (cột Từ khoá luôn cố định ở đầu)",
-                    selectable_cols, default=default_cols_bo, key=f"tk-pop-cols-{bo['id']}"
+                    selectable_cols, default=default_cols_bo, key=f"tk-pop-cols-{bo['id']}-{ver_tk_pop}"
+                )
+                st.markdown("**3. Chọn các cột bảng Chi tiết từ khoá dẫn tới URL (GSC):**")
+                sel_tk_ct_opts = [c for c in COT_BANG_TK_URL_CT if c != "Từ khoá"]
+                def_tk_ct_cols = [c for c in cot_hien_thi_tk_ct if c in sel_tk_ct_opts]
+                pick_tk_ct_cols = st.multiselect(
+                    "Các cột bảng chi tiết URL (cột Từ khoá luôn cố định ở đầu)",
+                    sel_tk_ct_opts, default=def_tk_ct_cols, key=f"tk-pop-ct-cols-{bo['id']}-{ver_tk_ct}"
                 )
                 pc1, pc2 = st.columns(2)
                 if pc1.button("Lưu hiển thị bộ này", type="primary", key=f"tk-pop-save-{bo['id']}"):
                     tk.set_chi_so_bo(bo["id"], pick_cs_bo)
                     tk.set_chi_so_hien_thi_bo(bo["id"], [pick_cs_bo] + pick_bo_others)
-                    tk.set_cot_hien_thi(bo["id"], ["Từ khoá"] + pick_cols_bo)
+                    set_saved_table_cols(f"tk-tbl-{bo['id']}", ["Từ khoá"] + pick_cols_bo, tk.COT_BANG_TU_KHOA)
+                    set_saved_table_cols("tk-multi-url", ["Từ khoá"] + pick_tk_ct_cols, COT_BANG_TK_URL_CT)
                     st.toast(f"Đã lưu cấu hình hiển thị cho bộ \"{bo['ten']}\"")
                     st.rerun()
                 if pc2.button("Khôi phục mặc định", key=f"tk-pop-reset-{bo['id']}"):
                     tk.set_chi_so_bo(bo["id"], tk.CHI_SO_BO_MAC_DINH)
                     tk.set_chi_so_hien_thi_bo(bo["id"], [])
-                    tk.set_cot_hien_thi(bo["id"], tk.COT_BANG_TU_KHOA)
+                    set_saved_table_cols(f"tk-tbl-{bo['id']}", None, tk.COT_BANG_TU_KHOA)
+                    set_saved_table_cols("tk-multi-url", None, COT_BANG_TK_URL_CT)
                     st.toast(f"Đã khôi phục mặc định cho bộ \"{bo['ten']}\"")
                     st.rerun()
             if not kws_b:
@@ -4000,19 +4187,26 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     "On-page": _fmt_onpage(k["tu_khoa"]),
                     "Khớp": tk.KIEU_KHOP[k["kieu"]], "Cách tìm khớp": ", ".join(k["cur"]["queries"][:8]),
                 } for k in sorted(rows_tk, key=khoa_sx_bo)]), ["Vị trí", "Kỳ trước", "CTR %", "Số URL (GSC)"])
-                cols_keep = [c for c in cot_hien_thi_bo if c in full_tk_df.columns]
-                show_table(
-                    full_tk_df[cols_keep] if cols_keep else full_tk_df,
+                sel_tk_row = show_table(
+                    full_tk_df,
                     f"tk-tbl-{bo['id']}",
                     column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
                                    "Kỳ trước": st.column_config.NumberColumn(format="%.1f"),
                                    "CTR %": st.column_config.NumberColumn(format="%.1f"),
                                    "Các URL xếp hạng (GSC)": st.column_config.TextColumn(width="large")})
-                multi_kws = [k for k in rows_tk if (k["cur"].get("so_url") or 0) > 1]
-                if multi_kws:
-                    st.markdown(f"**Chi tiết từ khoá dẫn tới nhiều URL trong GSC ({len(multi_kws)} từ khoá)**")
+                sel_kw_val = str(sel_tk_row.get("Từ khoá") or "").strip() if sel_tk_row is not None else ""
+                if sel_kw_val:
+                    target_kws = [k for k in rows_tk if k["tu_khoa"] == sel_kw_val]
+                else:
+                    target_kws = [k for k in rows_tk if (k["cur"].get("so_url") or 0) > 1]
+                if target_kws:
+                    if sel_kw_val:
+                        n_urls_sel = len((target_kws[0]["cur"].get("pages_detail") or []) if target_kws else [])
+                        st.markdown(f"**Chi tiết từ khoá `{sel_kw_val}` dẫn tới các URL trong GSC ({n_urls_sel} URL)**")
+                    else:
+                        st.markdown(f"**Chi tiết từ khoá dẫn tới nhiều URL trong GSC ({len(target_kws)} từ khoá)**")
                     multi_rows = []
-                    for k in multi_kws:
+                    for k in target_kws:
                         tot_imp = max(k["cur"]["impressions"], 1)
                         for idx_p, pd_ in enumerate(k["cur"].get("pages_detail") or [], 1):
                             multi_rows.append({
@@ -4024,7 +4218,10 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                                 "Lượt hiển thị": pd_["impressions"],
                                 "Tỷ trọng hiển thị %": round(pd_["impressions"] / tot_imp * 100, 1),
                             })
-                    show_table(pd.DataFrame(multi_rows), f"tk-multi-url-{bo['id']}", hint=False)
+                    if multi_rows:
+                        show_table(pd.DataFrame(multi_rows), f"tk-multi-url-{bo['id']}", hint=False)
+                    elif sel_kw_val:
+                        st.caption(f"✓ Từ khoá `{sel_kw_val}` chưa có URL xếp hạng nào trong GSC ở kỳ này.")
                 if al:
                     show_issues(sort_issues(al), f"tk-al-{bo['id']}", default_levels=("loi", "canh_bao", "thong_tin"))
 
@@ -4629,7 +4826,16 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             )
             cs_ac = ac.get("chi_so_chinh") if ac.get("chi_so_chinh") in chi_so_map else tdu.CHI_SO_MAC_DINH
             hien_thi_ac = tdu.get_chi_so_hien_thi(ac)
-            with hd2.popover("Tuỳ chỉnh chỉ số"):
+            all_tc_url_cols = _cot_bang_nhom_url(
+                hien_thi_ac, bool(prev_tc), chi_so_map, include_gsc_kw=False,
+                prefix_cols=["Vai trò", "URL", "Link → Pillar", "Anchor text về Pillar", "Nhận link từ Pillar/Category"]
+            )
+            cot_tc_urls_cur = get_saved_table_cols(f"tc-urls-tbl-{active_cid}", all_tc_url_cols)
+            cot_tc_kw_cur = get_saved_table_cols(f"tc-kw-tbl-{active_cid}", COT_BANG_TC_KW)
+            ver_tc_u = st.session_state.get("_col_ver_tc-urls-tbl", 0)
+            ver_tc_k = st.session_state.get("_col_ver_tc-kw-tbl", 0)
+            with hd2.popover("Tuỳ chỉnh chỉ số & cột"):
+                st.markdown("**1. Chọn các chỉ số hiển thị trên 4 thẻ xem nhanh & bảng:**")
                 pick_cs_tc = st.selectbox("Chỉ số chính (đứng đầu)", list(chi_so_map),
                                           index=list(chi_so_map).index(cs_ac) if cs_ac in chi_so_map else 0,
                                           format_func=lambda k: chi_so_map.get(k, k), key=f"tc-pop-cs-{active_cid}")
@@ -4641,9 +4847,35 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                             def_otc.append(k_)
                 pick_otc = st.multiselect("Các chỉ số theo dõi thêm", other_tc, default=def_otc,
                                           format_func=lambda k: chi_so_map.get(k, k), key=f"tc-pop-ht-{active_cid}")
-                if st.button("Lưu hiển thị chủ đề này", type="primary", key=f"tc-pop-save-{active_cid}"):
+                st.markdown("**2. Chọn các cột hiển thị trong bảng URL của cụm:**")
+                sel_tc_u_opts = [c for c in all_tc_url_cols if c != "URL"]
+                def_tc_u_cols = [c for c in cot_tc_urls_cur if c in sel_tc_u_opts]
+                pick_tc_u_cols = st.multiselect(
+                    "Các cột bảng URL trong cụm (cột URL luôn cố định)",
+                    sel_tc_u_opts, default=def_tc_u_cols, key=f"tc-pop-ucols-{active_cid}-{ver_tc_u}"
+                )
+                st.markdown("**3. Chọn các cột hiển thị trong bảng Từ khoá thuộc cụm:**")
+                sel_tc_k_opts = [c for c in COT_BANG_TC_KW if c != "Từ khoá"]
+                def_tc_k_cols = [c for c in cot_tc_kw_cur if c in sel_tc_k_opts]
+                pick_tc_k_cols = st.multiselect(
+                    "Các cột bảng Từ khoá thuộc cụm (cột Từ khoá luôn cố định)",
+                    sel_tc_k_opts, default=def_tc_k_cols, key=f"tc-pop-kcols-{active_cid}-{ver_tc_k}"
+                )
+                tc_b1, tc_b2 = st.columns(2)
+                if tc_b1.button("Lưu hiển thị chủ đề này", type="primary", key=f"tc-pop-save-{active_cid}"):
                     ccd.set_chi_so_hien_thi(active_cid, pick_cs_tc, [pick_cs_tc] + pick_otc)
+                    keep_tc_u = [c for c in all_tc_url_cols if c == "URL" or c in pick_tc_u_cols]
+                    set_saved_table_cols(f"tc-urls-tbl-{active_cid}", keep_tc_u, all_tc_url_cols)
+                    set_saved_table_cols(f"tc-kw-tbl-{active_cid}", ["Từ khoá"] + pick_tc_k_cols, COT_BANG_TC_KW)
                     dat_chon_id("tc-active-id", active_cid, "tc_active_id")
+                    st.toast(f"Đã lưu cấu hình hiển thị cho chủ đề \"{ac['ten']}\"")
+                    st.rerun()
+                if tc_b2.button("Khôi phục mặc định", key=f"tc-pop-reset-{active_cid}"):
+                    ccd.set_chi_so_hien_thi(active_cid, tdu.CHI_SO_MAC_DINH, [])
+                    set_saved_table_cols(f"tc-urls-tbl-{active_cid}", None, all_tc_url_cols)
+                    set_saved_table_cols(f"tc-kw-tbl-{active_cid}", None, COT_BANG_TC_KW)
+                    dat_chon_id("tc-active-id", active_cid, "tc_active_id")
+                    st.toast(f"Đã khôi phục mặc định cho chủ đề \"{ac['ten']}\"")
                     st.rerun()
 
             # ---- Hiển thị TÁCH RIÊNG: Bài Pillar & URL Danh mục (Category) dẫn thẳng tới danh mục đó
@@ -5080,8 +5312,13 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                      + (f'<span class="hdr-chip">{nn_url}: {len(paths_g)} / {len(paths_all_g)} URL</span>'
                         if nn_url != "Cả hai" else "")
                      + (f'<span class="hdr-chip">⚠️ {len(al)} cảnh báo</span>' if al else "") + "</div>")
-            with hd2.popover("Tuỳ chỉnh chỉ số"):
-                st.markdown("**Chọn các chỉ số hiển thị** (4 chỉ số đầu tiên hiện trên thẻ xem nhanh, toàn bộ hiện trong bảng chi tiết giống GA4):")
+            all_url_cols_g = _cot_bang_nhom_url(hien_thi, bool(prev), chi_so_map, include_gsc_kw=True)
+            cot_url_cur_g = get_saved_table_cols(f"url-tbl-{grp['id']}", all_url_cols_g)
+            cot_url_kw_ct = get_saved_table_cols("url-multi-kw", COT_BANG_URL_KW_CT)
+            ver_url_pop = st.session_state.get(f"_col_ver_url-tbl-{grp['id']}", 0)
+            ver_url_ct = st.session_state.get("_col_ver_url-multi-kw", 0)
+            with hd2.popover("Tuỳ chỉnh chỉ số & cột"):
+                st.markdown("**1. Chọn các chỉ số hiển thị** (4 chỉ số đầu tiên hiện trên thẻ xem nhanh, toàn bộ hiện trong bảng chi tiết giống GA4):")
                 cs_opts_pop = list(chi_so_map)
                 if cs not in cs_opts_pop:
                     cs_opts_pop.append(cs)
@@ -5097,9 +5334,34 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 pick_others = st.multiselect("Các chỉ số theo dõi thêm (chọn ít nhất 3 để đủ 4 thẻ xem nhanh)",
                                              other_opts, default=default_others,
                                              format_func=lambda k: chi_so_map.get(k, k), key=f"urlg-pop-ht-{grp['id']}")
-                if st.button("Lưu hiển thị nhóm này", type="primary", key=f"urlg-pop-save-{grp['id']}"):
+                st.markdown("**2. Chọn các cột hiển thị cố định trong bảng URL:**")
+                sel_url_col_opts = [c for c in all_url_cols_g if c != "URL"]
+                def_url_cols_g = [c for c in cot_url_cur_g if c in sel_url_col_opts]
+                pick_url_cols_g = st.multiselect(
+                    "Các cột hiển thị bảng URL (cột URL luôn cố định ở đầu)",
+                    sel_url_col_opts, default=def_url_cols_g, key=f"urlg-pop-cols-{grp['id']}-{ver_url_pop}"
+                )
+                st.markdown("**3. Chọn các cột bảng Chi tiết từ khoá truy vấn dẫn tới URL (GSC):**")
+                sel_ukw_ct_opts = [c for c in COT_BANG_URL_KW_CT if c != "URL"]
+                def_ukw_ct_cols = [c for c in cot_url_kw_ct if c in sel_ukw_ct_opts]
+                pick_ukw_ct_cols = st.multiselect(
+                    "Các cột bảng chi tiết từ khoá (cột URL luôn cố định ở đầu)",
+                    sel_ukw_ct_opts, default=def_ukw_ct_cols, key=f"urlg-pop-ct-cols-{grp['id']}-{ver_url_ct}"
+                )
+                ub1, ub2 = st.columns(2)
+                if ub1.button("Lưu hiển thị nhóm này", type="primary", key=f"urlg-pop-save-{grp['id']}"):
                     tdu.set_chi_so(grp["id"], pick_cs_main)
                     tdu.set_chi_so_hien_thi(grp["id"], [pick_cs_main] + pick_others)
+                    set_saved_table_cols(f"url-tbl-{grp['id']}", ["URL"] + pick_url_cols_g, all_url_cols_g)
+                    set_saved_table_cols("url-multi-kw", ["URL"] + pick_ukw_ct_cols, COT_BANG_URL_KW_CT)
+                    st.toast(f"Đã lưu cấu hình hiển thị cho nhóm \"{grp['ten']}\"")
+                    st.rerun()
+                if ub2.button("Khôi phục mặc định", key=f"urlg-pop-reset-{grp['id']}"):
+                    tdu.set_chi_so(grp["id"], tdu.CHI_SO_MAC_DINH)
+                    tdu.set_chi_so_hien_thi(grp["id"], [])
+                    set_saved_table_cols(f"url-tbl-{grp['id']}", None, all_url_cols_g)
+                    set_saved_table_cols("url-multi-kw", None, COT_BANG_URL_KW_CT)
+                    st.toast(f"Đã khôi phục mặc định cho nhóm \"{grp['ten']}\"")
                     st.rerun()
             if not paths_all_g:
                 st.caption("Nhóm chưa có URL – thêm ở Quản lý nhóm URL › Thêm / sửa / xoá URL.")
@@ -5172,8 +5434,18 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                     "ty_le_tuong_tac": lambda r: (-r["cur"]["ty_le_tuong_tac"], -r["cur"]["phien"]),
                 }.get(cs, lambda r: (-r["cur"]["clicks"],))
             with st.expander(f"Xem {sm['n']} URL" + (f" · {len(al)} cảnh báo" if al else ""), key=f"exp-urlg-tbl-{grp['id']}"):
+                def _fmt_queries_gsc(r_):
+                    qds = r_["cur"].get("queries_detail") or []
+                    if not qds:
+                        return ""
+                    if len(qds) == 1:
+                        q0 = qds[0]
+                        return f"{q0['query']} (vt {q0['position']:.1f}, {q0['impressions']} HT)" if q0.get("position") else q0["query"]
+                    return " · ".join(f"{q['query']} (vt {q['position']:.1f}, {q['impressions']} HT)" for q in qds[:5])
+
+                sorted_rows_u = sorted(rows_u, key=khoa_sx)
                 tbl_rows = []
-                for r in sorted(rows_u, key=khoa_sx):
+                for r in sorted_rows_u:
                     row_d = {"URL": r["path"], "Loại trang": loai_trang(r["path"])}
                     for code_m in hien_thi:
                         if code_m == "su_kien":
@@ -5204,13 +5476,48 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                             row_d["Phiên (GA4)"] = r["cur"]["phien"]
                         elif code_m == "ty_le_tuong_tac":
                             row_d["Tương tác %"] = r["cur"]["ty_le_tuong_tac"] if r["cur"]["phien"] else None
+                    row_d["Số từ khoá (GSC)"] = r["cur"].get("so_tu_khoa") or None
+                    row_d["Từ khoá chính (GSC)"] = r["cur"].get("top_query") or ""
+                    row_d["Các từ khoá truy vấn (GSC)"] = _fmt_queries_gsc(r)
                     tbl_rows.append(row_d)
-                num_cols = ["Sự kiện kỳ trước", "Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %", "Thời gian TB"]
-                show_table(so_hoa(pd.DataFrame(tbl_rows), num_cols), f"url-tbl-{grp['id']}",
-                           column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
-                                          "Kỳ trước": st.column_config.NumberColumn(format="%.1f"),
-                                          "Sự kiện chính": st.column_config.NumberColumn(help="GA4 – số lần bấm trên trang")},
-                           format_map={"Thời gian TB": lambda v: "–" if v is None or pd.isna(v) else tdu.fmt_thoi_gian(v)})
+                num_cols = ["Sự kiện kỳ trước", "Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %", "Thời gian TB", "Số từ khoá (GSC)"]
+                sel_u_row = show_table(
+                    so_hoa(pd.DataFrame(tbl_rows), num_cols), f"url-tbl-{grp['id']}",
+                    column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
+                                   "Kỳ trước": st.column_config.NumberColumn(format="%.1f"),
+                                   "Sự kiện chính": st.column_config.NumberColumn(help="GA4 – số lần bấm trên trang"),
+                                   "Các từ khoá truy vấn (GSC)": st.column_config.TextColumn(width="large")},
+                    format_map={"Thời gian TB": lambda v: "–" if v is None or pd.isna(v) else tdu.fmt_thoi_gian(v)})
+                sel_u_path = str(sel_u_row.get("URL") or "").strip() if sel_u_row is not None else ""
+                if sel_u_path:
+                    target_urls_kw = [r for r in sorted_rows_u if r["path"] == sel_u_path]
+                else:
+                    target_urls_kw = [r for r in sorted_rows_u if (r["cur"].get("so_tu_khoa") or 0) > 0]
+                if target_urls_kw:
+                    multi_kw_rows = []
+                    for r_u in target_urls_kw:
+                        qds_u = r_u["cur"].get("queries_detail") or []
+                        sum_q_imp = sum(q["impressions"] for q in qds_u)
+                        tot_imp_u = max(r_u["cur"].get("impressions") or 0, sum_q_imp, 1)
+                        for idx_q, qd_ in enumerate(qds_u, 1):
+                            multi_kw_rows.append({
+                                "URL": r_u["path"],
+                                "Thứ tự từ khoá": f"#{idx_q}" + (" (Chính)" if idx_q == 1 else ""),
+                                "Từ khoá truy vấn (GSC)": qd_["query"],
+                                "Vị trí TB": round(qd_["position"], 1) if qd_.get("position") else None,
+                                "Lượt nhấp": qd_["clicks"],
+                                "Lượt hiển thị": qd_["impressions"],
+                                "Tỷ trọng hiển thị %": round(qd_["impressions"] / tot_imp_u * 100, 1),
+                            })
+                    if sel_u_path:
+                        st.markdown(f"**Chi tiết từ khoá truy vấn dẫn tới URL `{sel_u_path}` trong GSC ({len(multi_kw_rows)} từ khoá)**")
+                        if multi_kw_rows:
+                            show_table(pd.DataFrame(multi_kw_rows), f"url-multi-kw-{grp['id']}", hint=False)
+                        else:
+                            st.caption(f"✓ URL `{sel_u_path}` chưa có từ khoá truy vấn nào hiển thị tên trong GSC ở kỳ này (chưa có lượt hiển thị hoặc truy vấn quá ít nên Google ẩn danh).")
+                    elif multi_kw_rows:
+                        st.markdown(f"**Chi tiết từ khoá truy vấn dẫn tới URL trong GSC ({len(target_urls_kw)} URL · {len(multi_kw_rows)} từ khoá)**")
+                        show_table(pd.DataFrame(multi_kw_rows), f"url-multi-kw-{grp['id']}", hint=False)
                 if al:
                     show_issues(al, f"url-al-{grp['id']}", default_levels=("loi", "canh_bao", "thong_tin"))
 

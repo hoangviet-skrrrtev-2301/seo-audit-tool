@@ -158,6 +158,40 @@ expect(b_info["chi_so_chinh"] == "clicks" and tk.get_chi_so_hien_thi_bo(b_info) 
 sm_multi = tk.tom_tat_bo(st_multi, 10)
 expect(abs(sm_multi["cur"]["ctr"] - 7 / 160 * 100.0) < 1e-6 and "dung_trang" in sm_multi["cur"],
        "tom_tat_bo tính đầy đủ CTR % và số từ khoá đúng trang đích")
+with _con() as con:
+    con.executemany("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)", [
+        (d1, "tk", B + "/en/", "hdrmerge", 4, 30, 30 * 2.0),
+    ])
+    con.executemany("INSERT INTO gsc_qg VALUES (?,?,?,?,?,?,?,?)", [
+        (d1, "tk_qg", B + "/en/", "hdrmerge", "usa", 4, 25, 25 * 2.0),
+    ])
+st_u_kw_all = tdu.stats(["/en/", "/bang-gia/"], (date(2026, 11, 1), date(2026, 11, 2)))
+en_cur_all = next(r for r in st_u_kw_all if r["path"] == "/en/")["cur"]
+expect(en_cur_all["so_tu_khoa"] == 2 and en_cur_all["top_query"] == "hdr merge"
+       and [q["query"] for q in en_cur_all["queries_detail"]] == ["hdr merge", "hdrmerge"]
+       and en_cur_all["queries_detail"][0]["impressions"] == 200
+       and en_cur_all["queries_detail"][1]["impressions"] == 30,
+       "1 URL trong Theo dõi URL (mọi thị trường): lưu đầy đủ danh sách từ khoá truy vấn dẫn tới URL đó kèm số liệu")
+st_u_kw_qg = tdu.stats(["/en/"], (date(2026, 11, 1), date(2026, 11, 2)), country="usa,vnm")
+en_cur_qg = st_u_kw_qg[0]["cur"]
+expect(en_cur_qg["so_tu_khoa"] == 2
+       and [q["query"] for q in en_cur_qg["queries_detail"]] == ["hdr merge", "hdrmerge"]
+       and en_cur_qg["queries_detail"][0]["impressions"] == 160
+       and en_cur_qg["queries_detail"][1]["impressions"] == 25,
+       "1 URL trong Theo dõi URL (theo quốc gia): gộp chính xác các từ khoá truy vấn dẫn tới URL theo thị trường")
+
+gid = tdu.list_groups()[0]["id"]
+sample_url_cols = ["URL", "Loại trang", "Lượt nhấp", "Lượt hiển thị", "Vị trí", "Đạt", "Số từ khoá (GSC)"]
+tdu.set_cot_hien_thi_url(gid, ["URL", "Lượt nhấp", "Vị trí"], sample_url_cols)
+g_info = next(g for g in tdu.list_groups() if g["id"] == gid)
+expect(tdu.get_cot_hien_thi_url(g_info, sample_url_cols) == ["URL", "Lượt nhấp", "Vị trí"],
+       "lưu và đọc đúng danh sách cột hiển thị tuỳ chọn của bảng Nhóm URL")
+expect(tdu.get_cot_hien_thi_url(g_info, sample_url_cols + ["CTR %"]) == ["URL", "Lượt nhấp", "Vị trí", "CTR %"],
+       "cột chỉ số mới bật thêm tự động hiển thị mà không làm mất cấu hình ẩn các cột cũ")
+tdu.set_cot_hien_thi_url(gid, [])
+g_info_reset = next(g for g in tdu.list_groups() if g["id"] == gid)
+expect(tdu.get_cot_hien_thi_url(g_info_reset, sample_url_cols) == sample_url_cols,
+       "khôi phục mặc định hiển thị tất cả cột của bảng Nhóm URL")
 
 if __name__ == "__main__":
     print(f"\n{'TẤT CẢ ĐẠT' if not failures else f'{failures} MỤC KHÔNG ĐẠT'}")

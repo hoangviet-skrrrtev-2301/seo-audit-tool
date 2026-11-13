@@ -3,8 +3,13 @@
 Chạy:  .venv\\Scripts\\python tests\\kiem_thu.py
 """
 import copy
+import os
 import sys
 from pathlib import Path
+
+_sample_cfg = Path(__file__).resolve().parent / "cau-hinh-mau-kiem-thu.yaml"
+if _sample_cfg.exists() and not os.environ.get("SEO_CONFIG"):
+    os.environ["SEO_CONFIG"] = str(_sample_cfg)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")

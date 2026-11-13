@@ -2,6 +2,7 @@
 theo URL (nhấp, hiển thị, CTR, vị trí TB) theo kỳ + so kỳ trước, cảnh báo URL tụt."""
 from collections import defaultdict
 from datetime import datetime
+import json
 from urllib.parse import urlparse
 
 from .google_sync import _con
@@ -118,6 +119,8 @@ def _db():
         con.execute(f"ALTER TABLE nhom_url ADD COLUMN chi_so_chinh TEXT DEFAULT '{CHI_SO_MAC_DINH}'")
     if "chi_so_hien_thi" not in cols:
         con.execute("ALTER TABLE nhom_url ADD COLUMN chi_so_hien_thi TEXT DEFAULT ''")
+    if "cot_hien_thi" not in cols:
+        con.execute("ALTER TABLE nhom_url ADD COLUMN cot_hien_thi TEXT DEFAULT ''")
     return con
 
 
@@ -149,6 +152,44 @@ def set_chi_so_hien_thi(nhom_id, codes):
             valid.append(c)
     with _db() as con:
         con.execute("UPDATE nhom_url SET chi_so_hien_thi = ? WHERE id = ?", (",".join(valid), nhom_id))
+
+
+def get_cot_hien_thi_url(grp, all_cols=None):
+    """Danh sách cột hiển thị trong bảng URL của nhóm (mặc định hiển thị tất cả cột, cột 'URL' luôn đứng đầu)."""
+    all_cols = list(all_cols or [])
+    raw = (grp.get("cot_hien_thi") if isinstance(grp, dict) else "") or ""
+    raw = str(raw).strip()
+    if not raw:
+        return all_cols
+    saved_cols, known_cols = [], []
+    if raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+            saved_cols = list(obj.get("cols") or [])
+            known_cols = list(obj.get("known") or saved_cols)
+        except Exception:
+            saved_cols = []
+    else:
+        saved_cols = [x.strip() for x in raw.split(",") if x.strip()]
+        known_cols = list(saved_cols)
+    if not saved_cols:
+        return all_cols
+    if not all_cols:
+        return ["URL"] + [c for c in saved_cols if c != "URL"]
+    res = [c for c in all_cols if c == "URL" or c in saved_cols or (known_cols and c not in known_cols)]
+    return res if res else all_cols
+
+
+def set_cot_hien_thi_url(nhom_id, cols, known_cols=None):
+    """Lưu danh sách cột hiển thị cho bảng URL của nhóm (rỗng = hiển thị tất cả cột)."""
+    if not cols:
+        val = ""
+    else:
+        clean_cols = ["URL"] + [str(c).strip() for c in cols if str(c).strip() and str(c).strip() != "URL"]
+        clean_known = list(dict.fromkeys(clean_cols + [str(c).strip() for c in (known_cols or []) if str(c).strip()]))
+        val = json.dumps({"cols": clean_cols, "known": clean_known}, ensure_ascii=False)
+    with _db() as con:
+        con.execute("UPDATE nhom_url SET cot_hien_thi = ? WHERE id = ?", (val, nhom_id))
 
 
 def cta_tu():
@@ -302,7 +343,52 @@ def tao_goi_y(run_pages):
 
 
 def _path(page):
-    return urlparse(page).path or "/"
+    return urlparse((page or "").split("#")[0]).path or "/"
+
+
+def _tk_rows_for_urls(a, b, country=""):
+    from .thi_truong import parse_codes, tk_rows
+    if parse_codes(country):
+        return tk_rows(a, b, country)
+    with _con() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT date, query, page, clicks, impressions, pos_sum FROM gsc_ngay WHERE kieu = 'tk' AND date BETWEEN ? AND ?",
+            (str(a), str(b)))]
+
+
+def _agg_queries(rows, paths):
+    """Gộp các từ khoá truy vấn (query) dẫn tới từng URL trong `paths` →
+    {path: {queries_detail: [{query, clicks, impressions, ctr, position}], so_tu_khoa, top_query}}."""
+    want = set(paths)
+    by_page = defaultdict(lambda: defaultdict(lambda: {"clicks": 0, "impressions": 0, "pos_sum": 0.0}))
+    for r in rows:
+        p = _path(r.get("page") or "")
+        q = " ".join((r.get("query") or "").lower().split())
+        imp = int(r.get("impressions") or 0)
+        if p not in want or not q or imp <= 0:
+            continue
+        st = by_page[p][q]
+        st["clicks"] += int(r.get("clicks") or 0)
+        st["impressions"] += imp
+        st["pos_sum"] += float(r.get("pos_sum") or 0.0)
+    out = {}
+    for p, qmap in by_page.items():
+        q_list = [
+            {
+                "query": q,
+                "clicks": st["clicks"],
+                "impressions": st["impressions"],
+                "ctr": (st["clicks"] / st["impressions"] * 100.0) if st["impressions"] else 0.0,
+                "position": (st["pos_sum"] / st["impressions"]) if st["impressions"] else None,
+            }
+            for q, st in sorted(qmap.items(), key=lambda kv: (-kv[1]["impressions"], -kv[1]["clicks"], kv[0]))
+        ]
+        out[p] = {
+            "queries_detail": q_list,
+            "so_tu_khoa": len(q_list),
+            "top_query": q_list[0]["query"] if q_list else "",
+        }
+    return out
 
 
 def _agg(rows, paths):
@@ -322,9 +408,20 @@ def _agg(rows, paths):
 
 
 def stats(paths, cur, prev=None, country=""):
-    """Số liệu từng URL trong kỳ (+ kỳ trước) → [{path, cur, prev}]."""
+    """Số liệu từng URL trong kỳ (+ kỳ trước) kèm danh sách từ khoá truy vấn dẫn tới URL đó từ GSC → [{path, cur, prev}]."""
+    if not paths:
+        return []
     a = _agg(trang_rows(*cur, country), paths)
     b = _agg(trang_rows(*prev, country), paths) if prev else {}
+    qa = _agg_queries(_tk_rows_for_urls(*cur, country), paths)
+    qb = _agg_queries(_tk_rows_for_urls(*prev, country), paths) if prev else {}
+    for p, qinfo in qa.items():
+        prev_qmap = {qd["query"]: qd for qd in (qb.get(p, {}).get("queries_detail") or [])}
+        for qd in qinfo["queries_detail"]:
+            pq = prev_qmap.get(qd["query"])
+            qd["prev_position"] = pq["position"] if pq else None
+            qd["prev_clicks"] = pq["clicks"] if pq else 0
+            qd["prev_impressions"] = pq["impressions"] if pq else 0
     ca = _cta(paths, *cur)
     tu = cta_tu()
     # kỳ trước có ngày trước khi có dữ liệu sự kiện → không so (tránh ▲ ảo)
@@ -333,14 +430,15 @@ def stats(paths, cur, prev=None, country=""):
     gtu = trang_ga4_tu()
     ga_prev = _ga4_trang(paths, *prev) if prev and gtu and str(prev[0]) >= gtu else None
     empty = {"clicks": 0, "impressions": 0, "ctr": 0.0, "position": None}
+    empty_q = {"queries_detail": [], "so_tu_khoa": 0, "top_query": ""}
     no = {"su_kien": 0, "nguoi_bam": 0}
     no_ga = {"phien": 0, "users_ga4": 0, "engaged": 0, "tg_tong": 0.0,
              "thoi_gian_tb": None, "ty_le_tuong_tac": None}
     none_ga = {"phien": None, "users_ga4": None, "engaged": None, "tg_tong": None,
                "thoi_gian_tb": None, "ty_le_tuong_tac": None}
     return [{"path": p,
-             "cur": {**a.get(p, empty), **ca.get(p, no), **ga_cur.get(p, no_ga)},
-             "prev": {**b.get(p, empty),
+             "cur": {**a.get(p, empty), **qa.get(p, empty_q), **ca.get(p, no), **ga_cur.get(p, no_ga)},
+             "prev": {**b.get(p, empty), **qb.get(p, empty_q),
                       **((cb or {}).get(p, no) if cb is not None else {"su_kien": None, "nguoi_bam": None}),
                       **((ga_prev or {}).get(p, no_ga) if ga_prev is not None else none_ga)}}
             for p in paths]
