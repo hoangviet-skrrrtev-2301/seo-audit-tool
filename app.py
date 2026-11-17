@@ -1281,9 +1281,17 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
     col_cfg = {k: v for k, v in (column_config or {}).items() if k in raw_df.columns}
     fmt_map = {k: v for k, v in (format_map or {}).items() if k in raw_df.columns}
     if fmt_map and isinstance(raw_df, pd.DataFrame):
-        for col_name in fmt_map:
-            if col_name in raw_df.columns and col_name not in col_cfg:
-                col_cfg[col_name] = st.column_config.NumberColumn(alignment="left")
+        for col_name in raw_df.columns:
+            if col_name in fmt_map:
+                if col_name not in col_cfg:
+                    col_cfg[col_name] = st.column_config.NumberColumn(alignment="left")
+            elif pd.api.types.is_float_dtype(raw_df[col_name]):
+                non_na = raw_df[col_name].dropna()
+                is_whole = len(non_na) > 0 and bool((non_na % 1 == 0).all())
+                if is_whole:
+                    fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{int(round(v)):,}"
+                else:
+                    fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{v:,.1f}"
     kw = {"width": "stretch", "hide_index": True, "column_config": col_cfg or None, "on_select": "rerun",
           "selection_mode": ["single-row", "single-cell"], "key": f"tbl-{key}"}
     if height:
@@ -1951,7 +1959,7 @@ _cur_du_an = du_an.dang_chon()
 with st.sidebar:
     sb1, sb2 = st.columns([1.85, 1.35], vertical_alignment="center")
     _brand_sub = html_escape(_cur_du_an["ten"] if _cur_du_an else ACTIVE_HOST)
-    sb1.html(f'<div class="hdr-brand" style="margin-bottom:.3rem"><div class="logo" style="font-weight:700;font-size:1.15rem;color:var(--hdr-primary);letter-spacing:-0.03em">SEO</div><div><b>Công cụ SEO</b><span>{_brand_sub}</span></div></div>')
+    sb1.html(f'<div class="hdr-brand" style="margin-bottom:.3rem"><div class="logo" style="font-weight:700;font-size:1.15rem;color:var(--hdr-accent);letter-spacing:-0.03em">SEO</div><div><b>Công cụ SEO</b><span>{_brand_sub}</span></div></div>')
     cur_theme = pref("che_do_mau", "light")
     if cur_theme not in ("light", "dark"):
         cur_theme = "light"
@@ -4183,14 +4191,14 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
                     "Đạt": "✅" if k["cur"]["position"] and k["cur"]["position"] <= bo["muc_tieu"] else "",
                     "Lượt nhấp": k["cur"]["clicks"], "Lượt hiển thị": k["cur"]["impressions"],
                     "CTR %": round(k["cur"]["clicks"] / k["cur"]["impressions"] * 100, 1) if k["cur"]["impressions"] else None,
-                    "Số URL (GSC)": k["cur"].get("so_url") or None,
+                    "Số URL (GSC)": int(k["cur"].get("so_url") or 0),
                     "Google xếp trang": k["cur"]["top_page"],
                     "Các URL xếp hạng (GSC)": _fmt_urls_gsc(k),
                     "Trang đích": k.get("trang_dich") or "",
                     "Đúng trang": _fmt_dung_trang(k),
                     "On-page": _fmt_onpage(k["tu_khoa"]),
                     "Khớp": tk.KIEU_KHOP[k["kieu"]], "Cách tìm khớp": ", ".join(k["cur"]["queries"][:8]),
-                } for k in sorted(rows_tk, key=khoa_sx_bo)]), ["Vị trí", "Kỳ trước", "CTR %", "Số URL (GSC)"])
+                } for k in sorted(rows_tk, key=khoa_sx_bo)]), ["Vị trí", "Kỳ trước", "CTR %"])
                 sel_tk_row = show_table(
                     full_tk_df,
                     f"tk-tbl-{bo['id']}",
@@ -5001,7 +5009,10 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             show_table(so_hoa(pd.DataFrame(url_tc_rows), ["Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %", "Thời gian TB"]),
                        f"tc-urls-tbl-{active_cid}",
                        column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
-                                      "Kỳ trước": st.column_config.NumberColumn(format="%.1f")},
+                                      "Kỳ trước": st.column_config.NumberColumn(format="%.1f"),
+                                      "CTR %": st.column_config.NumberColumn(format="%.1f"),
+                                      "Tương tác %": st.column_config.NumberColumn(format="%.1f"),
+                                      "Nhấp kỳ trước": st.column_config.NumberColumn(format="%d")},
                        format_map={"Thời gian TB": lambda v: "–" if v is None or pd.isna(v) else tdu.fmt_thoi_gian(v)})
 
             # ---- Bảng theo dõi Từ khoá của Cụm chủ đề
@@ -5480,15 +5491,20 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                             row_d["Phiên (GA4)"] = r["cur"]["phien"]
                         elif code_m == "ty_le_tuong_tac":
                             row_d["Tương tác %"] = r["cur"]["ty_le_tuong_tac"] if r["cur"]["phien"] else None
-                    row_d["Số từ khoá (GSC)"] = r["cur"].get("so_tu_khoa") or None
+                    row_d["Số từ khoá (GSC)"] = int(r["cur"].get("so_tu_khoa") or 0)
                     row_d["Từ khoá chính (GSC)"] = r["cur"].get("top_query") or ""
                     row_d["Các từ khoá truy vấn (GSC)"] = _fmt_queries_gsc(r)
                     tbl_rows.append(row_d)
-                num_cols = ["Sự kiện kỳ trước", "Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %", "Thời gian TB", "Số từ khoá (GSC)"]
+                num_cols = ["Sự kiện kỳ trước", "Vị trí", "Kỳ trước", "Nhấp kỳ trước", "CTR %", "Tương tác %", "Thời gian TB"]
                 sel_u_row = show_table(
                     so_hoa(pd.DataFrame(tbl_rows), num_cols), f"url-tbl-{grp['id']}",
                     column_config={"Vị trí": st.column_config.NumberColumn(format="%.1f"),
                                    "Kỳ trước": st.column_config.NumberColumn(format="%.1f"),
+                                   "CTR %": st.column_config.NumberColumn(format="%.1f"),
+                                   "Tương tác %": st.column_config.NumberColumn(format="%.1f"),
+                                   "Nhấp kỳ trước": st.column_config.NumberColumn(format="%d"),
+                                   "Sự kiện kỳ trước": st.column_config.NumberColumn(format="%d"),
+                                   "Số từ khoá (GSC)": st.column_config.NumberColumn(format="%d"),
                                    "Sự kiện chính": st.column_config.NumberColumn(help="GA4 – số lần bấm trên trang"),
                                    "Các từ khoá truy vấn (GSC)": st.column_config.TextColumn(width="large")},
                     format_map={"Thời gian TB": lambda v: "–" if v is None or pd.isna(v) else tdu.fmt_thoi_gian(v)})
@@ -5891,7 +5907,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
             st.markdown("**Google**")
             if g.get("ga4"):
                 hq, x, x0 = date.fromisoformat(g["ga4_ngay"]), g["ga4"], g.get("ga4_tuan_truoc") or {}
-                st.markdown(f"- GA4 hôm qua ({THU[hq.weekday()]} {hq:%d/%m}): **{x['phien'] or 0}** phiên "
+                st.markdown(f"- GA4 {THU[hq.weekday()]} {hq:%d/%m} (ngày liền trước kỳ báo cáo): **{x['phien'] or 0}** phiên "
                             f"(**{x['phien_google'] or 0}** từ Google) · **{(x['su_kien'] or 0):.0f}** sự kiện chính – cùng "
                             f"thứ tuần trước: {x0.get('phien') or 0} phiên · {(x0.get('su_kien') or 0):.0f} sự kiện chính")
             if g.get("ngay"):
@@ -6607,12 +6623,14 @@ else:
             st.caption("Chưa có bản sao lưu nào – bản đầu tiên được tạo ở lần bấm Lưu đầu tiên.")
         else:
             LD = {"trang-theo-doi": "Trang theo dõi", "quy-tac": "Quy tắc nội dung", "nguong-google": "Ngưỡng & Google",
-                  "quet-toc-do": "Quét & tốc độ", "luu-tru": "Lưu trữ", "truoc-khoi-phuc": "Trước khi khôi phục"}
+                  "quet-toc-do": "Quét & tốc độ", "luu-tru": "Lưu trữ", "thong-bao": "Thông báo Email / Telegram",
+                  "them-quy-tac-nhanh": "Thêm quy tắc nhanh", "truoc-khoi-phuc": "Trước khi khôi phục"}
             opts = {p.name: p for p in ds}
 
             def nhan(n):
                 t, ld = cd.thoi_diem_sao_luu(n)
-                return (t.strftime("%d/%m/%Y %H:%M:%S") if t else n) + (f" · trước khi lưu {LD.get(ld, ld)}" if ld else "")
+                suffix = "" if not ld else (" · trước khi khôi phục" if ld == "truoc-khoi-phuc" else f" · trước khi lưu {LD.get(ld, ld)}")
+                return (t.strftime("%d/%m/%Y %H:%M:%S") if t else n) + suffix
             k1, k2, k3 = st.columns([3, 1.2, 1.2], vertical_alignment="bottom")
             chon = k1.selectbox(f"Bản sao lưu ({len(ds)})", list(opts), format_func=nhan, key="cd-bk")
             sure = k2.checkbox("Chắc chắn khôi phục", key="cd-bk-sure")

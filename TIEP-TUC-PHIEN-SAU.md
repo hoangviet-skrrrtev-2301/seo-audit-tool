@@ -1,6 +1,6 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **13/11/2026**
+Cập nhật gần nhất: **17/11/2026**
 
 ---
 
@@ -16,7 +16,12 @@ Cập nhật gần nhất: **13/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Lưu cố định tuỳ chọn hiển thị cột cho mọi bảng (`13/11/2026`)**:
+1. **Tự động cập nhật bù GA4 cho Báo cáo Ngày, chuẩn hoá số nguyên bảng & biểu đồ Cụm chủ đề theo Quốc gia (`17/11/2026`)**:
+   - **Tự động bù GA4 & ghi rõ ngày dữ liệu (`seo/bao_cao.py`, `app.py`)**: Khi dữ liệu GA4 của ngày liền trước về trễ sau thời điểm GSC đã chốt, công cụ tự động phát hiện dữ liệu mới trong `ga4_ngay` và ghi đè bổ sung tại chỗ (chuyển `⚪ Chưa có` → `🟢 Đủ`); đổi câu ghi chú cứng `"hôm qua"` sang ghi rõ ngày dữ liệu thực tế (`ngày DD/MM`).
+   - **Chuẩn hoá số nguyên cột đếm từ khoá GSC & các bảng có `format_map` (`app.py`)**: Cột `"Số từ khoá (GSC)"` và `"Số URL (GSC)"` hiển thị số nguyên chuẩn (`0, 1, 2...`), đồng thời `show_table` tự động định dạng các cột `float` chưa khai báo trong `format_map` để `pandas.Styler` không sinh chuỗi thập phân `.000000`.
+   - **Biểu đồ xu hướng Cụm chủ đề khi lọc Quốc gia (`seo/cum_chu_de.py`)**: Truy vấn đúng `kieu = 'trang_qg'` trong bảng `gsc_qg` (gộp cả URL có `#fragment`).
+   - **Nhãn lịch sử sao lưu (`app.py`)**: Bổ sung ánh xạ tiếng Việt cho `"thong-bao"` (`Thông báo Email / Telegram`), `"them-quy-tac-nhanh"` (`Thêm quy tắc nhanh`) và chuẩn hoá nhãn `"trước khi khôi phục"`.
+2. **Lưu cố định tuỳ chọn hiển thị cột cho mọi bảng (`13/11/2026`)**:
    - Mọi bảng dữ liệu trên toàn bộ 11 phân mục (`show_table`) có thanh thu gọn **"⚙️ Tuỳ chọn cột hiển thị"** cho phép ẩn/hiện cột và lưu vĩnh viễn theo từng dự án (`du-lieu/.../tuy_chon_bang.json`), không bị mất cấu hình khi tải lại trang hoặc mở phiên làm việc mới.
    - Đồng bộ khung **"⚙️ Tuỳ chỉnh chỉ số & cột"** cho cả `Theo dõi URL`, `Ma trận Cụm chủ đề` và `Từ khoá`.
 2. **Chi tiết từ khoá truy vấn GSC dẫn tới từng URL trong Nhóm URL (`13/11/2026`)**:

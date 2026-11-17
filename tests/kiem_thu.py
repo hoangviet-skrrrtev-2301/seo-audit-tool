@@ -388,6 +388,18 @@ try:
         and next(x["trang_dich"] for x in kws_after_edit if x["tu_khoa"] == "đồng bộ đơn hàng đa kênh") == "/blog/phan-mem-quan-ly-cua-hang/",
         "sửa trang đích, kiểu khớp và xoá bớt từ khoá trong Cụm chủ đề hoạt động chính xác",
     )
+    from seo import thi_truong as tt_mod
+    with nk._gcon() as _c_qg:
+        tt_mod.ensure(_c_qg)
+        _c_qg.execute("INSERT INTO gsc_qg VALUES (?,?,?,?,?,?,?,?)",
+                      ("2026-10-20", "trang_qg", "https://example.com/blog/quan-tri-ban-hang-da-kenh-la-gi/#muc-1", "", "vnm", 7, 50, 50 * 3.0))
+        _c_qg.execute("INSERT INTO gsc_qg VALUES (?,?,?,?,?,?,?,?)",
+                      ("2026-10-20", "trang_qg", "https://example.com/blog/quan-tri-ban-hang-da-kenh-la-gi/", "", "usa", 2, 20, 20 * 8.0))
+    ser_qg_vn = ccd.cluster_series(["/blog/quan-tri-ban-hang-da-kenh-la-gi/"], date(2026, 10, 15), date(2026, 10, 25), country="vnm")
+    expect(
+        len(ser_qg_vn) == 1 and ser_qg_vn[0]["clicks"] == 7 and ser_qg_vn[0]["impressions"] == 50,
+        "biểu đồ xu hướng Cụm chủ đề khi lọc theo Quốc gia (gsc_qg kieu='trang_qg', gộp cả #fragment) trả số chính xác",
+    )
 
     # Kiểm thử 1 từ khoá gắn nhiều trang đích (gộp thêm URL đích mới, không ghi đè mất URL cũ và chống trùng lặp)
     from seo import tu_khoa as tk_mod

@@ -517,13 +517,19 @@ def tao_ngay(day, cfg=None):
     n_het = sum(len(t["urls"]) for t in quet["het"]) if quet else 0
     d["co_thay_doi"] = bool(n_moi or n_het or nghiem or url["moi"] or url["vua_index"] or loi_chay)
     g = google or {}
+    co_ga4_cfg = bool(ga4_den is not None)
     if not g.get("ga4"):
-        st_ga4, ghi_ga4 = "chua_co", "chưa có số liệu GA4 hôm qua"
+        if co_ga4_cfg and (ga4_den < hom_qua or not gsc_du):
+            st_ga4 = "dang_cap_nhat"
+            ghi_ga4 = f"ngày {_ngay(hom_qua)} đang cập nhật từ GA4 – tự ghi đè phiên sau"
+        else:
+            st_ga4 = "chua_co"
+            ghi_ga4 = f"chưa có số liệu GA4 ngày {_ngay(hom_qua)}" if co_ga4_cfg else "chưa kết nối GA4"
     elif (ga4_den and ga4_den > hom_qua) or gsc_du:
         st_ga4, ghi_ga4 = "du", f"dữ liệu ngày {_ngay(hom_qua)} đã chốt đầy đủ"
     else:
         st_ga4 = "dang_cap_nhat"
-        ghi_ga4 = f"hôm qua ({_ngay(hom_qua)}) – GA4 có thể còn cộng thêm trong 24–48 giờ, tự ghi đè phiên sau"
+        ghi_ga4 = f"ngày {_ngay(hom_qua)} đang cập nhật – GA4 có thể còn cộng thêm trong 24–48 giờ, tự ghi đè phiên sau"
     if not g.get("ngay"):
         st_gsc, ghi_gsc = "chua_co", "chưa có số liệu"
     elif gsc_du:
@@ -555,21 +561,39 @@ def tao_ngay(day, cfg=None):
 
 
 def _ky_can_cap_nhat_lai(loai, today):
-    """Các kỳ báo cáo đang ở trạng thái 'tam_tinh' (hoặc báo cáo ngày trong 7 ngày gần nhất còn nguồn đang cập nhật)
+    """Các kỳ báo cáo đang ở trạng thái 'tam_tinh' (hoặc báo cáo ngày gần đây còn nguồn đang cập nhật / mới có bù GA4)
     cần được tính lại và ghi đè tại chỗ khi dữ liệu GA4/GSC về đủ."""
+    from .google_sync import _con as gcon
     out = set()
     cut7 = str(today - timedelta(days=7))
+    cut30 = str(today - timedelta(days=30))
+    dates_with_ga4 = set()
+    if loai == "ngay":
+        try:
+            with gcon() as gc_:
+                dates_with_ga4 = {
+                    r["date"] for r in gc_.execute(
+                        "SELECT DISTINCT date FROM ga4_ngay WHERE kieu = 'kenh' AND date >= ?", (cut30,)
+                    )
+                }
+        except Exception:  # noqa: BLE001
+            pass
     with _con() as con:
         for r in con.execute("SELECT ky_tu, trang_thai, du_lieu FROM bao_cao WHERE loai = ?", (loai,)):
             if r["trang_thai"] == "tam_tinh":
                 out.add(date.fromisoformat(r["ky_tu"]))
-            elif loai == "ngay" and r["ky_tu"] >= cut7:
+            elif loai == "ngay" and r["ky_tu"] >= cut30:
                 try:
                     dl = json.loads(r["du_lieu"] or "{}")
                     hq = str(date.fromisoformat(r["ky_tu"]) - timedelta(days=1))
                     g = dl.get("google") or {}
                     ng = dl.get("nguon") or []
-                    if any(x.get("trang_thai") == "dang_cap_nhat" for x in ng) or (g.get("ngay") and g.get("ngay") != hq):
+                    if r["ky_tu"] >= cut7 and (
+                        any(x.get("trang_thai") == "dang_cap_nhat" for x in ng)
+                        or (g.get("ngay") and g.get("ngay") != hq)
+                    ):
+                        out.add(date.fromisoformat(r["ky_tu"]))
+                    elif not g.get("ga4") and hq in dates_with_ga4:
                         out.add(date.fromisoformat(r["ky_tu"]))
                 except Exception:  # noqa: BLE001
                     pass

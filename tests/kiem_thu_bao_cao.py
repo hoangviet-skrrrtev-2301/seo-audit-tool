@@ -94,6 +94,20 @@ expect(len(b08_list) == 1 and b08_list[0]["id"] == b08_truoc["id"] and b08_list[
        "phiên sau đủ dữ liệu → ghi đè tại chỗ báo cáo ngày (giữ nguyên ID, không tạo bản mới) và chuyển sang Đã chốt")
 expect(bc.lay(b08_list[0]["id"])["du_lieu"]["google"]["ngay"] == "2026-11-07",
        "báo cáo ngày thống kê đúng dữ liệu Google của ngày hôm qua (07/11)")
+# Kiểm tra báo cáo ngày đã chốt nhưng lúc đó GA4 tạm thiếu ('chua_co'), sau đó ga4_ngay đồng bộ bù → tự động ghi đè bổ sung GA4 🟢 Đủ
+with _con() as con:
+    con.execute("INSERT OR REPLACE INTO dong_bo VALUES ('ga4', '2026-10-26', '2026-11-09', '2026-11-10T08:30:00', '123456')")
+    con.execute("INSERT INTO ga4_ngay VALUES (?,?,?,?,?,?,?,?)", ("2026-11-07", "kenh", "Organic Search", "", 19, 14, 15, 6.0))
+bc.cap_nhat(date(2026, 11, 10), log=None)
+b08_after_ga4 = bc.lay(b08_list[0]["id"])["du_lieu"]
+ng_b08 = {x["ma"]: x for x in b08_after_ga4["nguon"]}
+expect(
+    b08_after_ga4["google"]["ga4"]["phien"] == 19
+    and ng_b08["ga4"]["trang_thai"] == "du"
+    and "07/11" in ng_b08["ga4"]["ghi_chu"]
+    and "hôm qua" not in ng_b08["ga4"]["ghi_chu"],
+    "khi dữ liệu GA4 về trễ sau khi GSC đã chốt → tự động ghi đè bổ sung GA4 (🟢 Đủ) và ghi rõ ngày 07/11 thay vì 'hôm qua'",
+)
 bc.luu("ngay", date(2026, 7, 1), date(2026, 7, 1), "da_chot", "cũ", {})
 expect(bc.don_bao_cao_ngay(date(2026, 11, 7)) == 1 and all(r["ky_tu"] != "2026-07-01" for r in bc.danh_sach()),
        "báo cáo ngày quá 90 ngày bị dọn, tuần / tháng giữ nguyên")

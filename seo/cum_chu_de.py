@@ -674,7 +674,7 @@ def cluster_series(paths, a, b, country="", unit="Ngày"):
             ph = ",".join("?" * len(codes))
             rows = con.execute(
                 f"SELECT date, page, SUM(clicks) clicks, SUM(impressions) impressions, SUM(pos_sum) pos_sum "
-                f"FROM gsc_qg WHERE kieu = 'trang' AND country IN ({ph}) AND date BETWEEN ? AND ? GROUP BY date, page",
+                f"FROM gsc_qg WHERE kieu = 'trang_qg' AND country IN ({ph}) AND date BETWEEN ? AND ? GROUP BY date, page",
                 (*codes, str(a), str(b)),
             ).fetchall()
         else:
@@ -683,7 +683,7 @@ def cluster_series(paths, a, b, country="", unit="Ngày"):
                 (str(a), str(b)),
             ).fetchall()
     for r in rows:
-        p = urlparse(r["page"] or "").path or "/"
+        p = urlparse((r["page"] or "").split("#")[0]).path or "/"
         if p in want:
             d = r["date"]
             x = by_date.setdefault(d, [0, 0, 0.0])
