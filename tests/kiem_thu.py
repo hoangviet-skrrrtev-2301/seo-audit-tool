@@ -486,6 +486,28 @@ try:
         pdf_bytes, pdf_err = xbc.html_sang_pdf(ghep_res["html"], cfg=cfg)
         expect(pdf_bytes is not None and pdf_bytes.startswith(b"%PDF") and len(pdf_bytes) > 5000,
                f"kết xuất báo cáo HTML sang file PDF chuẩn A4 ({len(pdf_bytes or b'')} bytes)")
+
+        from bs4 import BeautifulSoup as _BS
+        from seo.crawler import _link_zone as _lz
+
+        _fab_soup = _BS(
+            '<html><body><main><p><a id="in-main" href="/san-pham/">Sản phẩm</a></p></main>'
+            '<footer><a id="in-ft" href="/chinh-sach/">Chính sách</a></footer>'
+            '<div class="fab"><a id="out-fab" href="/lien-he/">Liên hệ</a></div></body></html>',
+            "lxml",
+        )
+        _fz = {a["id"]: _lz(a) for a in _fab_soup.find_all("a")}
+        expect(_fz["in-main"] == "noi_dung" and _fz["in-ft"] == "menu" and _fz["out-fab"] == "menu",
+               "nút nổi <div class='fab'> đặt ngoài <main>/<footer> được xếp vào vùng menu thay vì nội dung")
+
+        _legacy_soup = _BS(
+            '<html><body><div class="wrapper"><p><a id="legacy-c" href="/bang-gia/">Bảng giá</a></p></div>'
+            '<footer><a id="legacy-ft" href="/lien-he/">Liên hệ</a></footer></body></html>',
+            "lxml",
+        )
+        _lz_map = {a["id"]: _lz(a) for a in _legacy_soup.find_all("a")}
+        expect(_lz_map["legacy-c"] == "noi_dung" and _lz_map["legacy-ft"] == "menu",
+               "trang không có <main>/<article> vẫn fallback nhận diện link bài viết là nội dung")
     finally:
         if _old_env_var is None:
             os.environ.pop("SEO_ENV_FILE", None)

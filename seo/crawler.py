@@ -26,21 +26,46 @@ def _noop(*_args, **_kwargs):
 
 
 
-def _link_zone(a):
-    """Link nằm ở đâu trên trang: menu (header/footer/breadcrumb của site) · phu (nav/aside trong bài) · noi_dung."""
+_NAV_MENU_RE = re.compile(r"(?:breadcrumb|lang(?:-switch|uage|$|[-_\s]))", re.I)
+_KHOI_PHU_RE = re.compile(
+    r"(?:^|[-_\s])(?:related|post-nav|toc|table-of-contents|author-box|share|pagination)(?:$|[-_\s])",
+    re.I,
+)
+
+
+def _link_zone(a, doc_has_main=None):
+    """Link nằm ở đâu trên trang: menu (header/footer/breadcrumb/nút nổi ngoài main) · phu (nav/aside/khối phụ) · noi_dung."""
     parents = [p for p in a.parents if getattr(p, "name", None) and p.name != "[document]"]
-    in_main = any(p.name in ("main", "article") for p in parents)
-    zone = "noi_dung"
+    in_main = any(
+        p.name in ("main", "article") or (p.get("role") or "").strip().lower() == "main"
+        for p in parents
+    )
+    if doc_has_main is None:
+        root = parents[-1] if parents else a
+        has_main = in_main or bool(
+            root.find(["main", "article"]) or root.find(attrs={"role": re.compile(r"^main$", re.I)})
+        )
+    else:
+        has_main = bool(doc_has_main)
+    zone = None
     for p in parents:
         cls = " ".join(p.get("class") or [])
-        role = p.get("role") or ""
+        role = (p.get("role") or "").strip().lower()
         if (p.name in ("header", "footer") or role in ("banner", "contentinfo")) and not in_main:
             return "menu"                        # đầu / chân trang của site (header trong bài thì không tính)
-        if p.name == "nav" and ("breadcrumb" in cls or "hdr-lang" in cls):
+        if p.name == "nav" and (_NAV_MENU_RE.search(cls) or "breadcrumb" in (p.get("aria-label") or "").lower()):
             return "menu"
-        if p.name in ("nav", "aside") or role in ("navigation", "complementary"):
+        if p.name == "aside" or role == "complementary":
             zone = "phu"
-    return zone
+        elif p.name not in ("html", "body", "main", "article") and _KHOI_PHU_RE.search(cls):
+            zone = "phu"
+        elif (p.name == "nav" or role == "navigation") and (in_main or not has_main):
+            zone = "phu"
+    if zone == "phu":
+        return "phu"
+    if not in_main and has_main:
+        return "menu"                            # nằm ngoài <main>/<article>/[role="main"] (FAB, popup, thanh nổi…)
+    return "noi_dung"
 
 
 class Crawler:
@@ -259,13 +284,16 @@ class Crawler:
         vi_tri = {}
         anchors = {}
         uu_tien = {"noi_dung": 3, "phu": 2, "menu": 1}
+        has_main_el = bool(
+            soup.find(["main", "article"]) or soup.find(attrs={"role": re.compile(r"^main$", re.I)})
+        )
         for a in soup.find_all("a", href=True):
             u = self.normalize(a["href"], url)
             if not u:
                 continue
             if self.is_internal(u):
                 internal.append(u)
-                k = _link_zone(a)
+                k = _link_zone(a, doc_has_main=has_main_el)
                 if uu_tien[k] > uu_tien.get(vi_tri.get(u), 0):
                     vi_tri[u] = k
                 # chữ neo (anchor) – link ảnh thì lấy alt; link menu bỏ qua (giống nhau mọi trang) – dùng chấm on-page

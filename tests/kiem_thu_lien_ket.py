@@ -22,18 +22,31 @@ def expect(cond, label):
 
 print("Vị trí link trong HTML:")
 html = """<html><body>
-<header class="is-header"><nav><a id="m1" href="/san-pham/">SP</a></nav><nav class="hdr-lang"><a id="m2" href="/en/">EN</a></nav></header>
+<header class="is-header"><nav><a id="m1" href="/san-pham/">SP</a></nav><nav class="lang-switcher"><a id="m2" href="/en/">EN</a></nav></header>
 <nav class="rank-math-breadcrumb"><a id="m3" href="/blog/">Blog</a></nav>
 <main><article><header class="entry-header"><a id="c0" href="/blog/">Blog</a></header>
 <p>Đọc <a id="c1" href="/bang-gia/">bảng giá</a></p>
-<nav class="hdr-toc__nav"><a id="p1" href="/blog/b/">Mục lục</a></nav></article>
+<nav class="toc-nav"><a id="p1" href="/blog/b/">Mục lục</a></nav>
+<section class="author-box"><a id="p3" href="/ve-chung-toi/">Tác giả</a></section></article>
 <aside><a id="p2" href="/blog/c/">Bài liên quan</a></aside></main>
-<footer class="hdr-site-footer"><a id="m4" href="/lien-he/">Liên hệ</a></footer></body></html>"""
+<footer class="site-footer"><a id="m4" href="/lien-he/">Liên hệ</a></footer>
+<div class="fab"><a id="m5" href="/lien-he/">Liên hệ nổi</a></div></body></html>"""
 soup = BeautifulSoup(html, "lxml")
 z = {a["id"]: _link_zone(a) for a in soup.find_all("a")}
-expect(z["m1"] == z["m2"] == z["m3"] == z["m4"] == "menu", "menu đầu trang, nút ngôn ngữ, breadcrumb, chân trang → menu")
+expect(z["m1"] == z["m2"] == z["m3"] == z["m4"] == z["m5"] == "menu",
+       "menu đầu trang, nút ngôn ngữ, breadcrumb, chân trang, nút nổi ngoài main/footer → menu")
 expect(z["c0"] == "noi_dung" and z["c1"] == "noi_dung", "link trong bài (kể cả header của bài) → nội dung")
-expect(z["p1"] == z["p2"] == "phu", "mục lục, khung bên → khối phụ")
+expect(z["p1"] == z["p2"] == z["p3"] == "phu", "mục lục, khung bên, hộp tác giả (author-box) → khối phụ")
+
+soup_no_main = BeautifulSoup(
+    '<html><body><header><a id="nm1" href="/">Home</a></header>'
+    '<div class="post-body"><p><a id="nc1" href="/bang-gia/">Bảng giá</a></p></div>'
+    '<footer><a id="nm2" href="/lien-he/">Liên hệ</a></footer></body></html>',
+    "lxml",
+)
+zn = {a["id"]: _link_zone(a) for a in soup_no_main.find_all("a")}
+expect(zn["nc1"] == "noi_dung" and zn["nm1"] == zn["nm2"] == "menu",
+       "trang không dùng thẻ <main>/<article> vẫn nhận diện link bài viết là nội dung")
 
 
 def pg(path, links, zones=None, **kw):

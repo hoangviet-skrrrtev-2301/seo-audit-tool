@@ -447,8 +447,16 @@ def chon_bo_hien_thi(items, key_prefix, pref_key, ten_don_vi, active_id_key=None
 
 
 @st.cache_data(show_spinner=False)
-def cached_run(run_id):
+def _cached_run_db(run_id, _db_mtime):
     return store.get_run(run_id)
+
+
+def cached_run(run_id):
+    try:
+        mtime = store.DB_PATH.stat().st_mtime_ns
+    except OSError:
+        mtime = 0
+    return _cached_run_db(run_id, mtime)
 
 
 @st.cache_data(show_spinner=False)
