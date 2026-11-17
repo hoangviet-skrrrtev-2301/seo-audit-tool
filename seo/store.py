@@ -66,8 +66,8 @@ def _public(rec):
 
 def save_run(run, issues):
     counts = Counter(i["muc_do"] for i in issues)
-    meta = {k: run.get(k) for k in ("sitemap_urls", "sitemap_errors", "redirects", "link_status", "resources",
-                                    "external_status")}
+    meta = {k: run.get(k) for k in ("sitemap_urls", "sitemap_sources", "sitemap_errors", "redirects", "link_status",
+                                    "resources", "external_status")}
     meta["co_llms"] = run.get("llms_text") is not None
     meta["co_robots"] = run.get("robots_text") is not None
     if run.get("llms_text") is not None:

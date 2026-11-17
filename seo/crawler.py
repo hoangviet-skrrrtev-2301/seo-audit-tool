@@ -137,6 +137,7 @@ class Crawler:
     # ------------------------------------------------------------------ Sitemap
     def read_sitemaps(self):
         urls, errors, seen = [], [], set()
+        self.sitemap_sources = {}
         todo = [self.full("/sitemap_index.xml")]
         while todo:
             sm = todo.pop(0)
@@ -157,7 +158,12 @@ class Crawler:
             if tag == "sitemapindex":
                 todo.extend(locs)
             else:
-                urls.extend(u for u in locs if "/wp-content/" not in u)
+                sm_file = urlparse(sm).path.rsplit("/", 1)[-1].lower()
+                for u in locs:
+                    if "/wp-content/" not in u:
+                        urls.append(u)
+                        p_u = urlparse(u).path or "/"
+                        self.sitemap_sources.setdefault(p_u, sm_file)
         # bản local: sitemap có thể ghi tên miền khác → đổi về base đang quét
         fixed = []
         for u in urls:
@@ -425,6 +431,7 @@ class Crawler:
             self.progress(0, 1, "Đọc sitemap…")
             sm_urls, sm_errors = self.read_sitemaps()
             run["sitemap_urls"], run["sitemap_errors"] = sm_urls, sm_errors
+            run["sitemap_sources"] = getattr(self, "sitemap_sources", {})
             queue = list(sm_urls)
             queue += [self.full(p) for p in cfg["trang_chinh"] + cfg["trang_co_y_noindex"]]
             discover = cfg["quet"].get("tim_them_theo_link_noi_bo", True)

@@ -151,6 +151,8 @@ def luu(thay_doi, path=None, ly_do=""):
     tmp = path.with_suffix(".yaml.tmp")
     tmp.write_text(text, encoding="utf-8", newline=nl)
     tmp.replace(path)
+    from . import phan_loai
+    phan_loai.xoa_bo_nho_dem()
     return bk, ""
 
 
@@ -190,6 +192,8 @@ def khoi_phuc(ten, path=None):
         return f"Bản sao lưu bị hỏng: {e}"
     sao_luu(path, "truoc-khoi-phuc")
     shutil.copy2(src, path)
+    from . import phan_loai
+    phan_loai.xoa_bo_nho_dem()
     return ""
 
 
@@ -248,4 +252,32 @@ def cap_vi_en_tu_bang(rows):
             errs.append(f"Cặp VI ↔ EN dòng {i}: cần cả đường dẫn VI và EN (bắt đầu bằng /).")
             continue
         out[vi] = en
+    return out, errs
+
+
+def phan_loai_tu_bang(rows):
+    """Bảng quy tắc phân loại trang riêng → (danh sách dict {mau, loai}, lỗi)."""
+    from .phan_loai import LOAI
+    out, errs = [], []
+    for i, r in enumerate(rows, 1):
+        mau_raw = _str_val(r.get("mau"))
+        loai_val = _str_val(r.get("loai"))
+        if not mau_raw and not loai_val:
+            continue
+        if not mau_raw or not loai_val:
+            errs.append(f"Phân loại trang dòng {i}: cần nhập cả Đường dẫn / Mẫu URL và chọn Loại trang.")
+            continue
+        if loai_val not in LOAI:
+            errs.append(f"Phân loại trang dòng {i}: loại trang \"{loai_val}\" không hợp lệ.")
+            continue
+        # Nếu dán URL đầy đủ → đổi về đường dẫn /...
+        p_norm = chuan_path(mau_raw)
+        mau_clean = p_norm if p_norm else mau_raw
+        e_rx = kiem_regex(mau_clean, f"Phân loại trang dòng {i}")
+        if e_rx:
+            errs.append(e_rx)
+            continue
+        m = CommentedMap([("mau", mau_clean), ("loai", loai_val)])
+        m.fa.set_flow_style()
+        out.append(m)
     return out, errs

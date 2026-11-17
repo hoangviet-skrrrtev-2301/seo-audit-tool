@@ -56,7 +56,7 @@ def compare_rows(run, cfg, clicks=None):
         wa, wb = a.get("so_tu", 0), b.get("so_tu", 0)
         ta, tb = set(a.get("schema_types", [])), set(b.get("schema_types", []))
         rows.append({
-            "Loại trang": loai_trang(x["vi"]), "Trang VI": x["vi"], "Trang EN": x["en"], "Ghép theo": x["nguon"],
+            "Loại trang": loai_trang(x["vi"], rec=a), "Trang VI": x["vi"], "Trang EN": x["en"], "Ghép theo": x["nguon"],
             "Index VI": "noindex" if a.get("noindex") else "index", "Index EN": ("noindex" if b.get("noindex") else "index") if b else "–",
             "Số từ VI": wa, "Số từ EN": wb if b else None, "EN / VI": f"{wb / wa * 100:.0f}%" if wa and b else "",
             "H2 VI / EN": f"{a.get('h2_count', 0)} / {b.get('h2_count', 0)}" if b else "",
@@ -66,13 +66,13 @@ def compare_rows(run, cfg, clicks=None):
         })
     for p in vi_only:
         a = pages[p]
-        rows.append({"Loại trang": loai_trang(p), "Trang VI": p, "Trang EN": "— chưa có —", "Ghép theo": "",
+        rows.append({"Loại trang": loai_trang(p, rec=a), "Trang VI": p, "Trang EN": "— chưa có —", "Ghép theo": "",
                      "Index VI": "noindex" if a.get("noindex") else "index", "Index EN": "", "Số từ VI": a.get("so_tu", 0),
                      "Số từ EN": None, "EN / VI": "", "H2 VI / EN": "", "Ảnh VI / EN": "", "Schema khác nhau": "",
                      "Nhấp Google VI / EN": f"{clicks.get(p, 0)} / –" if clicks else ""})
     for p in en_only:
         b = pages[p]
-        rows.append({"Loại trang": loai_trang(p), "Trang VI": "— chưa có —", "Trang EN": p, "Ghép theo": "",
+        rows.append({"Loại trang": loai_trang(p, rec=b), "Trang VI": "— chưa có —", "Trang EN": p, "Ghép theo": "",
                      "Index VI": "", "Index EN": "noindex" if b.get("noindex") else "index", "Số từ VI": None,
                      "Số từ EN": b.get("so_tu", 0), "EN / VI": "", "H2 VI / EN": "", "Ảnh VI / EN": "",
                      "Schema khác nhau": "", "Nhấp Google VI / EN": f"– / {clicks.get(p, 0)}" if clicks else ""})
@@ -90,7 +90,7 @@ def vi_en_checks(run, cfg, add):
         if not b or not _ok(b):
             continue
         # trang danh sách blog dài / ngắn theo số bài đã đăng → không so độ dài
-        if loai_trang(x["vi"]) != "Blog – danh mục" and a.get("so_tu", 0) >= 300 and b.get("so_tu", 0) < a["so_tu"] * ratio:
+        if loai_trang(x["vi"], rec=a) != "Blog – danh mục" and a.get("so_tu", 0) >= 300 and b.get("so_tu", 0) < a["so_tu"] * ratio:
             add(x["en"], CANH_BAO, "VI ↔ EN", "vien-en-ngan",
                 f"Bản EN ngắn hơn nhiều: {b['so_tu']} từ so với {a['so_tu']} từ bản VI ({b['so_tu'] / a['so_tu'] * 100:.0f}%)",
                 f"Bản VI: {x['vi']}. Kiểm tra bản EN có thiếu phần / khối nội dung nào không.")
@@ -106,7 +106,7 @@ def vi_en_checks(run, cfg, add):
         r = pages[p]
         if not _ok(r) or r.get("noindex") or p in noindex_ok:
             continue
-        blog = loai_trang(p) == "Bài blog"
+        blog = loai_trang(p, rec=r) == "Bài blog"
         add(p, THONG_TIN if blog else CANH_BAO, "VI ↔ EN", "vien-thieu-en",
             "Chưa có bản tiếng Anh" + (" (bài blog – dịch hay không tuỳ kế hoạch nội dung)" if blog else ""),
             "Nếu có bản EN: thêm hreflang 2 chiều. Nếu chưa: cân nhắc dịch nếu chủ đề có người tìm bằng tiếng Anh.")

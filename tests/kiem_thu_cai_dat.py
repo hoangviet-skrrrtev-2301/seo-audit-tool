@@ -76,6 +76,58 @@ expect(len(ds) == 2, "mỗi lần lưu có 1 bản sao lưu")
 expect(cd.khoi_phuc(ds[-1].name, path=tmp) == "" and tmp.read_bytes() == goc, "khôi phục bản đầu tiên = file gốc")
 expect(len(cd.danh_sach_sao_luu()) == 3, "khôi phục cũng sao lưu bản đang dùng trước")
 
+print("Phân loại trang thông minh 2 lớp (Schema + Sitemap con + Quy tắc riêng):")
+from seo import config as seo_cfg, phan_loai, store  # noqa: E402
+
+# 1. Kiểm thử URL phẳng /%postname%/ nhận diện qua Schema JSON-LD & Sitemap con trong DB
+store.save_run({
+    "site": "live", "base": "https://example.com", "mode": "full",
+    "started": "2026-11-17T08:30:00", "finished": "2026-11-17T08:35:00",
+    "sitemap_sources": {
+        "/bai-viet-khong-schema/": "post-sitemap.xml",
+        "/may-loc-khong-khi-x1/": "product-sitemap.xml",
+        "/chuyen-muc-suc-khoe/": "category-sitemap.xml",
+    },
+    "pages": {
+        "https://example.com/kinh-nghiem-chon-sofa/": {"path": "/kinh-nghiem-chon-sofa/", "status": 200, "schema_types": ["BlogPosting"]},
+        "https://example.com/phan-mem-ke-toan-pro/": {"path": "/phan-mem-ke-toan-pro/", "status": 200, "schema_types": ["SoftwareApplication"]},
+        "https://example.com/blog/kien-thuc-noi-that/": {"path": "/blog/kien-thuc-noi-that/", "status": 200, "schema_types": ["CollectionPage"]},
+        "https://example.com/bai-viet-khong-schema/": {"path": "/bai-viet-khong-schema/", "status": 200, "schema_types": ["WebPage"]},
+        "https://example.com/may-loc-khong-khi-x1/": {"path": "/may-loc-khong-khi-x1/", "status": 200, "schema_types": ["WebPage"]},
+        "https://example.com/chuyen-muc-suc-khoe/": {"path": "/chuyen-muc-suc-khoe/", "status": 200, "schema_types": ["WebPage"]},
+    },
+}, [])
+phan_loai.xoa_bo_nho_dem()
+expect(phan_loai.loai_trang("/kinh-nghiem-chon-sofa/") == "Bài blog", "URL phẳng có Schema BlogPosting → Bài blog")
+expect(phan_loai.loai_trang("/phan-mem-ke-toan-pro/") == "Sản phẩm / Dịch vụ", "URL phẳng có Schema SoftwareApplication → Sản phẩm / Dịch vụ")
+expect(phan_loai.loai_trang("/blog/kien-thuc-noi-that/") == "Blog – danh mục", "/blog/<chuyen-muc>/ có CollectionPage → Blog – danh mục")
+expect(phan_loai.loai_trang("/bai-viet-khong-schema/") == "Bài blog", "URL phẳng nằm trong post-sitemap.xml → Bài blog")
+expect(phan_loai.loai_trang("/may-loc-khong-khi-x1/") == "Sản phẩm / Dịch vụ", "URL phẳng nằm trong product-sitemap.xml → Sản phẩm / Dịch vụ")
+expect(phan_loai.loai_trang("/chuyen-muc-suc-khoe/") == "Blog – danh mục", "URL phẳng nằm trong category-sitemap.xml → Blog – danh mục")
+expect(phan_loai.loai_trang("/tin-tuc/cap-nhat-thi-truong/") == "Bài blog" and phan_loai.loai_trang("/gioi-thieu/") == "Giới thiệu / Liên hệ / FAQ",
+       "mở rộng từ điển đường dẫn phổ biến (/tin-tuc/, /gioi-thieu/)")
+
+# 2. Kiểm thử Lớp 2: Quy tắc phân loại riêng do người dùng cấu hình trong Cài đặt
+pl_rules, pl_errs = cd.phan_loai_tu_bang([
+    {"mau": "https://example.com/linh-vuc/", "loai": "Sản phẩm / Dịch vụ"},
+    {"mau": r"^/ho-so-nang-luc/", "loai": "Giới thiệu / Liên hệ / FAQ"},
+    {"mau": "(loi-regex", "loai": "Bài blog"},
+])
+expect(len(pl_rules) == 2 and len(pl_errs) == 1 and pl_rules[0]["mau"] == "/linh-vuc/",
+       "phan_loai_tu_bang: chuẩn hoá URL đầy đủ thành đường dẫn và bắt lỗi regex hỏng")
+old_cfg_global = seo_cfg.CONFIG_PATH
+try:
+    seo_cfg.CONFIG_PATH = tmp
+    cd.CONFIG_PATH = tmp
+    _, err_pl = cd.luu({("phan_loai_trang",): pl_rules[:2]}, path=tmp)
+    expect(not err_pl and phan_loai.loai_trang("/linh-vuc/thiet-ke-kien-truc/") == "Sản phẩm / Dịch vụ"
+           and phan_loai.loai_trang("/ho-so-nang-luc/2026/") == "Giới thiệu / Liên hệ / FAQ",
+           "quy tắc phân loại riêng trong Cài đặt được ưu tiên áp dụng ngay sau khi lưu")
+finally:
+    seo_cfg.CONFIG_PATH = old_cfg_global
+    cd.CONFIG_PATH = old_cfg_global
+    phan_loai.xoa_bo_nho_dem()
+
 if __name__ == "__main__":
     print(f"\n{'TẤT CẢ ĐẠT' if not failures else f'{failures} MỤC KHÔNG ĐẠT'}")
     sys.exit(1 if failures else 0)

@@ -3052,7 +3052,7 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
                                       "Link vào – nội dung": r["vao_nd"]} for r in sales]),
                        "lk-sales", hint=False, column_config=strength_col)
         weak = [r for r in lk_rows if r["index"] and not r["mo_coi"] and 0 < r["vao_nd"] + r["vao_phu"] <= 2
-                and r["loai"] not in ("Chính sách",)]
+                and r["loai"] not in ("Chính sách",) and not re.search(r"/page/\d+/?$", r["path"] or "")]
         st.markdown(f"**Trang chỉ có 1–2 link trong nội dung trỏ tới** ({len(weak)}) – nên thêm link nếu là trang quan trọng")
         show_table(pd.DataFrame([{"URL": r["path"], "Loại trang": r["loai"], "Link vào – nội dung": r["vao_nd"],
                                   "Link vào – khối phụ": r["vao_phu"], "Sức mạnh nội bộ": r["suc_manh"]} for r in weak]),
@@ -6408,7 +6408,10 @@ else:
                   "hơn khi trang chính có vấn đề.\n- **Đo tốc độ hằng tuần**: lịch tự động đo các trang này mỗi tuần "
                   "(toàn bộ trang được đo hằng tháng).\n- **Cố ý noindex**: không báo lỗi noindex; nếu trang bỗng được "
                   "index / lọt vào sitemap thì báo lỗi.\n- **Chuyển hướng 301 bắt buộc**: URL cũ phải 301 đúng đích.\n"
-                  "- **Cặp VI ↔ EN**: chỉ cần cho trang không có hreflang.")
+                  "- **Cặp VI ↔ EN**: chỉ cần cho trang không có hreflang.\n"
+                  "- **Phân loại trang riêng (tuỳ chọn)**: Công cụ đã tự động phân loại bằng cả đường dẫn URL, Schema JSON-LD "
+                  "và Sitemap con (hỗ trợ cả web URL phẳng `/%postname%/`). Bạn chỉ cần thêm quy tắc ở bảng này nếu muốn ép "
+                  "một nhánh đường dẫn đặc thù (vd. `/du-an/` → `Sản phẩm / Dịch vụ`) về đúng nhóm mong muốn.")
         c1, c2 = st.columns(2)
         with c1:
             st.markdown("**Trang chính**")
@@ -6427,6 +6430,19 @@ else:
             cp_ed = st.data_editor(pd.DataFrame([{"Trang VI": k, "Trang EN": v} for k, v in (cfg.get("cap_vi_en") or {}).items()],
                                                 columns=["Trang VI", "Trang EN"], dtype="object"),
                                    num_rows="dynamic", hide_index=True, width="stretch", key=f"cd-cp-{cd_ver}")
+            st.markdown("**Quy tắc phân loại trang riêng (tuỳ chọn cho cấu trúc URL đặc thù)**")
+            pl_ed = st.data_editor(
+                pd.DataFrame([{"Đường dẫn / Mẫu URL": r.get("mau"), "Loại trang": r.get("loai")}
+                              for r in (cfg.get("phan_loai_trang") or []) if isinstance(r, dict)],
+                             columns=["Đường dẫn / Mẫu URL", "Loại trang"], dtype="object"),
+                num_rows="dynamic", hide_index=True, width="stretch", key=f"cd-pl-{cd_ver}",
+                column_config={
+                    "Đường dẫn / Mẫu URL": st.column_config.TextColumn(
+                        help="Nhập đầu đường dẫn (vd: /du-an/ hoặc /linh-vuc/) hoặc biểu thức Regex (vd: ^/khoa-hoc-)",
+                    ),
+                    "Loại trang": st.column_config.SelectboxColumn(options=LOAI, required=True),
+                },
+            )
         if st.button("Lưu trang theo dõi", type="primary", key="cd-save-1"):
             errs = []
             tc2, e = cd.kiem_danh_sach_path(tc, "Trang chính"); errs += e
@@ -6434,10 +6450,17 @@ else:
             ct2, e = cd.kiem_danh_sach_path(ct, "Trang đo tốc độ"); errs += e
             ch2, e = cd.chuyen_huong_tu_bang([{"tu": r["URL cũ"], "den": r["Phải về"]} for r in ch_ed.to_dict("records")]); errs += e
             cp2, e = cd.cap_vi_en_tu_bang([{"vi": r["Trang VI"], "en": r["Trang EN"]} for r in cp_ed.to_dict("records")]); errs += e
-            cd_luu({("trang_chinh",): (cfg["trang_chinh"], tc2), ("trang_co_y_noindex",): (cfg["trang_co_y_noindex"], ni2),
-                    ("cwv", "trang"): (cwv_cfg.get("trang") or [], ct2),
-                    ("chuyen_huong_bat_buoc",): (cfg["chuyen_huong_bat_buoc"], ch2),
-                    ("cap_vi_en",): (cfg.get("cap_vi_en") or {}, dict(cp2))}, errs, "trang-theo-doi")
+            pl2, e = cd.phan_loai_tu_bang([{"mau": r["Đường dẫn / Mẫu URL"], "loai": r["Loại trang"]} for r in pl_ed.to_dict("records")]); errs += e
+            thay_doi_t1 = {
+                ("trang_chinh",): (cfg["trang_chinh"], tc2),
+                ("trang_co_y_noindex",): (cfg["trang_co_y_noindex"], ni2),
+                ("cwv", "trang"): (cwv_cfg.get("trang") or [], ct2),
+                ("chuyen_huong_bat_buoc",): (cfg["chuyen_huong_bat_buoc"], ch2),
+                ("cap_vi_en",): (cfg.get("cap_vi_en") or {}, dict(cp2)),
+            }
+            if pl2 or cfg.get("phan_loai_trang"):
+                thay_doi_t1[("phan_loai_trang",)] = (cfg.get("phan_loai_trang") or [], pl2)
+            cd_luu(thay_doi_t1, errs, "trang-theo-doi")
 
     elif tab == "Quy tắc nội dung":
         huong_dan("Mỗi lần quét, công cụ tìm các cụm từ này trên mọi trang và báo thành vấn đề nhóm **Quy tắc riêng** – "

@@ -18,6 +18,7 @@ def load_config(path=None):
     cfg.setdefault("trang_chinh", [])
     cfg.setdefault("trang_co_y_noindex", [])
     cfg.setdefault("chuyen_huong_bat_buoc", [])
+    cfg.setdefault("phan_loai_trang", [])
     cfg.setdefault("quy_tac_noi_dung", [])
     cfg.setdefault("nguong", {})
     cfg.setdefault("google", {})

@@ -238,7 +238,7 @@ def cham_trang_geo(rec: dict, lk_row: dict = None, page_issues: list = None, cfg
     """
     path = rec.get("path") or "/"
     stypes = set(rec.get("schema_types") or [])
-    loai = "Blog – danh mục" if ("CollectionPage" in stypes and path.startswith(("/blog/", "/en/blog/"))) else loai_trang(path)
+    loai = loai_trang(path, rec=rec)
     lang = ngon_ngu(path)
     is_contact = bool(re.search(r"/(lien-he|contact)/?$", path))
     is_faq = bool(re.search(r"/(cau-hoi-thuong-gap|faq)/?$", path))
@@ -451,12 +451,10 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
             lines.append(f"- [{t}]({url_full})" + (f": {desc}" if desc else ""))
         lines.append("")
 
-    # Nhóm Bài viết hướng dẫn & Kiến thức chuyên môn (Blog VI – loại trừ trang danh mục CollectionPage)
+    # Nhóm Bài viết hướng dẫn & Kiến thức chuyên môn (Blog VI – tự động lọc chuẩn qua loai_trang)
     blog_vi = [
         r for p, r in sorted(by_path.items())
-        if loai_trang(p) == "Bài blog"
-        and ngon_ngu(p) == "vi"
-        and "CollectionPage" not in set(r.get("schema_types") or [])
+        if loai_trang(p, rec=r) == "Bài blog" and ngon_ngu(p) == "vi"
     ]
     if blog_vi:
         lines.append("## Bài viết Hướng dẫn & Kiến thức chuyên môn")
@@ -469,12 +467,11 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
             lines.append(f"- [{t}]({url_full})" + (f": {desc}" if desc else ""))
         lines.append("")
 
-    # Nhóm Tiếng Anh (nếu có – loại trừ trang danh mục CollectionPage)
+    # Nhóm Tiếng Anh (nếu có)
     en_pages = [
         r for p, r in sorted(by_path.items())
         if ngon_ngu(p) == "en"
-        and loai_trang(p) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Bài blog")
-        and not (loai_trang(p) == "Bài blog" and "CollectionPage" in set(r.get("schema_types") or []))
+        and loai_trang(p, rec=r) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Bài blog")
     ]
     if en_pages:
         lines.append("## English Pages & Resources")
@@ -627,7 +624,7 @@ def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_
         robots_iss = [i for i in iss if i["url"] == "/robots.txt" and i["muc_do"] in ("loi", "canh_bao")]
         blocked_bots = [b["bot"] for b in out["ai_bots"] if not b["cho_phep"]]
         en_posts = sorted(p["path"] for p in crawl_run["pages"].values()
-                          if loai_trang(p["path"]) == "Bài blog" and ngon_ngu(p["path"]) == "en" and is_indexable(p))
+                          if loai_trang(p["path"], rec=p) == "Bài blog" and ngon_ngu(p["path"]) == "en" and is_indexable(p))
         stamp = datetime.fromisoformat(crawl_run["started"]).strftime("%d/%m")
         out["chi_tiet"]["quet"] = f"#{crawl_run['id']} ({stamp})"
 
@@ -656,12 +653,11 @@ def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_
             "note": f"Công cụ {stamp}: {len(en_posts)} bài blog EN",
         }
 
-        # Kiểm tra Blog E-E-A-T (bỏ qua trang danh mục blog có CollectionPage)
+        # Kiểm tra Blog E-E-A-T (tự động loại trừ trang danh mục CollectionPage nhờ loai_trang)
         blog_pages = [
             p for p in crawl_run["pages"].values()
             if is_indexable(p)
-            and loai_trang(p.get("path", "")) == "Bài blog"
-            and "CollectionPage" not in set(p.get("schema_types") or [])
+            and loai_trang(p.get("path", ""), rec=p) == "Bài blog"
             and (bao_gom_en or ngon_ngu(p.get("path", "")) == "vi")
         ]
         blog_eeat_ok = 0

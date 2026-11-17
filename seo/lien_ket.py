@@ -100,9 +100,10 @@ def metrics(run):
         idx = not p.get("noindex")
         v_nd, v_phu, v_menu = (len(vao[u][k]) for k in ("noi_dung", "phu", "menu"))
         r_nd, r_phu = len(ra[u]["noi_dung"]), len(ra[u]["phu"])
-        mo_coi = idx and loai_trang(u) != "Trang chủ" and v_nd + v_phu == 0
+        loai_u = loai_trang(u, rec=p)
+        mo_coi = idx and loai_u != "Trang chủ" and v_nd + v_phu == 0
         cut = idx and r_nd + r_phu == 0
-        rows.append({"url": u, "path": p.get("path") or u, "loai": loai_trang(u), "lang": ngon_ngu(u), "index": idx,
+        rows.append({"url": u, "path": p.get("path") or u, "loai": loai_u, "lang": ngon_ngu(u), "index": idx,
                      "suc_manh": pr.get(u, 0), "vao_nd": v_nd, "vao_phu": v_phu, "vao_menu": v_menu,
                      "vao_tong": len(set().union(*vao[u].values())) if vao[u] else 0,
                      "ra_nd": r_nd, "ra_tong": len(set().union(*ra[u].values())) if ra[u] else 0,

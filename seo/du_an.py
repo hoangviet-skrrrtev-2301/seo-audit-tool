@@ -171,7 +171,7 @@ def _cap_nhat_bien_duong_dan(d_dir: Path, cfg_path: Path, rep_dir: Path):
     config.CONFIG_PATH = cfg_path
     config.REPORT_DIR = rep_dir
 
-    from . import cai_dat, core, excel, geo, store, tu_dong
+    from . import cai_dat, core, excel, geo, phan_loai, store, tu_dong
     store.DATA_DIR = d_dir
     store.DB_PATH = d_dir / "seo.db"
     cai_dat.DATA_DIR = d_dir
@@ -184,6 +184,7 @@ def _cap_nhat_bien_duong_dan(d_dir: Path, cfg_path: Path, rep_dir: Path):
     tu_dong.DATA_DIR = d_dir
     tu_dong.STATE = d_dir / "tu-dong.json"
     tu_dong.LOG = d_dir / "tu-dong.jsonl"
+    phan_loai.xoa_bo_nho_dem()
 
 
 def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
