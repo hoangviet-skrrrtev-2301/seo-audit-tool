@@ -95,7 +95,7 @@ google:
   ga4_property_id: ""             # điền trên giao diện (dãy số Property ID của GA4)
   su_kien_chinh_ga4: "cta_click"  # tên sự kiện chuyển đổi chính trong GA4 (VD: cta_click, purchase, generate_lead)
   tu_khoa_thuong_hieu: ''         # regex từ khoá thương hiệu (VD: 'tencongty|ten\s*cong\s*ty')
-  nguon_ai: 'chatgpt|openai|perplexity|gemini|bard|copilot|claude|deepseek|you\.com|meta\.ai|grok|mistral'
+  nguon_ai: 'chatgpt|openai|perplexity|gemini|bard|copilot|edgeservices|claude|deepseek|you\.com|meta\.ai|grok|mistral|poe\.com|phind'
   bo_qua_chua_hien_thi: '/(chinh-sach|policies|lien-he|contact|chu-de|topics|knowledge|kien-thuc)/'
   kiem_index: sitemap
 

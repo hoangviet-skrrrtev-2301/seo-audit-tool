@@ -120,8 +120,11 @@ _KB = {
                       "Trang https tải file qua http:// (mixed content) – trình duyệt có thể chặn file và báo không an toàn.",
                       "Đổi đường dẫn file sang https://."),
     "llms-thieu": ("Technical", "Tài nguyên & bảo mật", "Không tải được llms.txt",
-                   "llms.txt giúp công cụ AI hiểu site (phục vụ GEO).",
-                   "Kiểm tra /llms.txt còn hoạt động."),
+                   "llms.txt giúp các mô hình AI (ChatGPT, Claude, Perplexity…) hiểu nhanh cấu trúc và thực thể website (phục vụ GEO).",
+                   "Kiểm tra /llms.txt trên trình duyệt hoặc dùng mẫu tự động ở mục Search Console & GA4 › GEO tháng để tạo file /llms.txt."),
+    "robots-chan-ai-bot": ("Technical", "Index & crawl", "robots.txt chặn trình thu thập của công cụ AI",
+                           "robots.txt đang có quy tắc Disallow chặn các bot tìm kiếm AI (như OAI-SearchBot, GPTBot, PerplexityBot, ClaudeBot, Google-Extended), khiến website khó được trích dẫn trong câu trả lời của AI.",
+                           "Xem chi tiết bot nào đang bị chặn tại mục Search Console & GA4 › GEO tháng và gỡ dòng Disallow tương ứng trong /robots.txt nếu muốn mở cho AI trích dẫn."),
     # ---------- Technical › Tốc độ
     "tai-cham": ("Technical", "Tốc độ", "Máy chủ phản hồi chậm",
                  "Thời gian máy chủ trả trang > 3 giây khi quét – ảnh hưởng LCP và trải nghiệm.",

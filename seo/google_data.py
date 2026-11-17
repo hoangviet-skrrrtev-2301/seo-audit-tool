@@ -58,7 +58,7 @@ MAC_DINH = {
     "luot_hien_thi_toi_thieu": 20,
     # Mẫu regex từ khoá thương hiệu (khai báo riêng theo từng dự án trong cau-hinh.yaml)
     "tu_khoa_thuong_hieu": "",
-    "nguon_ai": r"chatgpt|openai|perplexity|gemini|bard|copilot|claude|deepseek|you\.com|meta\.ai|grok|mistral",
+    "nguon_ai": r"chatgpt|openai|perplexity|gemini|bard|copilot|edgeservices|claude|deepseek|you\.com|meta\.ai|grok|mistral|poe\.com|phind",
     "kiem_index": "trang_chinh",
     "su_kien_chinh": "cta_click",          # sự kiện chính GA4 – chỉ số chính nhóm URL theo trang bấm
     # trang ít ai tìm (chính sách, liên hệ, chuyên mục) → không báo "chưa có lượt hiển thị"

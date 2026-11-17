@@ -3803,8 +3803,10 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
                 st.markdown("**Nội dung `/llms.txt` hiện tại trên website**")
                 if ai_f.get("llms_text"):
                     st.code(ai_f["llms_text"], language="markdown")
+                elif ai_f.get("co_llms"):
+                    st.info("Website đã có `/llms.txt` hoạt động (bản quét trước chưa lưu toàn văn nội dung – bấm nút **Kiểm tra trực tiếp** ở trên hoặc từ bản quét sáng mai sẽ hiển thị đầy đủ tại đây).")
                 else:
-                    st.info("Chưa tải nội dung `/llms.txt` (bấm nút *Kiểm tra trực tiếp* ở trên, hoặc website chưa có file này).")
+                    st.warning("Website hiện chưa có `/llms.txt` (hoặc chưa kiểm tra). Bạn có thể tải bản mẫu tự động bên phải để đưa lên thư mục gốc của website.")
             with c_llms2:
                 st.markdown("**Bản mẫu `/llms.txt` tự động từ dữ liệu quét của dự án**")
                 mau_llms = geo.tao_mau_llms_txt(cfg, crawl_run=_c_run_gsc)

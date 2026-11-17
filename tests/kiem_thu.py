@@ -104,6 +104,9 @@ expect(not robots_allows(rt, "/wp-admin/x"), "chặn /wp-admin/")
 expect(robots_allows(rt, "/wp-admin/admin-ajax.php"), "quy tắc dài hơn thắng (Allow admin-ajax)")
 expect(not robots_allows(rt, "/blog/?s=abc"), "wildcard /*?s=")
 expect(not robots_allows(rt, "/an/trang/"), "chặn /an/")
+run_ai_block = make_run([page("/")], robots_text="User-agent: PerplexityBot\nDisallow: /\nSitemap: https://example.com/sitemap_index.xml\n")
+expect(("/robots.txt", "robots-chan-ai-bot") in codes(run_checks(run_ai_block, cfg)),
+       "quét hằng ngày phát hiện robots.txt chặn trình thu thập AI (robots-chan-ai-bot)")
 
 print("So sánh 2 lần quét:")
 old = make_run([page("/"), page("/a/"), page("/b/"), page("/lp-khuyen-mai/", noindex=True, in_sitemap=False)])

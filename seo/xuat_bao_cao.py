@@ -36,6 +36,7 @@ CAC_PHAN_GHEP = {
     "nhom_url": "Nhóm URL theo dõi",
     "website": "Sức khoẻ kỹ thuật & Vấn đề Website",
     "toc_do": "Tốc độ Core Web Vitals",
+    "geo": "Kiểm toán & Tối ưu GEO (AI Search)",
     "nhat_ky": "Nhật ký tối ưu SEO & Hiệu quả Trước/Sau",
 }
 
@@ -262,6 +263,21 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
         moi_df = pd.DataFrame([{"Mức độ": t["muc_do"], "Vấn đề mới": t["ten"], "Số URL": len(t["urls"]), "URL": ", ".join(t["urls"][:6])} for t in q.get("moi", [])])
         sections.append(f'<div class="sec"><h2>Quét kỹ thuật Website</h2>{q_cards}<h3>Vấn đề mới phát sinh</h3>{_df_to_html_table(moi_df)}</div>')
 
+    if loai == "thang" and d.get("geo"):
+        gm = d["geo"]
+        geo_cards = f"""
+        <div class="cards">
+          <div class="card"><div class="lbl">Điểm sẵn sàng GEO</div><div class="val">{_esc(gm.get('geoScore', '–'))}/100</div></div>
+          <div class="card"><div class="lbl">Phiên từ công cụ AI (GA4)</div><div class="val">{_fmt_num(gm.get('aiVisits'))}</div></div>
+          <div class="card"><div class="lbl">Nhấp Google (GSC)</div><div class="val">{_fmt_num(gm.get('gscClicks'))}</div></div>
+        </div>
+        """
+        gv_html = ""
+        if d.get("geo_viec"):
+            gv_df = pd.DataFrame([{"Mức độ": v["muc_do"], "URL": v["url"], "Vấn đề": v["van_de"], "Việc cần làm": v["hanh_dong"]} for v in d["geo_viec"]])
+            gv_html = f"<h3>Việc cần làm tối ưu GEO</h3>{_df_to_html_table(gv_df)}"
+        sections.append(f'<div class="sec"><h2>Kiểm toán & Số liệu GEO tháng</h2>{geo_cards}{gv_html}</div>')
+
     return _wrap_html_doc(
         title=f"Báo cáo SEO {loai_ten} ({ky_str}) – {site_name}",
         subtitle=f"Tóm tắt: {rep.get('tom_tat') or ''}",
@@ -301,6 +317,8 @@ def bao_cao_ky_sang_excel(rep: dict) -> bytes:
         if q.get("moi"):
             pd.DataFrame([{"Mức độ": t["muc_do"], "Loại vấn đề": t["ten"], "Số URL": len(t["urls"]), "URL": ", ".join(t["urls"])}
                           for t in q["moi"]]).to_excel(writer, sheet_name="Van_De_Moi", index=False)
+        if d.get("geo"):
+            pd.DataFrame([d["geo"]]).to_excel(writer, sheet_name="GEO_Thang", index=False)
     return buf.getvalue()
 
 
@@ -512,6 +530,29 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
             html_sections.append(f'<div class="sec"><h2>Tốc độ Core Web Vitals ({len(df_cwv)} lượt đo)</h2>{_df_to_html_table(df_cwv, 30)}</div>')
             if not df_cwv.empty:
                 excel_sheets["Toc_Do_CWV"] = df_cwv
+
+    # 8b. Kiểm toán & Tối ưu GEO (AI Search)
+    if "geo" in cac_phan:
+        from . import geo as geo_mod
+        m_str = f"{cur_range[1].year}-{cur_range[1].month:02d}"
+        gd_ghep = geo_mod.phan_tich_geo(cfg, month=m_str, crawl_run=latest_run)
+        gm_m = gd_ghep.get("metrics") or {}
+        geo_cards_h = f"""
+        <div class="cards">
+          <div class="card"><div class="lbl">Điểm sẵn sàng GEO</div><div class="val">{_esc(gm_m.get('geoScore', '–'))}/100</div></div>
+          <div class="card"><div class="lbl">Phiên từ công cụ AI (GA4)</div><div class="val">{_fmt_num(gm_m.get('aiVisits'))}</div></div>
+          <div class="card"><div class="lbl">Lượt nhấp Google (GSC)</div><div class="val">{_fmt_num(gm_m.get('gscClicks'))}</div></div>
+        </div>
+        """
+        df_geo_ck = pd.DataFrame([{
+            "Hạng mục GEO": r["hang_muc"],
+            "Trạng thái": {"done": "Đạt chuẩn", "part": "Cần tối ưu", "todo": "Chưa đạt"}.get(r["trang_thai"], r["trang_thai"]),
+            "Hiện trạng": r["hien_trang"],
+            "Hướng dẫn tối ưu": r["goi_y"],
+        } for r in gd_ghep.get("checklist_rows", [])])
+        html_sections.append(f'<div class="sec"><h2>Kiểm toán & Tối ưu GEO (AI Search)</h2>{geo_cards_h}{_df_to_html_table(df_geo_ck, 20)}</div>')
+        if not df_geo_ck.empty:
+            excel_sheets["Kiem_Toan_GEO"] = df_geo_ck
 
     # 9. Nhật ký tối ưu SEO
     if "nhat_ky" in cac_phan or "nhat_ky_seo" in cac_phan:

@@ -115,10 +115,19 @@ def run(jobs=None, today=None, log=print):
                                    f"vị trí {c['position']:.1f} · {len(an['issues'])} việc cần làm",
                            chi_tiet=[f"{i['url']} – {i['mo_ta']}" for i in an["issues"] if i["muc_do"] != "thong_tin"][:20],
                            excel=str(export_google(data, an, irun["data"] if irun else None, ii)))
-                if job == "thang":            # số liệu GEO tháng trước cho checklist trên claude.ai
+                if job == "thang":            # kiểm toán & số liệu GEO tháng trước (độc lập)
                     from . import geo
-                    gfile = geo.save(geo.month_metrics(cfg, month))
-                    rec["tom_tat"] += f" · số liệu GEO lưu {gfile.name}"
+                    gm_data = geo.month_metrics(cfg, month)
+                    gfile = geo.save(gm_data)
+                    geo_loi = sum(1 for v in gm_data.get("viec_can_lam", []) if v.get("muc_do") == "loi")
+                    geo_cb = sum(1 for v in gm_data.get("viec_can_lam", []) if v.get("muc_do") == "canh_bao")
+                    rec["loi"] += geo_loi
+                    rec["canh_bao"] += geo_cb
+                    rec["tom_tat"] += (f" · GEO {gm_data['metrics'].get('geoScore', '–')}/100đ "
+                                       f"({len(gm_data.get('viec_can_lam', []))} việc tối ưu, lưu {gfile.name})")
+                    for v in gm_data.get("viec_can_lam", [])[:5]:
+                        if v.get("muc_do") in ("loi", "canh_bao") and len(rec["chi_tiet"]) < 25:
+                            rec["chi_tiet"].append(f"[GEO] {v['url']} – {v['van_de']}")
             elif job == "url_moi":
                 from . import url_moi
                 from .core import latest_full_crawl

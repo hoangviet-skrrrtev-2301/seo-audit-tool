@@ -396,6 +396,12 @@ def run_checks(run, cfg):
             for p in cfg["trang_chinh"]:
                 if not robots_allows(rt, p):
                     add(p, LOI, "Index", "robots-chan", "Trang chính bị robots.txt chặn")
+            from .geo import kiem_tra_robots_ai
+            blocked_ai = [b["bot"] for b in kiem_tra_robots_ai(rt) if not b["cho_phep"]]
+            if blocked_ai:
+                add("/robots.txt", CANH_BAO, "GEO", "robots-chan-ai-bot",
+                    f"robots.txt đang chặn trình thu thập của công cụ AI ({', '.join(blocked_ai)})",
+                    "Mở quyền truy cập cho các AI Bot tìm kiếm nếu muốn bài viết được ChatGPT, Perplexity, Claude, Gemini trích dẫn")
         if run.get("llms_text") is None:
             add("/llms.txt", CANH_BAO, "GEO", "llms-thieu", "Không tải được llms.txt")
 

@@ -15,7 +15,7 @@ Hoàn toàn độc lập, hoạt động cho mọi dự án website trên công 
 import calendar
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 
 import requests
@@ -139,10 +139,12 @@ def _cache_ai_files_path():
     return GEO_DIR / "ai-files-cache.json"
 
 
-def doc_cache_ai_files(crawl_run=None) -> dict:
-    """Lấy nội dung `robots_text` và `llms_text` từ bản quét gần nhất hoặc từ bộ nhớ đệm kiểm tra trực tiếp."""
+def doc_cache_ai_files(crawl_run=None, base: str = "") -> dict:
+    """Lấy nội dung `robots_text` và `llms_text` mới nhất từ bản quét hoặc từ bộ nhớ đệm kiểm tra trực tiếp."""
     out = {"robots_text": None, "llms_text": None, "co_robots": False, "co_llms": False, "nguon": ""}
+    run_time = ""
     if crawl_run:
+        run_time = str(crawl_run.get("started") or "")
         meta = crawl_run.get("meta") or {}
         out["co_robots"] = bool(meta.get("co_robots") or crawl_run.get("robots_text") is not None)
         out["co_llms"] = bool(meta.get("co_llms") or crawl_run.get("llms_text") is not None)
@@ -156,15 +158,24 @@ def doc_cache_ai_files(crawl_run=None) -> dict:
     if cache_p.exists():
         try:
             c = json.loads(cache_p.read_text(encoding="utf-8"))
-            if c.get("robots_text") is not None and out["robots_text"] is None:
-                out["robots_text"] = c["robots_text"]
-                out["co_robots"] = bool(c.get("robots_status") == 200)
-                out["nguon"] = f"kiểm tra trực tiếp ({c.get('kiem_luc', '')[:16].replace('T', ' ')})"
-            if c.get("llms_text") is not None and out["llms_text"] is None:
-                out["llms_text"] = c["llms_text"]
-                out["co_llms"] = bool(c.get("llms_status") == 200)
-                out["nguon"] = f"kiểm tra trực tiếp ({c.get('kiem_luc', '')[:16].replace('T', ' ')})"
-            out["kiem_luc"] = c.get("kiem_luc")
+            c_base = (c.get("base") or "").rstrip("/")
+            target_base = (base or (crawl_run or {}).get("base") or "").rstrip("/")
+            if not target_base or not c_base or c_base == target_base:
+                c_time = str(c.get("kiem_luc") or "")
+                prefer_cache = bool(c_time and (not run_time or c_time >= run_time))
+                if c.get("robots_text") is not None and (out["robots_text"] is None or prefer_cache):
+                    out["robots_text"] = c["robots_text"]
+                    out["co_robots"] = bool(c.get("robots_status") == 200)
+                    out["nguon"] = f"kiểm tra trực tiếp ({c_time[:16].replace('T', ' ')})"
+                if (c.get("llms_status") is not None and prefer_cache) or (c.get("llms_text") is not None and out["llms_text"] is None):
+                    if c.get("llms_status") == 200 and c.get("llms_text") is not None:
+                        out["llms_text"] = c["llms_text"]
+                        out["co_llms"] = True
+                    elif prefer_cache and c.get("llms_status") not in (None, 0, 200):
+                        out["llms_text"] = None
+                        out["co_llms"] = False
+                    out["nguon"] = f"kiểm tra trực tiếp ({c_time[:16].replace('T', ' ')})"
+                out["kiem_luc"] = c_time
         except (OSError, ValueError):
             pass
     return out
@@ -440,8 +451,13 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
             lines.append(f"- [{t}]({url_full})" + (f": {desc}" if desc else ""))
         lines.append("")
 
-    # Nhóm Bài viết hướng dẫn & Kiến thức chuyên môn (Blog VI)
-    blog_vi = [r for p, r in sorted(by_path.items()) if loai_trang(p) == "Bài blog" and ngon_ngu(p) == "vi"]
+    # Nhóm Bài viết hướng dẫn & Kiến thức chuyên môn (Blog VI – loại trừ trang danh mục CollectionPage)
+    blog_vi = [
+        r for p, r in sorted(by_path.items())
+        if loai_trang(p) == "Bài blog"
+        and ngon_ngu(p) == "vi"
+        and "CollectionPage" not in set(r.get("schema_types") or [])
+    ]
     if blog_vi:
         lines.append("## Bài viết Hướng dẫn & Kiến thức chuyên môn")
         lines.append("")
@@ -453,8 +469,13 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
             lines.append(f"- [{t}]({url_full})" + (f": {desc}" if desc else ""))
         lines.append("")
 
-    # Nhóm Tiếng Anh (nếu có)
-    en_pages = [r for p, r in sorted(by_path.items()) if ngon_ngu(p) == "en" and loai_trang(p) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Bài blog")]
+    # Nhóm Tiếng Anh (nếu có – loại trừ trang danh mục CollectionPage)
+    en_pages = [
+        r for p, r in sorted(by_path.items())
+        if ngon_ngu(p) == "en"
+        and loai_trang(p) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Bài blog")
+        and not (loai_trang(p) == "Bài blog" and "CollectionPage" in set(r.get("schema_types") or []))
+    ]
     if en_pages:
         lines.append("## English Pages & Resources")
         lines.append("")
@@ -502,8 +523,7 @@ def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_
     # ---- 1. Số liệu Search Console & GA4 (Khách từ công cụ AI theo nguồn + trang đích)
     if last and a <= last:
         d_end = min(b, last)
-        # So sánh với tháng liền trước
-        prev_m_end = a - timedelta(days=1) if False else date(a.year - 1, 12, 31) if a.month == 1 else date(a.year, a.month - 1, calendar.monthrange(a.year, a.month - 1)[1])
+        prev_m_end = a - timedelta(days=1)
         prev_m_start = prev_m_end.replace(day=1)
         d = build_data(cfg, (a, d_end), prev=(prev_m_start, prev_m_end))
         t = d["gsc"]["cur"]["tong"][0]
@@ -562,7 +582,7 @@ def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_
         runs = [r for r in store.list_runs("live", limit=50) if r["mode"] == "full"]
         crawl_run = store.get_run(runs[0]["id"]) if runs else None
 
-    ai_files = doc_cache_ai_files(crawl_run)
+    ai_files = doc_cache_ai_files(crawl_run, base=site_base(cfg, "live"))
     out["chi_tiet"]["ai_files"] = ai_files
     if ai_files.get("robots_text") is not None:
         out["ai_bots"] = kiem_tra_robots_ai(ai_files["robots_text"])

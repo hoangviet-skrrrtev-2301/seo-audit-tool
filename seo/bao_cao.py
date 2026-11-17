@@ -362,6 +362,9 @@ def _viec_nen_lam(d):
                 add("canh_bao", f"Nhóm \"{gr['ten']}\" – {a['url']}: {a['mo_ta']}")
     for p in ((d.get("toc_do") or {}).get("trang_kem") or [])[:3]:
         add("canh_bao", f"Tốc độ Kém: {p} – xem gợi ý ở Tốc độ, sửa xong đo lại trang đó")
+    for gv in (d.get("geo_viec") or [])[:4]:
+        if gv.get("muc_do") in ("loi", "canh_bao") and _lang(gv.get("url", "/")) == "VI":
+            add(gv["muc_do"], f"[GEO] {gv['url']}: {gv['van_de']}", gv.get("hanh_dong", ""))
     for k in [k for k in g.get("co_hoi", []) if _lang(k["trang"]) == "VI"][:3]:
         add("thong_tin", f"Cơ hội lên top 10: \"{k['tu_khoa']}\" (vị trí {k['position']:.1f}) – {k['trang']}",
             "Bổ sung nội dung đúng ý tìm kiếm + thêm link nội bộ có chữ neo là từ khoá")
@@ -428,9 +431,12 @@ def tao_ky(loai, a, cfg=None, last=None, bo_qua_rong=False):
     if loai == "thang":
         try:
             from . import geo
-            d["geo"] = geo.month_metrics(cfg, f"{a:%Y-%m}").get("metrics")
+            gm_rep = geo.month_metrics(cfg, f"{a:%Y-%m}")
+            d["geo"] = gm_rep.get("metrics")
+            d["geo_viec"] = (gm_rep.get("viec_can_lam") or [])[:10]
         except Exception:  # noqa: BLE001
             d["geo"] = None
+            d["geo_viec"] = []
     if bo_qua_rong and not d["quet"] and not ((d["google"] or {}).get("tong", {}).get("cur", {}).get("impressions")):
         return None, ""
     d["viec"] = _viec_nen_lam(d)
