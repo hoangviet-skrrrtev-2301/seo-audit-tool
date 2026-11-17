@@ -129,8 +129,8 @@ expect(vs.get(("/blog/bai-viet/", "vien-thieu-en")) == "thong_tin" and vs.get(("
        "thiếu bản EN: bài blog = ghi nhận, trang thường = cảnh báo")
 expect(vs.get(("/en/only/", "vien-thieu-vi")) == "thong_tin", "trang EN chưa có bản VI")
 
-print("GEO hằng tháng:")
-from seo.geo import merge_plan  # noqa: E402
+print("GEO hằng tháng & Kiểm toán GEO độc lập:")
+from seo.geo import cham_trang_geo, kiem_tra_robots_ai, merge_plan, phan_tich_geo, tao_mau_llms_txt  # noqa: E402
 
 tool = {"metrics": {"gscClicks": 38, "aiVisits": 0, "geoScore": 90},
         "items": {"ga4": {"s": "done", "note": "x"}, "schema": {"s": "done", "note": "y"}, "llms": {"s": "part", "note": "z"},
@@ -142,6 +142,54 @@ expect(fill["metrics"] == {"gscClicks": 38, "aiVisits": 0}, "chỉ điền ô s�
 expect(set(fill["items"]) == {"ga4", "moi"}, "chỉ điền việc còn 'todo' chưa ghi chú / việc chưa có")
 expect(len(ask) == 2 and any("geoScore" in a for a in ask) and any("llms" in a for a in ask),
        "ô đã có giá trị khác (geoScore 88 ≠ 90, llms done ≠ part) → phải hỏi, không ghi đè")
+
+# Kiểm thử trình phân tích AI Bots trong robots.txt
+rb_ai = kiem_tra_robots_ai("User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nAllow: /\n")
+by_bot = {r["bot"]: r["cho_phep"] for r in rb_ai}
+expect(by_bot["GPTBot"] is False and by_bot["PerplexityBot"] is True and by_bot["OAI-SearchBot"] is True,
+       "phân tích robots.txt cho AI Bots: phát hiện chính xác GPTBot bị chặn, các AI Bot khác được phép")
+
+# Kiểm thử chấm điểm GEO từng trang & sinh gợi ý tối ưu độc lập
+p_good = {
+    "path": "/blog/huong-dan-toi-uu-geo/",
+    "status": 200, "noindex": False, "title": "Hướng dẫn tối ưu GEO toàn diện cho Website",
+    "h1": ["Hướng dẫn tối ưu GEO toàn diện cho Website"],
+    "h2_count": 4, "so_tu": 650,
+    "mo_bai": ("Hướng dẫn tối ưu GEO toàn diện cho Website giúp thương hiệu và nội dung của bạn xuất hiện nổi bật, "
+               "được trích dẫn trực tiếp trên ChatGPT Search, Perplexity, Google AI Overviews và Claude AI một cách "
+               "chính xác, bền vững thông qua cấu trúc dữ liệu chuẩn và nội dung giàu thông tin thực tế."),
+    "meta_description": "Cẩm nang hướng dẫn tối ưu GEO (Generative Engine Optimization) giúp website được trích dẫn trực tiếp trên các công cụ tìm kiếm AI.",
+    "schema_types": ["BlogPosting", "BreadcrumbList"],
+    "schema": [{"@type": "BlogPosting", "headline": "Hướng dẫn GEO", "datePublished": "2026-10-01", "dateModified": "2026-11-01", "author": {"@type": "Person", "name": "Chuyên gia"}}],
+}
+p_weak = {
+    "path": "/blog/bai-chua-toi-uu/",
+    "status": 200, "noindex": False, "title": "Bài viết ngắn",
+    "h1": ["Cách tăng chuyển đổi tự nhiên"],
+    "h2_count": 0, "so_tu": 120,
+    "mo_bai": "Chào mừng bạn.",
+    "meta_description": "",
+    "schema_types": [],
+    "schema": [],
+}
+sc_good = cham_trang_geo(p_good, lk_row={"mo_coi": False, "trang_cut": False}, cfg=cfg)
+sc_weak = cham_trang_geo(p_weak, lk_row={"mo_coi": True, "trang_cut": True}, cfg=cfg)
+expect(sc_good["diem"] == 100 and not sc_good["goi_y"], "trang chuẩn GEO đạt 100/100 điểm và không báo nhầm")
+expect(sc_weak["diem"] < 50 and len(sc_weak["goi_y"]) >= 4 and not any("title" in g.lower() and "đổi" in g.lower() for g in sc_weak["goi_y"]),
+       "trang thiếu mở bài, thiếu H2, thiếu Schema, mồ côi → điểm thấp + gợi ý tối ưu cụ thể (giữ nguyên Title SEO)")
+
+fake_geo_run = {
+    "id": 99, "site": "live", "base": B, "mode": "full", "started": "2026-11-15T08:30:00", "finished": "2026-11-15T08:35:00",
+    "meta": {"co_llms": False, "co_robots": True, "robots_text": "User-agent: GPTBot\nDisallow: /\n"},
+    "pages": {f"{B}/blog/huong-dan-toi-uu-geo/": p_good, f"{B}/blog/bai-chua-toi-uu/": p_weak},
+    "issues": [],
+}
+geo_res = phan_tich_geo(cfg, month="2026-11", crawl_run=fake_geo_run)
+expect(len(geo_res["checklist_rows"]) == 8 and len(geo_res["rows_trang"]) == 2 and len(geo_res["viec_can_lam"]) >= 2,
+       "phan_tich_geo độc lập: trả đủ 8 hạng mục checklist, bảng điểm từng trang và danh sách việc cần làm")
+llms_draft = tao_mau_llms_txt(cfg, crawl_run=fake_geo_run)
+expect("# " in llms_draft and "/blog/huong-dan-toi-uu-geo/" in llms_draft,
+       "tự động sinh bản mẫu /llms.txt chuẩn Markdown từ dữ liệu quét thực tế của dự án")
 
 if __name__ == "__main__":
     print(f"\n{'TẤT CẢ ĐẠT' if not failures else f'{failures} MỤC KHÔNG ĐẠT'}")

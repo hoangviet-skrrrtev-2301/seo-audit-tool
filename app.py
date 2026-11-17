@@ -3618,34 +3618,205 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
             st.info("Chưa có URL mới. Lần chạy tự động đầu tiên chỉ ghi nhận các URL đang có; "
                     "từ lần sau, bài / trang mới thêm vào sitemap sẽ hiện ở đây.")
     if gsc_idx == 8:
-        huong_dan("Số liệu cho **checklist GEO hằng tháng** trên claude.ai. Công cụ tính từ dữ liệu đã lưu (Search Console, "
-                   "GA4, lần quét gần nhất, kiểm tra index). Muốn ghi vào checklist: nói với Claude "
-                   "**\"cập nhật checklist GEO tháng …\"** – Claude chỉ điền ô còn trống, ô đã có số khác thì hỏi trước. "
-                   "Lịch tự động lưu số liệu tháng trước vào ngày 3 hằng tháng.")
+        huong_dan(
+            "**Kiểm toán & Tối ưu GEO (Generative Engine Optimization)** độc lập ngay trên công cụ:\n\n"
+            "- Tự động chấm điểm khả năng website được các công cụ AI (**ChatGPT Search**, **Perplexity**, **Google AI Overviews / Gemini**, **Claude**, **Copilot**…) thu thập, hiểu thực thể và trích dẫn nguồn.\n"
+            "- Kiểm tra **8 hạng mục GEO cấp Website** (`/llms.txt`, quyền truy cập AI Bots trong `/robots.txt`, thực thể Schema JSON-LD, tín hiệu E-E-A-T ngày cập nhật/tác giả, mở bài trả lời trực tiếp, cấu trúc H1/H2, độ phủ Index thật, ngữ cảnh liên kết nội bộ).\n"
+            "- Chấm **Điểm sẵn sàng GEO (0–100) cho từng trang** kèm danh sách **Việc cần làm để tối ưu GEO** cụ thể.\n"
+            "- Hỗ trợ kiểm tra trực tiếp `/llms.txt` & `/robots.txt` và **tự động sinh bản mẫu `/llms.txt`** chuẩn Markdown cho bất kỳ dự án website nào."
+        )
         months_g = []
         y_, m_ = last.year, last.month
         for _ in range(6):
             months_g.append(f"{y_}-{m_:02d}")
             y_, m_ = (y_ - 1, 12) if m_ == 1 else (y_, m_ - 1)
-        mg = st.selectbox("Tháng", months_g, index=1 if len(months_g) > 1 else 0, key="geo-month")
-        gd = geo.month_metrics(cfg, mg)
+        gc1, gc2 = st.columns([2.2, 2.8], vertical_alignment="center")
+        mg = gc1.selectbox("Tháng phân tích", months_g, index=0, key="geo-month")
+        geo_en = gc2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="geo-inc-en")
+        gd = geo.phan_tich_geo(cfg, month=mg, crawl_run=_c_run_gsc, bao_gom_en=geo_en)
         if gd["ghi_chu_ky"]:
             st.caption(f"⚠️ {gd['ghi_chu_ky']}")
         ct = gd["chi_tiet"]
-        gm = st.columns(4)
-        gm[0].metric("Lượt nhấp Google (gscClicks)", gd["metrics"].get("gscClicks", "–"))
-        gm[1].metric("Lượt hiển thị", (ct.get("gsc") or {}).get("impressions", "–"))
-        gm[2].metric("Phiên từ công cụ AI (aiVisits)", gd["metrics"].get("aiVisits", "–"))
-        gm[3].metric("Phiên từ Google (GA4)", ct.get("organic", "–"))
+        gsc_ct = ct.get("gsc") or {}
+        gm = st.columns(5)
+        geo_sc = gd["metrics"].get("geoScore")
+        gm[0].metric(
+            "Điểm sẵn sàng GEO",
+            f"{geo_sc}/100" if geo_sc is not None else "–",
+            delta=f"{ct.get('so_trang_tot', 0)}/{ct.get('tong_trang_geo', 0)} trang đạt Tốt" if ct.get("tong_trang_geo") else None,
+            delta_color="off",
+            help="Điểm trung bình toàn site (0–100) chấm trên 5 trụ cột: Mở bài trả lời trực tiếp (25đ) · Cấu trúc H1/H2 (20đ) · Thực thể Schema JSON-LD (25đ) · Meta Description (15đ) · Liên kết nội bộ (15đ).",
+        )
+        gm[1].metric(
+            "Phiên từ công cụ AI (GA4)",
+            gd["metrics"].get("aiVisits", "–"),
+            delta=doi(gd["metrics"].get("aiVisits"), ct.get("ai_visits_truoc")),
+            help="Nguồn: GA4. Số phiên truy cập từ ChatGPT, Perplexity, Gemini, Claude, Copilot, DeepSeek, Grok…",
+        )
+        gm[2].metric(
+            "Phiên từ Google (GA4)",
+            ct.get("organic", "–"),
+            help="Nguồn: GA4. Phiên truy cập kênh Organic Search trong tháng.",
+        )
+        gm[3].metric(
+            "Lượt nhấp Google (GSC)",
+            gd["metrics"].get("gscClicks", "–"),
+            delta=doi(gsc_ct.get("clicks"), gsc_ct.get("clicks_truoc")) if gsc_ct.get("clicks_truoc") else None,
+            help="Nguồn: Search Console.",
+        )
+        gm[4].metric(
+            "Lượt hiển thị (GSC)",
+            gsc_ct.get("impressions", "–"),
+            delta=doi(gsc_ct.get("impressions"), gsc_ct.get("impressions_truoc")) if gsc_ct.get("impressions_truoc") else None,
+            help="Nguồn: Search Console.",
+        )
+
         if ct.get("ai_nguon"):
-            st.markdown("**Nguồn AI:** " + " · ".join(f"{k} {v}" for k, v in sorted(ct["ai_nguon"].items(), key=lambda x: -x[1])))
-        st.markdown("**Đề xuất cho các việc trong checklist** (trạng thái hiện tại của site)")
-        show_table(pd.DataFrame([{"Việc": k, "Trạng thái": {"done": "✅ xong", "part": "🟡 một phần", "todo": "⚪ chưa"}.get(v["s"], v["s"]),
-                                  "Ghi chú": v["note"]} for k, v in gd["items"].items()]), "geo-items", hint=False)
-        st.caption("Ghi chú gợi ý cho ô notes: " + gd["notes_goi_y"])
-        if st.button("Lưu số liệu tháng này", help="Lưu vào du-lieu/geo/ để Claude đọc khi cập nhật checklist"):
-            st.toast(f"Đã lưu {geo.save(gd).name}")
-        st.markdown(f"[Mở checklist GEO trên claude.ai]({geo.CHECKLIST_URL})")
+            st.markdown("**Phân bổ lưu lượng theo công cụ AI (GA4):** " + " · ".join(
+                f"**{k}**: {v} phiên" for k, v in sorted(ct["ai_nguon"].items(), key=lambda x: -x[1])
+            ))
+        if gd.get("ai_trang"):
+            st.markdown(f"**Trang đích nhận khách từ công cụ AI ({len(gd['ai_trang'])} trang)**")
+            show_table(pd.DataFrame(gd["ai_trang"]), "geo-ai-pages", hint=False)
+
+        # ---- 1. Việc cần làm để tối ưu GEO
+        tieu_de(f"Việc cần làm để tối ưu GEO ({len(gd['viec_can_lam'])})", sub=True,
+                tom_tat="Các hạng mục kỹ thuật cấp site và các trang cần cải thiện để công cụ AI dễ thu thập & trích dẫn hơn.")
+        if not gd["viec_can_lam"]:
+            st.success("Website và các trang đang xét đã đạt chuẩn tối ưu GEO trên toàn bộ 8 hạng mục kiểm tra.")
+        else:
+            show_table(
+                pd.DataFrame([{
+                    "Mức độ": MUC_DO_TEN.get(v["muc_do"], v["muc_do"]),
+                    "Hạng mục": v["hang_muc"],
+                    "URL": v["url"],
+                    "Hiện trạng / Vấn đề": v["van_de"],
+                    "Việc cần làm để tối ưu GEO": v["hanh_dong"],
+                } for v in gd["viec_can_lam"]]),
+                "geo-todo-tbl",
+                column_config={
+                    "Hiện trạng / Vấn đề": st.column_config.TextColumn(width="medium"),
+                    "Việc cần làm để tối ưu GEO": st.column_config.TextColumn(width="large"),
+                },
+            )
+
+        # ---- 2. Bảng Kiểm toán & Checklist GEO 8 Hạng mục cấp Website
+        tieu_de("Checklist Kiểm toán GEO 8 Hạng mục cấp Website", sub=True,
+                tom_tat="Tự động đánh giá từ bản quét toàn site gần nhất, kiểm tra Index và dữ liệu Google.")
+        TRANG_THAI_GEO = {"done": "✅ Đạt chuẩn", "part": "🟡 Cần tối ưu", "todo": "⚪ Chưa đạt"}
+        if gd["checklist_rows"]:
+            show_table(
+                pd.DataFrame([{
+                    "Hạng mục GEO": r["hang_muc"],
+                    "Trạng thái": TRANG_THAI_GEO.get(r["trang_thai"], r["trang_thai"]),
+                    "Hiện trạng thực tế": r["hien_trang"],
+                    "Hướng dẫn & Gợi ý tối ưu": r["goi_y"],
+                } for r in gd["checklist_rows"]]),
+                "geo-items",
+                hint=False,
+                column_config={
+                    "Hiện trạng thực tế": st.column_config.TextColumn(width="medium"),
+                    "Hướng dẫn & Gợi ý tối ưu": st.column_config.TextColumn(width="large"),
+                },
+            )
+        st.caption(gd["notes_goi_y"])
+        if st.button("Lưu báo cáo & số liệu GEO tháng này", key="btn-geo-save-month",
+                     help="Lưu kết quả kiểm toán & số liệu GEO tháng này vào du-lieu/geo/ trên máy"):
+            p_saved = geo.save(gd)
+            st.toast(f"Đã lưu báo cáo GEO tháng: {p_saved.name}")
+
+        # ---- 3. Bảng chấm điểm GEO chi tiết từng trang
+        if gd["rows_trang"]:
+            tieu_de(f"Chấm điểm sẵn sàng GEO từng Trang ({len(gd['rows_trang'])} trang)", sub=True,
+                    tom_tat="Điểm tổng 100 = Mở bài trả lời trực tiếp (25) + Cấu trúc H1/H2 (20) + Thực thể Schema (25) + Meta (15) + Liên kết nội bộ (15).")
+            gf1, gf2 = st.columns([2.2, 2.8], vertical_alignment="center")
+            geo_filter_lv = gf1.pills(
+                "Mức đánh giá",
+                ["Tất cả", "Cần tối ưu (< 85đ)", "Đạt chuẩn tốt (≥ 85đ)"],
+                default="Tất cả",
+                key="geo-page-lv",
+            ) or "Tất cả"
+            loai_avail_geo = sorted({r["loai_trang"] for r in gd["rows_trang"]}, key=lambda x: LOAI.index(x) if x in LOAI else 99)
+            geo_filter_loai = gf2.multiselect("Lọc Loại trang", loai_avail_geo, placeholder="Tất cả loại trang", key="geo-page-loai")
+            rows_p_geo = [
+                r for r in gd["rows_trang"]
+                if (geo_filter_lv == "Tất cả"
+                    or (geo_filter_lv.startswith("Cần tối ưu") and r["diem"] < 85)
+                    or (geo_filter_lv.startswith("Đạt chuẩn") and r["diem"] >= 85))
+                and (not geo_filter_loai or r["loai_trang"] in geo_filter_loai)
+            ]
+            show_table(
+                pd.DataFrame([{
+                    "URL": r["path"],
+                    "Loại trang": r["loai_trang"],
+                    "Điểm GEO": r["diem"],
+                    "Xếp loại": r["xep_loai"],
+                    "Mở bài (/25)": r["diem_mo_bai"],
+                    "Cấu trúc H1-H2 (/20)": r["diem_cau_truc"],
+                    "Schema (/25)": r["diem_schema"],
+                    "Meta (/15)": r["diem_meta"],
+                    "Liên kết (/15)": r["diem_lien_ket"],
+                    "Số từ": r["so_tu"],
+                    "Số H2": r["so_h2"],
+                    "Gợi ý tối ưu GEO": r["goi_y_text"],
+                } for r in rows_p_geo]),
+                "geo-pages-score",
+                column_config={
+                    "Điểm GEO": st.column_config.NumberColumn(format="%d"),
+                    "Gợi ý tối ưu GEO": st.column_config.TextColumn(width="large"),
+                },
+                empty="Không có trang nào khớp bộ lọc.",
+            )
+
+        # ---- 4. Kiểm tra trực tiếp /llms.txt & /robots.txt (AI Bots) + Trình tạo mẫu /llms.txt tự động
+        with st.expander("Kiểm tra trực tiếp /llms.txt & /robots.txt (AI Bots) · Tạo mẫu /llms.txt tự động", expanded=False, key="exp-geo-tools"):
+            ai_f = ct.get("ai_files") or {}
+            bt1, bt2 = st.columns([2.2, 2.8], vertical_alignment="center")
+            if bt1.button("Kiểm tra trực tiếp /llms.txt & /robots.txt ngay", type="primary", width="stretch", key="btn-geo-check-live"):
+                with st.spinner("Đang đọc /robots.txt và /llms.txt từ website…"):
+                    geo.kiem_tra_truc_tiep_ai_files(cfg, site=site)
+                st.toast("Đã cập nhật nội dung /robots.txt & /llms.txt trực tiếp từ website")
+                st.rerun()
+            bt2.caption(
+                f"Nguồn hiện tại: **{ai_f.get('nguon') or 'bản quét gần nhất'}** · "
+                f"`/robots.txt`: {'🟢 Có' if ai_f.get('co_robots') else '⚪ Chưa đọc nội dung'} · "
+                f"`/llms.txt`: {'🟢 Có' if ai_f.get('co_llms') else '🔴 Chưa có'}"
+            )
+            if gd.get("ai_bots"):
+                st.markdown("**Quyền truy cập của 8 AI Bots chính trong `/robots.txt`:**")
+                show_table(
+                    pd.DataFrame([{
+                        "User-agent (Bot AI)": b["bot"],
+                        "Công cụ AI": b["cong_cu"],
+                        "Trạng thái": b["trang_thai"],
+                        "Quy tắc áp dụng": b["quy_tac"],
+                        "Vai trò": b["vai_tro"],
+                    } for b in gd["ai_bots"]]),
+                    "geo-ai-bots-tbl",
+                    hint=False,
+                )
+            else:
+                st.caption("Bấm nút **Kiểm tra trực tiếp /llms.txt & /robots.txt ngay** ở trên để phân tích chi tiết từng dòng User-agent AI Bot.")
+
+            c_llms1, c_llms2 = st.columns(2)
+            with c_llms1:
+                st.markdown("**Nội dung `/llms.txt` hiện tại trên website**")
+                if ai_f.get("llms_text"):
+                    st.code(ai_f["llms_text"], language="markdown")
+                else:
+                    st.info("Chưa tải nội dung `/llms.txt` (bấm nút *Kiểm tra trực tiếp* ở trên, hoặc website chưa có file này).")
+            with c_llms2:
+                st.markdown("**Bản mẫu `/llms.txt` tự động từ dữ liệu quét của dự án**")
+                mau_llms = geo.tao_mau_llms_txt(cfg, crawl_run=_c_run_gsc)
+                st.code(mau_llms, language="markdown")
+                st.download_button(
+                    "Tải file llms.txt mẫu",
+                    mau_llms.encode("utf-8"),
+                    file_name="llms.txt",
+                    mime="text/markdown",
+                    width="stretch",
+                    key="btn-dl-llms-template",
+                )
     if gsc_idx == 9:
         xem_chuyen_sau(cur, prev if so else None, gc)
     if gsc_idx == 10:
@@ -6082,7 +6253,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
                     st.markdown(f"- 🔴 {md_escape(p_)}")
         if rep["loai"] == "thang" and d.get("geo"):
             st.markdown("#### Số liệu GEO tháng")
-            GT = {"gscClicks": "Lượt nhấp Search Console", "aiVisits": "Phiên từ công cụ AI (GA4)"}
+            GT = {"geoScore": "Điểm sẵn sàng GEO (/100)", "gscClicks": "Lượt nhấp Search Console", "aiVisits": "Phiên từ công cụ AI (GA4)"}
             gm = st.columns(max(len(d["geo"]), 1))
             for col, (kk, vv) in zip(gm, d["geo"].items()):
                 col.metric(GT.get(kk, kk), vv)

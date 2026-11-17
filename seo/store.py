@@ -70,6 +70,10 @@ def save_run(run, issues):
                                     "external_status")}
     meta["co_llms"] = run.get("llms_text") is not None
     meta["co_robots"] = run.get("robots_text") is not None
+    if run.get("llms_text") is not None:
+        meta["llms_text"] = str(run["llms_text"])[:30000]
+    if run.get("robots_text") is not None:
+        meta["robots_text"] = str(run["robots_text"])[:30000]
     with connect() as con:
         cur = con.execute(
             "INSERT INTO runs (site, base, mode, started, finished, n_pages, n_loi, n_canh_bao, n_thong_tin, meta_json,"
