@@ -508,6 +508,18 @@ try:
         _lz_map = {a["id"]: _lz(a) for a in _legacy_soup.find_all("a")}
         expect(_lz_map["legacy-c"] == "noi_dung" and _lz_map["legacy-ft"] == "menu",
                "trang không có <main>/<article> vẫn fallback nhận diện link bài viết là nội dung")
+
+        from seo import geo as _geo_t
+        from seo.phan_loai import loai_trang as _lt_t
+        expect(_lt_t("/du-an/abc/", custom_rules=[{"mau": "/du-an/", "loai": "Sản phẩm / Dịch vụ"}]) == "Sản phẩm / Dịch vụ",
+               "loai_trang hỗ trợ truyền trực tiếp danh sách dict quy tắc riêng (phan_loai_trang)")
+        _pol_geo = _geo_t.cham_trang_geo(
+            page("/chinh-sach/bao-mat/", mo_bai="Chính sách bảo mật thông tin người dùng " * 5, h1=["Chính sách bảo mật"]),
+            lk_row={"mo_coi": False, "trang_cut": True},
+            cfg=cfg,
+        )
+        expect(_pol_geo["diem_lien_ket"] == 15 and not any("Trang cụt" in g for g in _pol_geo["goi_y"]),
+               "trang Chính sách không bị trừ điểm hay cảnh báo nhầm Trang cụt trong Kiểm toán GEO")
     finally:
         if _old_env_var is None:
             os.environ.pop("SEO_ENV_FILE", None)

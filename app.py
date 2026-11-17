@@ -446,8 +446,21 @@ def chon_bo_hien_thi(items, key_prefix, pref_key, ten_don_vi, active_id_key=None
     return sel_items
 
 
+def _cache_theo_du_an(fn):
+    """Bọc @st.cache_data tự động gắn đường dẫn DB dự án hiện tại (không lẫn cache giữa các dự án) và giữ nguyên .clear()."""
+    @st.cache_data(show_spinner=False)
+    def _cached(_db_sig, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    def _wrapper(*args, **kwargs):
+        return _cached(str(store.DB_PATH), *args, **kwargs)
+
+    _wrapper.clear = _cached.clear
+    return _wrapper
+
+
 @st.cache_data(show_spinner=False)
-def _cached_run_db(run_id, _db_mtime):
+def _cached_run_db(_db_sig, run_id, _db_mtime):
     return store.get_run(run_id)
 
 
@@ -456,22 +469,25 @@ def cached_run(run_id):
         mtime = store.DB_PATH.stat().st_mtime_ns
     except OSError:
         mtime = 0
-    return _cached_run_db(run_id, mtime)
+    return _cached_run_db(str(store.DB_PATH), run_id, mtime)
 
 
-@st.cache_data(show_spinner=False)
+cached_run.clear = _cached_run_db.clear
+
+
+@_cache_theo_du_an
 def cached_mocs(url, site_code):
     return nk.tat_ca_moc(url=url, site=site_code, bao_gom_tu_dong=True)
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def cached_danh_gia_truoc_sau(ngay, url, so_ngay, last_date_str):
     from datetime import date as _d
     last_date = _d.fromisoformat(last_date_str) if last_date_str else None
     return nk.danh_gia_truoc_sau(ngay, url=url, so_ngay=so_ngay, last_date=last_date)
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def cached_decay(so_ngay, end_date_str, run_id, bao_gom_en=False):
     crawl_run = store.get_run(run_id) if run_id else None
     from datetime import date as _d
@@ -479,7 +495,7 @@ def cached_decay(so_ngay, end_date_str, run_id, bao_gom_en=False):
     return sg.phan_tich_decay(cfg, so_ngay_moi_ky=so_ngay, end_date=end_date, crawl_run=crawl_run, bao_gom_en=bao_gom_en)
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def cached_phan_tich_cum(cid, cur_a, cur_b, prev_a, prev_b, crawl_id):
     c = ccd.get_cluster(cid)
     if not c:
@@ -557,7 +573,7 @@ def op_chi_tiet(r, key):
         column_config={"Hiện có": st.column_config.TextColumn(width="large")})
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def excel_bytes(run_id, prev_id):
     run = store.get_run(run_id)
     changes, label = None, ""
@@ -568,7 +584,7 @@ def excel_bytes(run_id, prev_id):
     return path.name, path.read_bytes()
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def period_data(a, b, compare, sync_luc, prev_a="", prev_b=""):
     """Số liệu một kỳ (tính trên dữ liệu đã lưu theo ngày). sync_luc đổi → tính lại."""
     from datetime import date as _d
@@ -576,7 +592,7 @@ def period_data(a, b, compare, sync_luc, prev_a="", prev_b=""):
     return google_search(cur=(_d.fromisoformat(a), _d.fromisoformat(b)), compare=compare, custom_prev=custom_prev, do_sync=False)
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def google_excel(a, b, compare, sync_luc, index_run_id, prev_a="", prev_b=""):
     data, an = period_data(a, b, compare, sync_luc, prev_a=prev_a, prev_b=prev_b)
     irun = store.get_google_run(index_run_id) if index_run_id else None
@@ -782,7 +798,7 @@ def do_cwv(site, pages=None):
     return result
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def cwv_view(site_key, latest_run_id):
     """Lần đo mới nhất của từng trang × thiết bị (tính lại khi có lần đo mới)."""
     return cwv_latest(site_key)
@@ -1498,10 +1514,11 @@ def goto(page_name, **state):
         st.session_state[k] = v
 
 
-@st.cache_data(show_spinner=False)
+@_cache_theo_du_an
 def run_counts(run_id):
     """Số vấn đề của một lần quét theo cùng cách tính với Tổng quan (bỏ thiếu bản EN / vấn đề đã chấp nhận)."""
-    return vd.dem_muc(vd.loc(store.get_run(run_id)["issues"]))
+    r = store.get_run(run_id)
+    return vd.dem_muc(vd.loc(r["issues"])) if r else {"loi": 0, "canh_bao": 0, "thong_tin": 0}
 
 
 def tab_bar(labels, key, pref_key=None):
@@ -2268,6 +2285,9 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
             if a2.button(f"Xoá {len(sel)} bản", type="primary", disabled=not sure, width="stretch"):
                 store.delete_runs([r["id"] for r in sel])
                 cached_run.clear()
+                run_counts.clear()
+                cached_decay.clear()
+                cached_phan_tich_cum.clear()
                 st.session_state.pop("del-sure", None)
                 st.toast(f"Đã xoá {len(sel)} lần quét")
                 st.rerun()
@@ -2281,6 +2301,9 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
             if st.button(f"Dọn {len(plan)} bản ngay"):
                 store.delete_runs([r["id"] for r in plan])
                 cached_run.clear()
+                run_counts.clear()
+                cached_decay.clear()
+                cached_phan_tich_cum.clear()
                 st.rerun()
     if site == "live":
         tieu_de("Lịch tự động", sub=True, guide="Lịch Windows chạy mỗi sáng: quét website, index URL mới, lấy số liệu "
@@ -6292,6 +6315,7 @@ else:
         if err:
             st.error(err)
             return
+        st.cache_data.clear()
         st.session_state["cd-ver"] = cd_ver + 1
         st.session_state["cd-msg"] = f"Đã lưu {len(doi)} mục ({ten}) · bản cũ sao lưu: {bk.name}"
         st.rerun()
@@ -6818,6 +6842,7 @@ else:
         if b1.button("Mở file cài đặt", width="stretch"):
             os.startfile(CONFIG_PATH)
         if b2.button("Tải lại", width="stretch"):
+            st.cache_data.clear()
             st.rerun()
         if b3.button("Mở thư mục sao lưu", width="stretch"):
             cd.backup_dir().mkdir(parents=True, exist_ok=True)
@@ -6843,6 +6868,7 @@ else:
                 if e:
                     st.error(e)
                 else:
+                    st.cache_data.clear()
                     st.session_state["cd-ver"] = cd_ver + 1
                     st.session_state.pop("cd-bk-sure", None)
                     st.session_state["cd-msg"] = f"Đã khôi phục bản {nhan(chon)} (bản đang dùng đã được sao lưu trước)."

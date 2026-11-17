@@ -127,11 +127,11 @@ def _load_context():
                     meta = json.loads(row["meta_json"] or "{}")
                     sm_map = meta.get("sitemap_sources") or {}
                     for p_sm, sm_name in sm_map.items():
-                        signals[p_sm] = {"schema_types": set(), "sitemap": str(sm_name or "").lower()}
+                        signals[p_sm] = {"schema_types": set(), "sitemap": str(sm_name or "").lower(), "noindex": False}
                     for pr in con.execute("SELECT data_json FROM pages WHERE run_id = ?", (row["id"],)):
                         d = json.loads(pr["data_json"] or "{}")
                         p_path = d.get("path")
-                        if p_path:
+                        if p_path and (d.get("status") == 200 and not d.get("chuyen_huong")):
                             entry = signals.setdefault(p_path, {"schema_types": set(), "sitemap": "", "noindex": False})
                             entry["schema_types"] = set(d.get("schema_types") or [])
                             entry["noindex"] = bool(d.get("noindex"))
@@ -181,7 +181,22 @@ def loai_trang(url, rec: dict = None, custom_rules: list = None):
     ctx = _load_context()
 
     # 1. Ưu tiên 1: Quy tắc riêng do người dùng cấu hình cho dự án
-    rules_to_use = custom_rules if custom_rules is not None else ctx["custom_rules"]
+    if custom_rules is not None:
+        rules_to_use = []
+        for item in custom_rules:
+            if isinstance(item, dict):
+                rx = _compile_custom_rule(item.get("mau") or "")
+                nm = (item.get("loai") or "").strip()
+                if rx and nm in LOAI:
+                    rules_to_use.append((rx, nm))
+            elif isinstance(item, (tuple, list)) and len(item) == 2:
+                rx, nm = item
+                if isinstance(rx, str):
+                    rx = _compile_custom_rule(rx)
+                if rx and nm in LOAI:
+                    rules_to_use.append((rx, nm))
+    else:
+        rules_to_use = ctx["custom_rules"]
     for rx, name in rules_to_use:
         if rx.search(p):
             return name

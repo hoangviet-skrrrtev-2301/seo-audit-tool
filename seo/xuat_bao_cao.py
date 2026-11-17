@@ -319,6 +319,8 @@ def bao_cao_ky_sang_excel(rep: dict) -> bytes:
                           for t in q["moi"]]).to_excel(writer, sheet_name="Van_De_Moi", index=False)
         if d.get("geo"):
             pd.DataFrame([d["geo"]]).to_excel(writer, sheet_name="GEO_Thang", index=False)
+        if not writer.sheets:
+            pd.DataFrame([{"Tóm tắt": rep.get("tom_tat") or "Báo cáo trống"}]).to_excel(writer, sheet_name="Tong_Quan", index=False)
     return buf.getvalue()
 
 

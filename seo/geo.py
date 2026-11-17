@@ -380,7 +380,7 @@ def cham_trang_geo(rec: dict, lk_row: dict = None, page_issues: list = None, cfg
             d_lk += 10
         else:
             goi_y.append("Trang đang mồ côi (chưa có link trong bài viết khác trỏ tới) – thêm link nội bộ từ trang cùng cụm chủ đề")
-        if not lk_row.get("trang_cut"):
+        if not lk_row.get("trang_cut") or loai == "Chính sách" or is_contact:
             d_lk += 5
         else:
             goi_y.append("Trang cụt (chưa dẫn link nội dung sang trang khác) – thêm 1–3 link nội bộ sang bài/trang liên quan")
@@ -672,7 +672,13 @@ def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_
         mobai_ok = sum(1 for r in score_pool if r["diem_mo_bai"] >= 20)
         cautruc_ok = sum(1 for r in score_pool if r["diem_cau_truc"] >= 16)
         mo_coi_cnt = sum(1 for r in lk_rows.values() if r.get("mo_coi") and (bao_gom_en or ngon_ngu(r["path"]) == "vi"))
-        trang_cut_cnt = sum(1 for r in lk_rows.values() if r.get("trang_cut") and (bao_gom_en or ngon_ngu(r["path"]) == "vi"))
+        trang_cut_cnt = sum(
+            1 for r in lk_rows.values()
+            if r.get("trang_cut")
+            and r.get("loai") != "Chính sách"
+            and not re.search(r"/(lien-he|contact)/?$", r.get("path") or "")
+            and (bao_gom_en or ngon_ngu(r["path"]) == "vi")
+        )
 
         # Index thật
         idx_ok_str = "Chưa có dữ liệu kiểm tra Index"
