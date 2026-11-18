@@ -218,8 +218,9 @@ def _fmt_pct(x):
     return "" if x is None else f"{x * 100:+.0f}%"
 
 
-def _lang(path):
-    return "en" if path.startswith("/en/") else "vi"
+def _lang(path, cfg=None, run=None):
+    from .phan_loai import ngon_ngu
+    return ngon_ngu(path or "/", cfg=cfg, run=run)
 
 
 def _date_published(rec):
@@ -360,7 +361,18 @@ def analyze(data, cfg, crawl_run=None):
                   "(giữ nguyên title SEO). Kiểm tra trang có hiện đúng ảnh og và breadcrumb.")
     ctr_rows.sort(key=lambda r: -r["impressions"])
 
-    # Tranh từ khoá: ≥ 2 trang cùng ngôn ngữ cùng nhận nhiều lượt hiển thị cho một từ khoá (bỏ từ khoá thương hiệu)
+    # Tranh từ khoá: ≥ 2 trang cùng ngôn ngữ (và không phải cặp hreflang đa vùng như en-us ↔ en-au) cùng nhận nhiều lượt hiển thị
+    hl_alts = defaultdict(set)
+    if crawl_run and isinstance(crawl_run.get("pages"), dict):
+        for u_, r_ in crawl_run["pages"].items():
+            p_src = r_.get("path") or _path(u_, base)
+            for tgt_ in (r_.get("hreflang") or {}).values():
+                if tgt_:
+                    p_tgt = _path(tgt_, base)
+                    if p_tgt != p_src:
+                        hl_alts[p_src].add(p_tgt)
+                        hl_alts[p_tgt].add(p_src)
+
     tranh = []
     for q, pages_q in qp.items():
         if brand.search(q):
@@ -370,18 +382,22 @@ def analyze(data, cfg, crawl_run=None):
             continue
         for lang in ("vi", "en"):
             big = sorted(((p, d) for p, d in pages_q.items()
-                          if _lang(p) == lang and d["impressions"] >= max(0.15 * total_imp, 5)),
+                          if _lang(p, cfg, crawl_run) == lang and d["impressions"] >= max(0.15 * total_imp, 5)),
                          key=lambda x: -x[1]["impressions"])
             if len(big) >= 2:
-                tranh.append({"tu_khoa": q, "hien_thi": total_imp,
-                              "trang": " | ".join(f"{p} (vị trí {d['position']:.1f}, {d['impressions']} hiển thị)"
-                                                  for p, d in big)})
-                add(big[0][0], CANH_BAO, "Tranh từ khoá", "gsc-tranh-tu-khoa",
-                    f"\"{q}\": {len(big)} trang cùng tranh nhau",
-                    "\n".join(f"• {p} – vị trí {d['position']:.1f}, {d['impressions']} hiển thị, {d['clicks']} nhấp"
-                              for p, d in big)
-                    + "\nViệc nên làm: chọn 1 trang chính cho từ khoá này; trang còn lại đổi trọng tâm "
-                      "và đặt link về trang chính với chữ neo là từ khoá. Không tự gộp / đổi URL.")
+                # Loại các trang chỉ là bản đối ứng hreflang (VD: en-us ↔ en-au) với trang đứng đầu
+                p_lead = big[0][0]
+                competing = [big[0]] + [(p, d) for p, d in big[1:] if p not in hl_alts.get(p_lead, ())]
+                if len(competing) >= 2:
+                    tranh.append({"tu_khoa": q, "hien_thi": total_imp,
+                                  "trang": " | ".join(f"{p} (vị trí {d['position']:.1f}, {d['impressions']} hiển thị)"
+                                                      for p, d in competing)})
+                    add(competing[0][0], CANH_BAO, "Tranh từ khoá", "gsc-tranh-tu-khoa",
+                        f"\"{q}\": {len(competing)} trang cùng tranh nhau",
+                        "\n".join(f"• {p} – vị trí {d['position']:.1f}, {d['impressions']} hiển thị, {d['clicks']} nhấp"
+                                  for p, d in competing)
+                        + "\nViệc nên làm: chọn 1 trang chính cho từ khoá này; trang còn lại đổi trọng tâm "
+                          "và đặt link về trang chính với chữ neo là từ khoá. Không tự gộp / đổi URL.")
     tranh.sort(key=lambda r: -r["hien_thi"])
 
     # Từ khoá tụt hạng / mất lượt nhấp

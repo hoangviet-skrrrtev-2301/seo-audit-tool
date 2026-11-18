@@ -122,9 +122,9 @@ def ky_truoc(loai, a, b):
     return thang_cua(a - timedelta(days=1))
 
 
-def _lang(path):
-    p = path or ""
-    return "EN" if p == "/en" or p.startswith("/en/") else "VI"
+def _lang(path, cfg=None):
+    from .phan_loai import ngon_ngu
+    return ngon_ngu(path or "/", cfg=cfg).upper()
 
 
 def _runs_full():

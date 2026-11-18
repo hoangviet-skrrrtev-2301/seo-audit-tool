@@ -24,7 +24,7 @@ from . import lien_ket, store
 from .checks import is_indexable
 from .config import DATA_DIR, site_base
 from .google_sync import build_data, data_bounds
-from .phan_loai import loai_trang, ngon_ngu
+from .phan_loai import che_do_ngon_ngu, loai_trang, ngon_ngu
 
 GEO_DIR = DATA_DIR / "geo"
 
@@ -239,7 +239,7 @@ def cham_trang_geo(rec: dict, lk_row: dict = None, page_issues: list = None, cfg
     path = rec.get("path") or "/"
     stypes = set(rec.get("schema_types") or [])
     loai = loai_trang(path, rec=rec)
-    lang = ngon_ngu(path)
+    lang = ngon_ngu(path, rec=rec, cfg=cfg)
     is_contact = bool(re.search(r"/(lien-he|contact)/?$", path))
     is_faq = bool(re.search(r"/(cau-hoi-thuong-gap|faq)/?$", path))
     is_utility = loai in ("Blog – danh mục", "Chính sách") or is_contact
@@ -436,12 +436,18 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
     ]
 
     # Nhóm Trang chính / Sản phẩm / Dịch vụ / Bảng giá
-    main_paths = [p for p in (cfg.get("trang_chinh") or []) if not p.startswith("/en")]
-    if not main_paths:
-        main_paths = [p for p in sorted(by_path) if loai_trang(p) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Giới thiệu / Liên hệ / FAQ") and ngon_ngu(p) == "vi"]
+    is_pure_en = che_do_ngon_ngu(cfg, crawl_run) == "en"
+    if is_pure_en:
+        main_paths = list(cfg.get("trang_chinh") or [])
+        if not main_paths:
+            main_paths = [p for p in sorted(by_path) if loai_trang(p) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Giới thiệu / Liên hệ / FAQ")]
+    else:
+        main_paths = [p for p in (cfg.get("trang_chinh") or []) if not p.startswith("/en")]
+        if not main_paths:
+            main_paths = [p for p in sorted(by_path) if loai_trang(p) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Giới thiệu / Liên hệ / FAQ") and ngon_ngu(p, cfg=cfg, run=crawl_run) == "vi"]
 
     if main_paths:
-        lines.append("## Trang cốt lõi & Sản phẩm / Dịch vụ")
+        lines.append("## Core Pages & Products / Services" if is_pure_en else "## Trang cốt lõi & Sản phẩm / Dịch vụ")
         lines.append("")
         for p in main_paths[:15]:
             r = by_path.get(p) or {}
@@ -451,15 +457,15 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
             lines.append(f"- [{t}]({url_full})" + (f": {desc}" if desc else ""))
         lines.append("")
 
-    # Nhóm Bài viết hướng dẫn & Kiến thức chuyên môn (Blog VI – tự động lọc chuẩn qua loai_trang)
-    blog_vi = [
+    # Nhóm Bài viết hướng dẫn & Kiến thức chuyên môn
+    blog_main = [
         r for p, r in sorted(by_path.items())
-        if loai_trang(p, rec=r) == "Bài blog" and ngon_ngu(p) == "vi"
+        if loai_trang(p, rec=r) == "Bài blog" and (is_pure_en or ngon_ngu(p, rec=r, cfg=cfg, run=crawl_run) == "vi")
     ]
-    if blog_vi:
-        lines.append("## Bài viết Hướng dẫn & Kiến thức chuyên môn")
+    if blog_main:
+        lines.append("## Guides & Articles" if is_pure_en else "## Bài viết Hướng dẫn & Kiến thức chuyên môn")
         lines.append("")
-        for r in blog_vi[:15]:
+        for r in blog_main[:15]:
             p = r.get("path") or "/"
             t = (r.get("title") or (r.get("h1") or [p])[0] or p).strip()
             desc = (r.get("meta_description") or "").strip()
@@ -467,10 +473,10 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
             lines.append(f"- [{t}]({url_full})" + (f": {desc}" if desc else ""))
         lines.append("")
 
-    # Nhóm Tiếng Anh (nếu có)
-    en_pages = [
+    # Nhóm Tiếng Anh phụ (chỉ khi site song ngữ VI+EN)
+    en_pages = [] if is_pure_en else [
         r for p, r in sorted(by_path.items())
-        if ngon_ngu(p) == "en"
+        if ngon_ngu(p, rec=r, cfg=cfg, run=crawl_run) == "en"
         and loai_trang(p, rec=r) in ("Trang chủ", "Sản phẩm / Dịch vụ", "Bảng giá", "Bài blog")
     ]
     if en_pages:
@@ -491,7 +497,10 @@ def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_
     """Phân tích & Kiểm toán GEO toàn diện (hoàn toàn độc lập, dùng dữ liệu đã lưu trên máy).
     Trả về đầy đủ cả cấu trúc kiểm toán mới (`checklist_rows`, `rows_trang`, `viec_can_lam`, `ai_bots`, `ai_trang`)
     lẫn các trường tương thích ngược (`metrics`, `items`, `chi_tiet`, `notes_goi_y`).
+    Với website thuần Tiếng Anh ('en'), tự động bao gồm toàn bộ trang tiếng Anh làm ngôn ngữ chính.
     """
+    if che_do_ngon_ngu(cfg, crawl_run) == "en":
+        bao_gom_en = True
     first, last = data_bounds()
     if not month:
         ref = last or date.today()

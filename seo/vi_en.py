@@ -1,7 +1,7 @@
 """So sánh trang tiếng Việt ↔ tiếng Anh: ghép cặp (hreflang, hoặc bảng đường dẫn), so độ dài / cấu trúc / index."""
 import re
 
-from .phan_loai import loai_trang, ngon_ngu
+from .phan_loai import la_da_ngon_ngu, loai_trang, ngon_ngu
 
 LOI, CANH_BAO, THONG_TIN = "loi", "canh_bao", "thong_tin"
 
@@ -79,8 +79,35 @@ def compare_rows(run, cfg, clicks=None):
     return rows
 
 
+def regional_rows(run):
+    """Bảng khai báo hreflang thực tế trên toàn site (phục vụ kiểm tra đa vùng như en-us ↔ en-au khi site 1 ngôn ngữ)."""
+    base = (run.get("base") or "").rstrip("/")
+    rows = []
+    for u, r in sorted((run.get("pages") or {}).items(), key=lambda kv: kv[1].get("path") or kv[0]):
+        if not _ok(r):
+            continue
+        hl = r.get("hreflang") or {}
+        if not hl:
+            continue
+        targets = []
+        for code, target in sorted(hl.items()):
+            tp = (target.replace(base, "") or "/") if base and target.startswith(base) else target
+            targets.append(f"{code} → {tp}")
+        rows.append({
+            "URL": r.get("path") or u,
+            "Loại trang": loai_trang(r.get("path") or u, rec=r),
+            "html lang": r.get("html_lang") or "–",
+            "Số nhãn hreflang": len(hl),
+            "Khai báo hreflang": " · ".join(targets),
+        })
+    return rows
+
+
 def vi_en_checks(run, cfg, add):
-    """Vấn đề VI ↔ EN (nhóm "VI ↔ EN"). hreflang một chiều / tự trỏ đã có ở checks.py."""
+    """Vấn đề VI ↔ EN (nhóm "VI ↔ EN"). Chỉ chạy khi website là song ngữ Việt – Anh ('vi_en').
+    Các lỗi kỹ thuật của thẻ hreflang (tự trỏ, 1 chiều, đích 404/301) cho mọi cấu hình đa vùng (en-us/en-au…) đã được kiểm tra ở checks.py."""
+    if not la_da_ngon_ngu(cfg, run):
+        return
     pages = {r["path"]: r for r in run["pages"].values()}
     noindex_ok = set(cfg["trang_co_y_noindex"])
     ratio = float((cfg.get("nguong") or {}).get("en_ngan_toi_thieu", 0.6))

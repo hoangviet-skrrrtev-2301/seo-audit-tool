@@ -82,10 +82,9 @@ from seo.theo_trang import bucket, timeline  # noqa: E402
 from seo import tu_khoa as tk  # noqa: E402
 from seo import onpage as op  # noqa: E402
 from seo import geo  # noqa: E402
-from seo.vi_en import pairs as vi_en_pairs  # noqa: E402
+from seo.vi_en import compare_rows, pairs as vi_en_pairs, regional_rows, vi_en_checks  # noqa: E402
 from seo.google_sync import page_clicks  # noqa: E402
-from seo.phan_loai import LOAI, loai_trang, ngon_ngu  # noqa: E402
-from seo.vi_en import compare_rows, vi_en_checks  # noqa: E402
+from seo.phan_loai import CHE_DO_NGON_NGU_TEN, LOAI, che_do_ngon_ngu, la_da_ngon_ngu, loai_trang, ngon_ngu  # noqa: E402
 from seo.google_data import analyze, gcfg, index_issues, page_queries, sort_issues  # noqa: E402
 
 for _mname, _mod in list(_sys.modules.items()):
@@ -261,9 +260,172 @@ st.html("""<script>
   attachDoc(document);
   try { if (window.parent && window.parent.document) attachDoc(window.parent.document); } catch (e) {}
 })();
+// Tăng tốc duyệt danh sách URL / Trang bằng bàn phím (Enter + Down / Up & Alt + ↑/↓) trên toàn bộ thanh chọn:
+// 1. Khi mở menu thả xuống [role="listbox"], tự cuộn & đặt con trỏ sáng (highlight) đúng dòng URL đang chọn
+//    (thay vì bị nhảy con trỏ về dòng đầu tiên sau khi chuyển tab).
+// 2. Sau khi nhấn Enter chọn URL mới hoặc bấm ◀ / ▶, giữ nguyên tiêu điểm bàn phím (focus) ở thanh Trang để nhấn Enter + Down liên hoàn.
+// 3. Hỗ trợ phím tắt nhanh Alt + ↓ (trang tiếp theo) và Alt + ↑ (trang trước) ở mọi khối có thanh điều hướng ◀ / ▶.
+(() => {
+  const attachSelectEnhancer = (win) => {
+    if (!win || !win.document || win.__hdrSelectEnhanced) return;
+    win.__hdrSelectEnhanced = true;
+    const doc = win.document;
+
+    const getStKeyClass = (el) => {
+      if (!el) return "";
+      let cur = el;
+      while (cur && cur !== doc.body) {
+        const cls = Array.from(cur.classList || []).find((c) => c.startsWith("st-key-") && !c.startsWith("st-key-urlbar-") && !c.startsWith("st-key-loc-") && !c.startsWith("st-key-card-"));
+        if (cls) return cls;
+        cur = cur.parentElement;
+      }
+      return "";
+    };
+
+    const getUrlbarClass = (el) => {
+      const box = el?.closest?.('[class*="st-key-urlbar-"]');
+      if (!box) return "";
+      return Array.from(box.classList || []).find((c) => c.startsWith("st-key-urlbar-")) || "";
+    };
+
+    const parseRatioFromSelect = (sb) => {
+      if (!sb) return null;
+      const lbl = sb.querySelector("label")?.textContent || "";
+      const m = lbl.match(/(\\d+)\\s*\\/\\s*(\\d+)/);
+      if (!m) return null;
+      const idx = parseInt(m[1], 10) - 1;
+      const total = parseInt(m[2], 10);
+      return total > 0 && idx >= 0 ? { idx, total } : null;
+    };
+
+    const getSelectInput = (root) => {
+      if (!root) return null;
+      return root.querySelector('input[role="combobox"], [data-baseweb="select"] input, input');
+    };
+
+    const syncListboxCursor = (lb) => {
+      if (!lb || lb.dataset.hdrCursorSynced === "1") return;
+      lb.dataset.hdrCursorSynced = "1";
+      const activeSb = doc.activeElement?.closest?.('[data-testid="stSelectbox"]');
+      const ratio = parseRatioFromSelect(activeSb);
+
+      const activateSelected = () => {
+        const sel = lb.querySelector('[role="option"][aria-selected="true"], [role="option"][data-selected="true"]');
+        if (!sel) return false;
+        try { sel.scrollIntoView({ block: "nearest" }); } catch (e) {}
+        if (typeof win.PointerEvent === "function") {
+          const pInit = { bubbles: true, cancelable: true, view: win, pointerType: "mouse", isPrimary: true, clientX: 10, clientY: 10 };
+          sel.dispatchEvent(new win.PointerEvent("pointerover", pInit));
+          sel.dispatchEvent(new win.PointerEvent("pointerenter", { ...pInit, bubbles: false }));
+          sel.dispatchEvent(new win.PointerEvent("pointermove", pInit));
+        }
+        const mInit = { bubbles: true, cancelable: true, view: win, relatedTarget: doc.body };
+        sel.dispatchEvent(new win.MouseEvent("mouseover", mInit));
+        sel.dispatchEvent(new win.MouseEvent("mousemove", mInit));
+        return true;
+      };
+
+      if (!activateSelected() && ratio && lb.scrollHeight > lb.clientHeight) {
+        lb.scrollTop = Math.max(0, ((ratio.idx + 0.5) / ratio.total) * lb.scrollHeight - lb.clientHeight / 2);
+        win.requestAnimationFrame(() => {
+          win.requestAnimationFrame(() => { activateSelected(); });
+        });
+      } else {
+        win.requestAnimationFrame(() => { activateSelected(); });
+      }
+    };
+
+    const obs = new win.MutationObserver((muts) => {
+      for (const m of muts) {
+        for (const n of m.addedNodes) {
+          if (n.nodeType !== 1) continue;
+          const lbs = n.matches?.('[role="listbox"]') ? [n] : Array.from(n.querySelectorAll?.('[role="listbox"]') || []);
+          lbs.forEach(syncListboxCursor);
+        }
+      }
+      if (win.__hdrFocusRestore && Date.now() - win.__hdrFocusRestore.ts < 2000) {
+        const ae = doc.activeElement;
+        if (!ae || ae === doc.body || ae.tagName === "IFRAME") {
+          const targetBox = doc.querySelector(`.${win.__hdrFocusRestore.key}`);
+          const targetInp = getSelectInput(targetBox);
+          if (targetInp) {
+            targetInp.focus({ preventScroll: true });
+          }
+        }
+      }
+    });
+    obs.observe(doc.body, { childList: true, subtree: true });
+
+    doc.addEventListener("focusin", (e) => {
+      const ub = getUrlbarClass(e.target);
+      if (ub) win.__hdrLastUrlbar = ub;
+    }, true);
+
+    doc.addEventListener("keydown", (e) => {
+      if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        let bar = win.__hdrLastUrlbar ? doc.querySelector(`.${win.__hdrLastUrlbar}`) : null;
+        if (!bar || bar.offsetParent === null) {
+          const bars = Array.from(doc.querySelectorAll('[class*="st-key-urlbar-"]')).filter((el) => el.offsetParent !== null);
+          bar = bars[0] || null;
+        }
+        if (bar) {
+          const sfx = e.key === "ArrowDown" ? "__next" : "__prev";
+          const btn = bar.querySelector(`[class*="${sfx}"] button:not(:disabled)`);
+          if (btn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const sbKey = getStKeyClass(bar.querySelector('[data-testid="stSelectbox"]'));
+            if (sbKey) win.__hdrFocusRestore = { key: sbKey, ts: Date.now() };
+            btn.click();
+            return;
+          }
+        }
+      }
+      if (e.key === "Enter") {
+        const sb = e.target?.closest?.('[data-testid="stSelectbox"]');
+        if (sb) {
+          const inp = getSelectInput(sb);
+          const isOpen = inp?.getAttribute("aria-expanded") === "true" || !!doc.querySelector('[role="listbox"]');
+          if (!isOpen) {
+            const toggleBtn = sb.querySelector(".react-aria-ComboBox button, button");
+            if (toggleBtn) {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleBtn.click();
+              return;
+            }
+          } else {
+            const sbKey = getStKeyClass(sb);
+            if (sbKey) {
+              win.__hdrFocusRestore = { key: sbKey, ts: Date.now() };
+              setTimeout(() => {
+                const nextInp = getSelectInput(doc.querySelector(`.${sbKey}`));
+                if (nextInp && (!doc.activeElement || doc.activeElement === doc.body)) {
+                  nextInp.focus({ preventScroll: true });
+                }
+              }, 120);
+            }
+          }
+        }
+      }
+    }, true);
+
+    doc.addEventListener("mousedown", (e) => {
+      const opt = e.target?.closest?.('[role="option"]');
+      if (opt) {
+        const activeSb = doc.activeElement?.closest?.('[data-testid="stSelectbox"]');
+        const sbKey = getStKeyClass(activeSb);
+        if (sbKey) win.__hdrFocusRestore = { key: sbKey, ts: Date.now() };
+      }
+    }, true);
+  };
+  try { attachSelectEnhancer(window.parent || window); } catch (e) { attachSelectEnhancer(window); }
+})();
 </script>""", unsafe_allow_javascript=True)
 
 cfg = load_config()
+CHE_DO_NN = che_do_ngon_ngu(cfg)
+DA_NGON_NGU = la_da_ngon_ngu(cfg)
 ACTIVE_BASE = site_base(cfg, "live") or "https://ten-mien.com"
 ACTIVE_HOST = urlparse(ACTIVE_BASE).netloc or "ten-mien.com"
 MODE_TEN = {"full": "Toàn bộ site", "nhanh": "Nhanh (trang chính)", "url": "Danh sách URL"}
@@ -360,9 +522,25 @@ def rerun_tai_cho():
         st.rerun()
 
 
-def chon_id_co_nho(label, ids, key, format_func=str, pref_key=None, container=None, sync_keys=None, **kwargs):
+def nho_widget(key, default_val=None):
+    """Khôi phục giá trị đã nhập của bộ lọc (ô tìm, multiselect, pills) sau khi chuyển tab/trang bị Streamlit xoá tạm."""
+    sk = f"{key}__saved"
+    if key not in st.session_state:
+        if sk in st.session_state:
+            st.session_state[key] = st.session_state[sk]
+        elif default_val is not None:
+            st.session_state[key] = default_val
+
+
+def luu_widget(key, val):
+    st.session_state[f"{key}__saved"] = val
+    return val
+
+
+def chon_id_co_nho(label, ids, key, format_func=str, pref_key=None, container=None, sync_keys=None, nav_step=False, **kwargs):
     """Selectbox chọn ID (bộ từ khoá, nhóm URL, cụm chủ đề, trang…) giữ nguyên mục đang làm việc,
-    không bao giờ nhảy về mục đầu tiên khi số lượng phần tử hay nhãn hiển thị trong format_func thay đổi."""
+    không bao giờ nhảy về mục đầu tiên khi chuyển tab hoặc khi số lượng phần tử / nhãn hiển thị thay đổi.
+    Khi `nav_step=True`: tích hợp bộ đếm vị trí (X / N) và hai nút ◀ / ▶ lùi/tiến nhanh từng dòng (hỗ trợ cả phím Alt + ↑/↓)."""
     ui = container or st
     ids = list(ids)
     if not ids:
@@ -395,7 +573,37 @@ def chon_id_co_nho(label, ids, key, format_func=str, pref_key=None, container=No
         if user_on_change:
             user_on_change()
 
-    val = ui.selectbox(label, ids, key=key, format_func=format_func, on_change=_on_sel_change, **kwargs)
+    if nav_step and len(ids) > 1:
+        has_empty_head = ids[0] in ("", -1, None)
+        cur_idx = ids.index(cur_id)
+        min_idx = 1 if (has_empty_head and len(ids) > 1) else 0
+        real_total = len(ids) - (1 if has_empty_head else 0)
+        real_pos = cur_idx if has_empty_head else (cur_idx + 1)
+        lbl_vis = kwargs.get("label_visibility", "visible")
+        if lbl_vis == "visible" and real_total > 0:
+            pos_txt = f"{real_pos} / {real_total}" if real_pos > 0 else f"0 / {real_total}"
+            lbl_show = f"{label}  ·  {pos_txt}" if label else pos_txt
+        else:
+            lbl_show = label
+        prev_target = ids[max(min_idx, cur_idx - 1)]
+        next_target = ids[min(len(ids) - 1, cur_idx + 1)]
+        with ui.container(key=f"urlbar-{key}"):
+            c_sb, c_prev, c_next = st.columns([11.5, 0.72, 0.72], gap="small", vertical_alignment="bottom")
+            val = c_sb.selectbox(lbl_show, ids, key=key, format_func=format_func, on_change=_on_sel_change, **kwargs)
+            c_prev.button(
+                "◀", key=f"{key}__prev", width="stretch",
+                disabled=(cur_idx <= min_idx),
+                help="Mục trước đó (phím tắt: Alt + ↑)",
+                on_click=dat_chon_id, args=(key, prev_target, pref_key),
+            )
+            c_next.button(
+                "▶", key=f"{key}__next", width="stretch",
+                disabled=(cur_idx >= len(ids) - 1),
+                help="Mục tiếp theo (phím tắt: Alt + ↓)",
+                on_click=dat_chon_id, args=(key, next_target, pref_key),
+            )
+    else:
+        val = ui.selectbox(label, ids, key=key, format_func=format_func, on_change=_on_sel_change, **kwargs)
     if val not in ids:
         val = cur_id
     st.session_state[saved_key] = val
@@ -922,11 +1130,12 @@ def loc_ngon_ngu(paths, nn):
 
 
 def ky_card(prefix, default="28 ngày gần nhất", nn=False):
-    """Khung chọn kỳ (có Tuỳ chỉnh) + so sánh (có Tuỳ chỉnh) + đơn vị biểu đồ (+ công tắc VI / EN / Cả hai khi nn) – nhớ lựa chọn.
+    """Khung chọn kỳ (có Tuỳ chỉnh) + so sánh (có Tuỳ chỉnh) + đơn vị biểu đồ (+ công tắc VI / EN / Cả hai khi site song ngữ) – nhớ lựa chọn.
     → (cur, prev, unit) hoặc (cur, prev, unit, ngôn ngữ) khi nn."""
     first, last = data_bounds()
+    lang = "Cả hai"
     with st.container(border=True, key=f"card-ky-{prefix}"):
-        if nn:
+        if nn and DA_NGON_NGU:
             q1, q2, q3, q4 = st.columns([2.2, 1.8, 1.6, 1.6])
             remember(f"{prefix}-nn", f"{prefix}_ngon_ngu", "Cả hai", NGON_NGU)
             lang = q4.pills("Ngôn ngữ trang", NGON_NGU, selection_mode="single", wrap=True, key=f"{prefix}-nn",
@@ -983,13 +1192,14 @@ def ky_card(prefix, default="28 ngày gần nhất", nn=False):
 
 
 def thi_truong_opts(queries=None):
-    """Thị trường chọn được: tất cả + các nước có lượt hiển thị trong GSC (+ Việt Nam, Mỹ luôn có)."""
+    """Thị trường chọn được: tất cả + các nước có lượt hiển thị trong GSC (+ nhóm thị trường phổ biến VN, Mỹ, Úc, Anh, Canada, Singapore)."""
+    seed = ["usa", "aus", "gbr", "can", "sgp", "vnm"] if CHE_DO_NN == "en" else ["vnm", "usa", "aus", "gbr", "can", "sgp"]
     if queries:
         codes = [c for c, _, _ in tt.quoc_gia_tu_khoa(queries=queries, limit=50)]
         all_codes = [c for c, _, _ in tt.danh_sach()]
-        return [""] + list(dict.fromkeys(["vnm", "usa"] + codes + all_codes))
+        return [""] + list(dict.fromkeys(seed + codes + all_codes))
     codes = [c for c, _, _ in tt.danh_sach()]
-    return [""] + list(dict.fromkeys(["vnm", "usa"] + codes))
+    return [""] + list(dict.fromkeys(seed + codes))
 
 
 def chon_thi_truong_multi(label, cur_code, key, queries=None, container=None):
@@ -998,7 +1208,8 @@ def chon_thi_truong_multi(label, cur_code, key, queries=None, container=None):
     qg_stats = {c: {"impressions": imp, "clicks": clk} for c, imp, clk in tt.quoc_gia_tu_khoa(queries=queries, limit=60)}
     all_stats = {c: {"impressions": imp, "clicks": clk} for c, imp, clk in tt.danh_sach()}
     cur_list = tt.parse_codes(cur_code)
-    opts = list(dict.fromkeys(["vnm", "usa"] + list(qg_stats) + list(all_stats) + cur_list))
+    seed = ["usa", "aus", "gbr", "can", "sgp", "vnm"] if CHE_DO_NN == "en" else ["vnm", "usa", "aus", "gbr", "can", "sgp"]
+    opts = list(dict.fromkeys(seed + list(qg_stats) + list(all_stats) + cur_list))
 
     def _fmt_qg(c):
         st_ = qg_stats.get(c) or all_stats.get(c)
@@ -1008,8 +1219,8 @@ def chon_thi_truong_multi(label, cur_code, key, queries=None, container=None):
 
     picked = ui.multiselect(
         label, opts, default=[c for c in cur_list if c in opts], format_func=_fmt_qg, key=key,
-        placeholder="Tất cả thị trường (chọn 1 hoặc nhiều quốc gia)",
-        help="Để trống = Tất cả thị trường. Khi từ khoá có lượt tìm từ quốc gia mới trên Google, quốc gia đó tự động xuất hiện trong danh sách kèm số lượt hiển thị.")
+        placeholder="Tất cả thị trường (chọn 1 hoặc nhiều quốc gia, VD: Mỹ + Úc)",
+        help="Để trống = Tất cả thị trường. Có thể gộp nhiều thị trường mục tiêu (VD: 🇺🇸 Mỹ + 🇦🇺 Úc) hoặc tạo bộ riêng cho từng nước để so sánh.")
     return tt.join_codes(picked)
 
 
@@ -1024,14 +1235,16 @@ def chuan_url_tim(s):
     return s.split("#")[0]
 
 
-def chon_url_co_loc(label, paths, key, allow_empty=False, empty_label="— không đặt —", help=None, container=None):
-    """Chọn 1 URL có hỗ trợ: lọc theo Loại trang + dán URL đầy đủ / gõ tìm nhanh + tự gợi ý khớp dữ liệu đã có."""
+def chon_url_co_loc(label, paths, key, allow_empty=False, empty_label="— không đặt —", help=None, container=None, pref_key=None, nav_step=True):
+    """Chọn 1 URL có hỗ trợ: lọc theo Loại trang + dán URL đầy đủ / gõ tìm nhanh + giữ nguyên URL đang chọn khi chuyển tab + nút ◀ / ▶."""
     ui = container or st
     clean_paths = [p for p in paths if p]
     c1, c2 = ui.columns([1.4, 2.2])
-    f_loai = c1.multiselect("Loại trang", LOAI, key=f"{key}-loai", placeholder="Tất cả loại trang")
-    q_raw = c2.text_input("Dán URL đầy đủ hoặc gõ tìm nhanh", key=f"{key}-q",
-                          placeholder=f"{ACTIVE_BASE}/... hoặc gõ từ khoá")
+    nho_widget(f"{key}-loai", [])
+    nho_widget(f"{key}-q", "")
+    f_loai = luu_widget(f"{key}-loai", c1.multiselect("Loại trang", LOAI, key=f"{key}-loai", placeholder="Tất cả loại trang"))
+    q_raw = luu_widget(f"{key}-q", c2.text_input("Dán URL đầy đủ hoặc gõ tìm nhanh", key=f"{key}-q",
+                                                 placeholder=f"{ACTIVE_BASE}/... hoặc gõ từ khoá"))
     qp = chuan_url_tim(q_raw)
     matched = [p for p in clean_paths if (not f_loai or loai_trang(p) in f_loai)
                and (not qp or qp.lower() in p.lower() or p.lower() in qp.lower())]
@@ -1042,15 +1255,15 @@ def chon_url_co_loc(label, paths, key, allow_empty=False, empty_label="— khôn
     opts = ([""] + matched) if allow_empty else (matched or clean_paths[:1] or [""])
     # Tự chọn khớp chính xác khi vừa dán URL
     if pasted_exact and pasted_exact in opts and st.session_state.get(f"{key}-last-q") != q_raw:
-        st.session_state[key] = pasted_exact
+        dat_chon_id(key, pasted_exact, pref_key)
     elif qp and len(matched) == 1 and st.session_state.get(f"{key}-last-q") != q_raw:
-        st.session_state[key] = matched[0]
+        dat_chon_id(key, matched[0], pref_key)
     st.session_state[f"{key}-last-q"] = q_raw
-    if st.session_state.get(key) not in opts:
-        st.session_state[key] = opts[0]
     lbl = f"{label} ({len(matched)} URL khớp)" if (f_loai or qp) else label
-    return ui.selectbox(lbl, opts, key=key, help=help,
-                        format_func=lambda x: empty_label if not x else f"{x}   ·   {loai_trang(x)}")
+    return chon_id_co_nho(
+        lbl, opts, key, pref_key=pref_key, container=ui, nav_step=nav_step, help=help,
+        format_func=lambda x: empty_label if not x else f"{x}   ·   {loai_trang(x)}",
+    )
 
 
 def doi(cur_v, prev_v, nguoc=False, fmt_s="{:+d}"):
@@ -1463,12 +1676,19 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao")):
     cnt = Counter(i["muc_do"] for i in issues)
     levels = st.pills("Mức độ", list(MUC_DO_TEN), wrap=True, selection_mode="multi", default=list(default_levels),
                       format_func=lambda k: f"{MUC_DO_TEN[k]} ({cnt.get(k, 0)})", key=f"lv-{key}") or []
-    c2, c3, c4, c5 = st.columns([2, 2, 1.4, 2.4])
     groups = sorted({i["nhom"] for i in issues})
-    pick = c2.multiselect("Nhóm", groups, key=f"gr-{key}", placeholder="Tất cả nhóm")
-    loai = c3.multiselect("Loại trang", LOAI, key=f"lt-{key}", placeholder="Tất cả loại")
-    lang = c4.pills("Ngôn ngữ", ["VI", "EN"], wrap=True, selection_mode="multi", key=f"ng-{key}") or []
-    q = c5.text_input("Tìm theo URL / nội dung", key=f"q-{key}", placeholder="Dán URL đầy đủ hoặc gõ từ khoá")
+    if DA_NGON_NGU:
+        c2, c3, c4, c5 = st.columns([2, 2, 1.4, 2.4])
+        pick = c2.multiselect("Nhóm", groups, key=f"gr-{key}", placeholder="Tất cả nhóm")
+        loai = c3.multiselect("Loại trang", LOAI, key=f"lt-{key}", placeholder="Tất cả loại")
+        lang = c4.pills("Ngôn ngữ", ["VI", "EN"], wrap=True, selection_mode="multi", key=f"ng-{key}") or []
+        q = c5.text_input("Tìm theo URL / nội dung", key=f"q-{key}", placeholder="Dán URL đầy đủ hoặc gõ từ khoá")
+    else:
+        c2, c3, c5 = st.columns([2, 2, 2.8])
+        pick = c2.multiselect("Nhóm", groups, key=f"gr-{key}", placeholder="Tất cả nhóm")
+        loai = c3.multiselect("Loại trang", LOAI, key=f"lt-{key}", placeholder="Tất cả loại")
+        lang = []
+        q = c5.text_input("Tìm theo URL / nội dung", key=f"q-{key}", placeholder="Dán URL đầy đủ hoặc gõ từ khoá")
     qp = chuan_url_tim(q)
     rows = [i for i in issues if i["muc_do"] in levels and (not pick or i["nhom"] in pick)
             and (not loai or loai_trang(i["url"]) in loai)
@@ -2012,18 +2232,20 @@ def them_du_an_dialog():
                            placeholder="Để trống = tự lấy https://ten-mien.../ (hoặc điền sc-domain:...)", key="dlg-da-gsc")
     ga4_da = c4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
                            placeholder="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="dlg-da-ga4")
-    c5, c6 = st.columns(2)
+    c5, c6, c7 = st.columns([1.4, 1.4, 1.6])
     sk_da = c5.text_input("Sự kiện chuyển đổi chính GA4 (nhiều sự kiện cách nhau dấu phẩy)", value="cta_click",
                           placeholder="cta_click, sign_up, purchase, generate_lead...", key="dlg-da-sk")
     brand_da = c6.text_input("Từ khoá thương hiệu (Regex)",
                              placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="dlg-da-brand")
+    nn_da = c7.selectbox("Ngôn ngữ website", list(CHE_DO_NGON_NGU_TEN), format_func=CHE_DO_NGON_NGU_TEN.get, key="dlg-da-nn",
+                         help="Tự động nhận diện sẽ tự phân biệt web Song ngữ (VI+EN), Thuần Việt hoặc Thuần Tiếng Anh ngay sau lần quét đầu tiên.")
     tc_raw = st.text_area("Danh sách trang chính ưu tiên (mỗi dòng 1 đường dẫn, dùng cho kiểm tra nhanh & đo tốc độ)",
                           value="/\n", height=90, key="dlg-da-tc")
     if st.button("✅ Tạo dự án & Bắt đầu theo dõi", type="primary", width="stretch", key="dlg-da-save"):
         tc_list = [x.strip() for x in tc_raw.replace(",", "\n").splitlines() if x.strip()] or ["/"]
         proj, err = du_an.tao_moi(
             ten=ten_da, base=base_da, gsc_site_url=gsc_da, ga4_property_id=ga4_da,
-            su_kien_chinh_ga4=sk_da, tu_khoa_thuong_hieu=brand_da, trang_chinh=tc_list
+            su_kien_chinh_ga4=sk_da, tu_khoa_thuong_hieu=brand_da, trang_chinh=tc_list, ngon_ngu_site=nn_da,
         )
         if err:
             st.error(err)
@@ -2074,7 +2296,18 @@ def sua_du_an_dialog(ma_da):
         key=f"dlg-ed-brand-{ma_da}",
     )
     cur_loc = ((p_cfg.get("sites") or {}).get("local") or {}).get("base") or p_info.get("local_base") or ""
-    e_local = st.text_input(
+    cur_nn_p = str(p_cfg.get("ngon_ngu_site") or p_info.get("ngon_ngu_site") or "tu_dong").strip().lower()
+    if cur_nn_p not in CHE_DO_NGON_NGU_TEN:
+        cur_nn_p = "tu_dong"
+    c7, c8 = st.columns([1.4, 1.8])
+    e_nn = c7.selectbox(
+        "Ngôn ngữ website",
+        list(CHE_DO_NGON_NGU_TEN),
+        index=list(CHE_DO_NGON_NGU_TEN).index(cur_nn_p),
+        format_func=CHE_DO_NGON_NGU_TEN.get,
+        key=f"dlg-ed-nn-{ma_da}",
+    )
+    e_local = c8.text_input(
         "URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
         value=cur_loc,
         key=f"dlg-ed-loc-{ma_da}",
@@ -2083,7 +2316,7 @@ def sua_du_an_dialog(ma_da):
         _, err = du_an.cap_nhat(
             ma_da, ten=e_ten, base=e_base, local_base=e_local,
             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
-            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
+            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn,
         )
         if err:
             st.error(err)
@@ -2220,15 +2453,16 @@ if du_an.chua_co_website() and page not in ("⚙️ Cài đặt", "Cài đặt")
                                 placeholder="Để trống = tự lấy https://ten-mien.../ (hoặc sc-domain:...)", key="ob-gsc")
         ob_ga4 = ob4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
                                 placeholder="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="ob-ga4")
-        ob5, ob6 = st.columns(2)
+        ob5, ob6, ob7 = st.columns([1.4, 1.4, 1.6])
         ob_sk = ob5.text_input("Sự kiện chuyển đổi chính GA4 (cách nhau dấu phẩy)", value="cta_click", key="ob-sk")
         ob_brand = ob6.text_input("Từ khoá thương hiệu (Regex)", placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="ob-brand")
+        ob_nn = ob7.selectbox("Ngôn ngữ website", list(CHE_DO_NGON_NGU_TEN), format_func=CHE_DO_NGON_NGU_TEN.get, key="ob-nn")
         ob_tc = st.text_area("Các trang quan trọng cần ưu tiên theo dõi (mỗi dòng 1 đường dẫn)", value="/\n", height=80, key="ob-tc")
         if st.button("Tạo dự án & Bắt đầu theo dõi ngay", type="primary", width="stretch", key="ob-submit"):
             tc_list_ob = [x.strip() for x in ob_tc.replace(",", "\n").splitlines() if x.strip()] or ["/"]
             proj_ob, err_ob = du_an.tao_moi(
                 ten=ob_ten, base=ob_base, gsc_site_url=ob_gsc, ga4_property_id=ob_ga4,
-                su_kien_chinh_ga4=ob_sk, tu_khoa_thuong_hieu=ob_brand, trang_chinh=tc_list_ob,
+                su_kien_chinh_ga4=ob_sk, tu_khoa_thuong_hieu=ob_brand, trang_chinh=tc_list_ob, ngon_ngu_site=ob_nn,
             )
             if err_ob:
                 st.error(err_ob)
@@ -2400,9 +2634,9 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
     _info = task_info() if site == "live" else None
     tieu_de("Quét & lịch sử", "Công cụ **chỉ đọc** website (tải từng trang như Google), không sửa gì trên server.\n\n"
                                "- **Quét toàn bộ site**: mọi URL trong sitemap + URL tìm thấy qua link.\n"
-                               "- **Tuỳ chọn phần quét**: Ở lần đầu quét site lớn hoặc khi cần kết quả nhanh, bạn có thể tạm bỏ tích "
-                               "**Kiểm tra ảnh**, **File CSS/JS** hoặc **Link ra ngoài** để quét rất nhanh (chỉ ~1 phút), sau đó bấm "
-                               "**Quét bổ sung** cho các phần còn lại bất kỳ lúc nào ngay trên bản quét đó.\n"
+                               "- **Phạm vi kiểm tra linh hoạt (tái sử dụng bất kỳ lúc nào)**: Chọn **Quét nhanh cấu trúc & nội dung** "
+                               "khi cần soát nhanh toàn site về HTML, Title, Meta, H1, Schema, Link nội bộ & lỗi 404 (chỉ ~1 phút — dùng cả cho lần quét đầu trên site lớn lẫn sau mỗi đợt đăng bài / sửa cấu trúc); "
+                               "các hạng mục nặng hơn (**Ảnh**, **Link ra ngoài**) có thể bấm **Quét bổ sung** ngay trên bản quét đó bất kỳ lúc nào.\n"
                                "- **Kiểm tra nhanh**: chỉ các trang chính, dùng ngay sau khi upload.\n"
                                "- **Quét danh sách URL**: tối đa 50 URL vừa sửa.\n\n"
                                "Mỗi lần quét lưu thành một **bản** trong Lịch sử. Ghi chú giúp nhớ bản đó quét sau việc "
@@ -2414,10 +2648,14 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
     is_first_scan = len(runs) == 0
     with st.container(border=True, key="card-scan"):
         st.markdown("**Quét mới**")
-        # Tuỳ chọn hạng mục quét (mặc định lần đầu bỏ sẵn Kiểm tra ảnh & Link ngoài để quét nhanh hơn; có thể bật/tắt tuỳ ý)
-        opt_presets = ["Nhanh cho lần đầu (bỏ Ảnh & Link ngoài)", "Đầy đủ tất cả hạng mục", "Tuỳ chỉnh từng phần"]
+        # Tuỳ chọn phạm vi kiểm tra — tái sử dụng được cho mọi lần quét khi cần rà nhanh cấu trúc/on-page/404 toàn site
+        opt_presets = [
+            "Quét nhanh cấu trúc & nội dung (bỏ Ảnh & Link ngoài)",
+            "Đầy đủ tất cả hạng mục",
+            "Tuỳ chỉnh từng phần",
+        ]
         def_preset = opt_presets[0] if is_first_scan else opt_presets[1]
-        if "scan-preset" not in st.session_state:
+        if st.session_state.get("scan-preset") not in opt_presets:
             st.session_state["scan-preset"] = def_preset
         sel_preset = st.pills(
             "Phạm vi kiểm tra khi quét",
@@ -2425,7 +2663,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
             selection_mode="single",
             wrap=True,
             key="scan-preset",
-            help="Trang HTML, Title, Meta, H1, Canonical, Schema, Hreflang & Liên kết nội bộ luôn được quét đầy đủ. Bạn có thể tạm bỏ kiểm tra dung lượng Ảnh / Link ngoài để quét xong nhanh gấp 3–4 lần rồi bấm Quét bổ sung sau.",
+            help="Dùng lại được mọi lúc: Trang HTML, Title, Meta, H1, Canonical, Schema, Hreflang, Liên kết nội bộ & lỗi 404 luôn được quét đầy đủ. Chế độ nhanh tạm bỏ đo dung lượng Ảnh & Link ngoài để xong nhanh gấp 3–4 lần (vẫn có thể bấm Quét bổ sung sau).",
         ) or def_preset
         if sel_preset == opt_presets[0]:
             scan_opts = {
@@ -2434,7 +2672,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                 "kiem_tra_tai_nguyen": True,
                 "kiem_tra_link_ngoai": False,
             }
-            st.caption("Chế độ nhanh: Quét toàn bộ HTML, On-page, Schema, Liên kết nội bộ & CSS/JS · Tạm bỏ qua đo dung lượng Ảnh & Link ngoài (có thể **Quét bổ sung** ngay sau khi xong).")
+            st.caption("Chế độ nhanh (dùng cho lần đầu quét site lớn hoặc sau mỗi đợt đăng bài / sửa cấu trúc): Quét đầy đủ HTML, On-page, Schema, Liên kết nội bộ, lỗi 404 & CSS/JS · Tạm bỏ Ảnh & Link ngoài (có thể bấm **Quét bổ sung** bất kỳ lúc nào).")
         elif sel_preset == opt_presets[1]:
             scan_opts = {
                 "tim_them_theo_link_noi_bo": bool(q_cfg_cur.get("tim_them_theo_link_noi_bo", True)),
@@ -2683,10 +2921,9 @@ elif page in ("🧩 Vấn đề", "Vấn đề"):
 
 # ============================================================== VI ↔ EN
 elif page in ("🌐 VI ↔ EN", "VI ↔ EN"):
-    tieu_de("VI ↔ EN", "Ghép trang tiếng Việt với bản tiếng Anh (theo hreflang).\n\n"
-                       "- **Hreflang & lệch**: lỗi khai báo bản dịch, chênh lệch độ dài / index / schema giữa 2 bản.\n"
-                       "- **Kế hoạch bản EN**: trang VI chưa có bản EN – chỉ để lên kế hoạch, không tính là vấn đề.\n"
-                       "- **Các cặp trang**: so từng cặp.")
+    tieu_de("VI ↔ EN & Hreflang", "Kiểm tra khai báo `hreflang` đa ngôn ngữ / đa vùng và đối chiếu trang tiếng Việt ↔ tiếng Anh.\n\n"
+                                  "- **Song ngữ VI ↔ EN**: ghép cặp trang Việt – Anh, kiểm tra chênh lệch độ dài / index / schema và theo dõi kế hoạch dịch.\n"
+                                  "- **Website 1 ngôn ngữ (Thuần Việt / Thuần Anh) hoặc đa thị trường (VD: US + AU)**: không báo lỗi giả thiếu bản dịch; nếu có dùng thẻ `hreflang` theo vùng (`en-us`, `en-au`, `x-default`…) công cụ vẫn kiểm tra tự trỏ, hai chiều và đích 200.")
     full_runs = [r for r in runs if r["mode"] == "full"]
     if not full_runs:
         st.info("Chưa có lần quét toàn bộ site.")
@@ -2694,6 +2931,32 @@ elif page in ("🌐 VI ↔ EN", "VI ↔ EN"):
     with st.container(key="loc-vien"):
         vr = st.selectbox("Bản quét", full_runs, format_func=run_label, key="vien-run")
     run = cached_run(vr["id"])
+    ml_iss = [i for i in vd.loc(run["issues"]) if vd.thong_tin(i)["nhom"] == "Đa ngôn ngữ"]
+    if not la_da_ngon_ngu(cfg, run):
+        ten_nn = "Tiếng Anh (English)" if che_do_ngon_ngu(cfg, run) == "en" else "Tiếng Việt"
+        reg_rows = regional_rows(run)
+        k = st.columns(3)
+        k[0].metric("Ngôn ngữ chính của site", ten_nn)
+        k[1].metric("Trang có khai báo hreflang", len(reg_rows))
+        k[2].metric("Vấn đề hreflang / thẻ lang", len(ml_iss))
+        if ml_iss:
+            prev_full = next((r for r in full_runs if r["id"] < vr["id"]), None)
+            prev_ml = [i for i in vd.loc(cached_run(prev_full["id"])["issues"]) if vd.thong_tin(i)["nhom"] == "Đa ngôn ngữ"] \
+                if prev_full else None
+            render_types([t for t in vd.tong_hop(ml_iss, prev_ml) if t["so_url"] or t["het"]], "vien-single",
+                         nguon=f"bản quét {ten_ban_quet(vr, ngan=True)}")
+        if reg_rows:
+            st.markdown("**Danh sách khai báo Hreflang đa vùng trên website** (VD: `en-us`, `en-au`, `x-default`…)")
+            show_table(pd.DataFrame(reg_rows), "vien-regional")
+        elif not ml_iss:
+            st.info(
+                f"Dự án này đang vận hành **1 ngôn ngữ duy nhất ({ten_nn})** và không dùng thẻ `hreflang` đa vùng — "
+                "công cụ đã tự động tắt cảnh báo thiếu bản dịch và ẩn các bộ lọc ngôn ngữ thừa.\n\n"
+                "- **Nếu nhắm nhiều thị trường cùng ngôn ngữ (VD: Mỹ `US` và Úc `AU` chung 1 bộ URL)**: không bắt buộc gắn `hreflang`; "
+                "bạn có thể chọn gộp `🇺🇸 Mỹ · 🇦🇺 Úc` (hoặc tách 2 bộ riêng) trong mục **Từ khoá**, **Theo dõi URL** và **Search Console › Chuyên sâu › Thị trường**.\n"
+                "- **Nếu triển khai URL riêng theo vùng (VD: `/` cho `en-us` và `/au/` cho `en-au`)**: gắn thẻ `hreflang` 2 chiều, công cụ sẽ tự động kiểm tra và hiển thị bảng đối chiếu tại đây."
+            )
+        st.stop()
     try:
         clicks = page_clicks(28)
     except Exception:  # noqa: BLE001 – chưa kết nối Google vẫn so được
@@ -2894,10 +3157,16 @@ elif page in ("📄 Danh sách URL", "Danh sách URL"):
 
     all_cols = list(vdf.columns)
     with _loc.expander("Lọc thêm & chọn cột"):
-        f1, f2, f3 = st.columns([3, 1.4, 1.6])
-        f_loai = f1.multiselect("Loại trang", LOAI, placeholder="Tất cả loại", key="ds-loai")
-        f_lang = f2.pills("Ngôn ngữ", ["VI", "EN"], wrap=True, selection_mode="multi", key="ds-lang") or []
-        f_idx = f3.pills("Index", ["index", "noindex"], wrap=True, selection_mode="multi", key="ds-idx") or []
+        if la_da_ngon_ngu(cfg, run):
+            f1, f2, f3 = st.columns([3, 1.4, 1.6])
+            f_loai = f1.multiselect("Loại trang", LOAI, placeholder="Tất cả loại", key="ds-loai")
+            f_lang = f2.pills("Ngôn ngữ", ["VI", "EN"], wrap=True, selection_mode="multi", key="ds-lang") or []
+            f_idx = f3.pills("Index", ["index", "noindex"], wrap=True, selection_mode="multi", key="ds-idx") or []
+        else:
+            f1, f3 = st.columns([3.4, 1.8])
+            f_loai = f1.multiselect("Loại trang", LOAI, placeholder="Tất cả loại", key="ds-loai")
+            f_lang = []
+            f_idx = f3.pills("Index", ["index", "noindex"], wrap=True, selection_mode="multi", key="ds-idx") or []
         VIEWS = {
             "Theo bộ xem": None,
             "Cơ bản": ["URL", "Loại trang", "Ngôn ngữ", "Mã", "Index", "Trong sitemap", "Title", "🔴 Lỗi", "🟡 Cảnh báo"],
@@ -3141,15 +3410,26 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
     all_paths = sorted(recs, key=lambda x: (LOAI.index(loai_trang(x)), x))
     base = cfg["sites"][site]["base"].rstrip("/")
 
+    is_bilingual_hs = la_da_ngon_ngu(cfg, run)
     with st.container(key="loc-hs-chon"):
-        c1, c2, c3 = st.columns([2.6, 2, 1.1])
-        q = c1.text_input("Dán URL hoặc gõ một phần đường dẫn", key="hs-q",
-                          placeholder=f"{ACTIVE_BASE}/bang-gia/  hoặc  bang-gia")
-        f_loai = c2.multiselect("Loại trang", LOAI, key="hs-loai", placeholder="Tất cả loại")
-        f_lang = c3.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="hs-lang") or []
+        nho_widget("hs-q", "")
+        nho_widget("hs-loai", [])
+        if is_bilingual_hs:
+            nho_widget("hs-lang", [])
+            c1, c2, c3 = st.columns([2.6, 2, 1.1])
+            q = luu_widget("hs-q", c1.text_input("Dán URL hoặc gõ một phần đường dẫn", key="hs-q",
+                                                 placeholder=f"{ACTIVE_BASE}/bang-gia/  hoặc  bang-gia"))
+            f_loai = luu_widget("hs-loai", c2.multiselect("Loại trang", LOAI, key="hs-loai", placeholder="Tất cả loại"))
+            f_lang = luu_widget("hs-lang", c3.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="hs-lang") or [])
+        else:
+            c1, c2 = st.columns([2.8, 2.2])
+            q = luu_widget("hs-q", c1.text_input("Dán URL hoặc gõ một phần đường dẫn", key="hs-q",
+                                                 placeholder=f"{ACTIVE_BASE}/...  hoặc  từ khoá đường dẫn"))
+            f_loai = luu_widget("hs-loai", c2.multiselect("Loại trang", LOAI, key="hs-loai", placeholder="Tất cả loại"))
+            f_lang = []
         qs = (q or "").strip()
         qp = (urlparse(qs).path or "/") if qs.startswith(("http://", "https://")) else qs
-        opts = [p for p in all_paths if (not f_loai or loai_trang(p) in f_loai) and (not f_lang or ngon_ngu(p) in f_lang)
+        opts = [p for p in all_paths if (not f_loai or loai_trang(p) in f_loai) and (not f_lang or ngon_ngu(p, cfg=cfg, run=run) in f_lang)
                 and (not qp or qp.lower() in p.lower())]
         if not opts:
             st.warning("Không có trang nào khớp trong lần quét gần nhất. Nếu là URL mới đăng: bấm kiểm tra trực tiếp.")
@@ -3164,14 +3444,19 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
         if qp in recs and st.session_state.get("hs-q-last") != qs:          # dán đúng URL → chọn luôn trang đó
             dat_chon_id("hs-path", qp, "trang_dang_xem")
         st.session_state["hs-q-last"] = qs
-        path = chon_id_co_nho(f"Trang ({len(opts)} trang khớp)", opts, "hs-path", pref_key="trang_dang_xem",
-                              format_func=lambda x: f"{x}   ·   {loai_trang(x)}")
+        path = chon_id_co_nho(
+            f"Trang ({len(opts)} trang khớp)" if (f_loai or f_lang or qp) else "Trang",
+            opts, "hs-path", pref_key="trang_dang_xem", nav_step=True,
+            format_func=lambda x: f"{x}   ·   {loai_trang(x)}",
+        )
 
     rec = recs[path]
     own = vd.loc([i for i in run["issues"] if i["url"] == path])
     cnt_i = Counter(i["muc_do"] for i in own)
-    cp, _, _ = vi_en_pairs(run, cfg)
-    twin = next((x["en"] for x in cp if x["vi"] == path), None) or next((x["vi"] for x in cp if x["en"] == path), None)
+    twin = None
+    if is_bilingual_hs:
+        cp, _, _ = vi_en_pairs(run, cfg)
+        twin = next((x["en"] for x in cp if x["vi"] == path), None) or next((x["vi"] for x in cp if x["en"] == path), None)
     k = st.columns(6)
     k[0].metric("Mã", rec.get("status"))
     k[1].metric("Index", ("noindex" if rec.get("noindex") else "index") if "title" in rec else "–")
@@ -3180,9 +3465,11 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
     k[4].metric("Số từ", rec.get("so_tu", "–"))
     k[5].metric("Lỗi / cảnh báo", f"{cnt_i.get('loi', 0)} / {cnt_i.get('canh_bao', 0)}", help="🔴 lỗi / 🟡 cảnh báo của trang này trong bản quét")
     a1, a2 = st.columns([4, 1.6], vertical_alignment="center")
-    a1.caption(f"{loai_trang(path)} · "
-               + (f"bản {'EN' if ngon_ngu(path) == 'vi' else 'VI'}: **{twin}**" if twin else "chưa có bản ngôn ngữ còn lại")
-               + f" · [mở trang trên web ↗]({base}{path})  \nBản quét: {ten_ban_quet(full_runs[0], ngan=True)}")
+    twin_note = (
+        (f" · bản {'EN' if ngon_ngu(path, cfg=cfg, run=run) == 'vi' else 'VI'}: **{twin}**" if twin else " · chưa có bản ngôn ngữ còn lại")
+        if is_bilingual_hs else ""
+    )
+    a1.caption(f"{loai_trang(path)}{twin_note} · [mở trang trên web ↗]({base}{path})  \nBản quét: {ten_ban_quet(full_runs[0], ngan=True)}")
     if a2.button("Kiểm tra lại ngay", width="stretch", key="hs-live-btn",
                  help="Tải trang ngay bây giờ (không lưu) và so với lần quét – dùng sau khi vừa sửa trang"):
         _, lrun_, liss = do_scan(site, "url", urls=[base + path], save=False)
@@ -3313,8 +3600,10 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
                 show_table(op_bang(res_), "hs-op-bang", hint=False)
             chon_ = kws_[0]
             if len(res_) > 1:
-                chon_ = st.selectbox("Xem chi tiết từ khoá", kws_, key="hs-op-chon",
-                                     format_func=lambda k_: k_ + ("  (chấm thử)" if k_ not in gan else ""))
+                chon_ = chon_id_co_nho(
+                    "Xem chi tiết từ khoá", kws_, "hs-op-chon", nav_step=True,
+                    format_func=lambda k_: k_ + ("  (chấm thử)" if k_ not in gan else ""),
+                )
             op_chi_tiet(res_[kws_.index(chon_)], "hs-op-ct")
     elif tab == "Nội dung & mã":
         page_detail(rec)
@@ -3428,13 +3717,21 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
                    "lk-weak", empty="Không có.", column_config=strength_col)
     elif tab == "Bản đồ":
         with st.container(key="loc-lk-ban-do"):
-            f1, f2, f3 = st.columns([1.2, 2.4, 2.4])
-            lk_lang = f1.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", default=["vi", "en"],
-                               format_func=str.upper, key="lk-lang") or ["vi", "en"]
-            lk_types = f2.multiselect("Loại trang", LOAI, key="lk-type", placeholder="Tất cả loại")
-            lk_zones = f3.pills("Link vẽ trên bản đồ", list(lk.VI_TRI_TEN), selection_mode="multi", default=["noi_dung"],
-                                format_func=lambda z: {"noi_dung": "Trong nội dung", "phu": "Khối phụ",
-                                                       "menu": "Menu & chân trang"}[z], key="lk-zone", wrap=True) or []
+            if la_da_ngon_ngu(cfg, lrun):
+                f1, f2, f3 = st.columns([1.2, 2.4, 2.4])
+                lk_lang = f1.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", default=["vi", "en"],
+                                   format_func=str.upper, key="lk-lang") or ["vi", "en"]
+                lk_types = f2.multiselect("Loại trang", LOAI, key="lk-type", placeholder="Tất cả loại")
+                lk_zones = f3.pills("Link vẽ trên bản đồ", list(lk.VI_TRI_TEN), selection_mode="multi", default=["noi_dung"],
+                                    format_func=lambda z: {"noi_dung": "Trong nội dung", "phu": "Khối phụ",
+                                                           "menu": "Menu & chân trang"}[z], key="lk-zone", wrap=True) or []
+            else:
+                f2, f3 = st.columns([2.6, 2.6])
+                lk_lang = ["vi", "en"]
+                lk_types = f2.multiselect("Loại trang", LOAI, key="lk-type", placeholder="Tất cả loại")
+                lk_zones = f3.pills("Link vẽ trên bản đồ", list(lk.VI_TRI_TEN), selection_mode="multi", default=["noi_dung"],
+                                    format_func=lambda z: {"noi_dung": "Trong nội dung", "phu": "Khối phụ",
+                                                           "menu": "Menu & chân trang"}[z], key="lk-zone", wrap=True) or []
             g1, g2 = st.columns([1.8, 4.2])
             lk_noidx = g1.toggle("Hiện trang noindex", value=True, key="lk-noidx")
             lk_prob = g2.toggle("Chỉ trang mồ côi / trang cụt (và trang nối với chúng)", value=False, key="lk-prob")
@@ -3481,9 +3778,13 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
                                      for r in deadends]), "lk-dead")
     else:
         with st.container(key="loc-lk-b"):
-            f1, f2 = st.columns([1.2, 4])
-            b_lang = f1.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="lk-b-lang") or []
-            b_types = f2.multiselect("Loại trang", LOAI, key="lk-b-type", placeholder="Tất cả loại")
+            if la_da_ngon_ngu(cfg, lrun):
+                f1, f2 = st.columns([1.2, 4])
+                b_lang = f1.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="lk-b-lang") or []
+                b_types = f2.multiselect("Loại trang", LOAI, key="lk-b-type", placeholder="Tất cả loại")
+            else:
+                b_lang = []
+                b_types = st.multiselect("Loại trang", LOAI, key="lk-b-type", placeholder="Tất cả loại")
         huong_dan("**Sức mạnh nội bộ**: kiểu PageRank (trang mạnh nhất = 100). Link trong nội dung tính nặng nhất, khối phụ "
                    "vừa, menu / chân trang nhẹ.")
         show_table(lk.table([r for r in lk_rows if (not b_lang or r["lang"] in b_lang)
@@ -3554,13 +3855,14 @@ elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
         if changed:
             st.toast(f"Đã lưu {changed} ghi chú")
         diff_opts = [-1] + list(range(len(base_df)))
-        diff_pick = st.selectbox(
+        diff_pick = chon_id_co_nho(
             "Xem đầy đủ nội dung Trước / Sau của một dòng thay đổi",
             diff_opts,
+            f"diff-zoom-{old['id']}-{new['id']}",
+            nav_step=True,
             format_func=lambda idx: "— chọn một dòng trong bảng để phóng to xem đầy đủ —" if idx < 0 else (
                 f"#{idx + 1} · {base_df.iloc[idx]['URL']} · {base_df.iloc[idx]['Thay đổi']}"
             ),
-            key=f"diff-zoom-{old['id']}-{new['id']}",
             label_visibility="collapsed",
         )
         if diff_pick >= 0:
@@ -3657,12 +3959,20 @@ elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)"):
     # ---- Chỉ số từng trang
     tieu_de("Chỉ số từng trang", sub=True, tom_tat="Bấm một dòng để xem đủ chỉ số và gợi ý.")
     with st.container(key="loc-cwv"):
-        f1, f2, f3, f4 = st.columns([2.2, 1.2, 1.6, 2.6])
-        cf_loai = f1.multiselect("Loại trang", LOAI, key="cwv-loai", placeholder="Tất cả loại")
-        cf_lang = f2.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="cwv-lang") or []
-        cf_dev = f3.pills("Thiết bị", devs, selection_mode="multi", format_func=THIET_BI.get, key="cwv-dev") or []
-        cf_rate = f4.pills("Đánh giá", ["kem", "can_cai_thien", "tot"], selection_mode="multi", wrap=True,
-                           format_func=DANH_GIA.get, key="cwv-rate") or []
+        if DA_NGON_NGU:
+            f1, f2, f3, f4 = st.columns([2.2, 1.2, 1.6, 2.6])
+            cf_loai = f1.multiselect("Loại trang", LOAI, key="cwv-loai", placeholder="Tất cả loại")
+            cf_lang = f2.pills("Ngôn ngữ", ["vi", "en"], selection_mode="multi", format_func=str.upper, key="cwv-lang") or []
+            cf_dev = f3.pills("Thiết bị", devs, selection_mode="multi", format_func=THIET_BI.get, key="cwv-dev") or []
+            cf_rate = f4.pills("Đánh giá", ["kem", "can_cai_thien", "tot"], selection_mode="multi", wrap=True,
+                               format_func=DANH_GIA.get, key="cwv-rate") or []
+        else:
+            f1, f3, f4 = st.columns([2.4, 1.8, 2.8])
+            cf_loai = f1.multiselect("Loại trang", LOAI, key="cwv-loai", placeholder="Tất cả loại")
+            cf_lang = []
+            cf_dev = f3.pills("Thiết bị", devs, selection_mode="multi", format_func=THIET_BI.get, key="cwv-dev") or []
+            cf_rate = f4.pills("Đánh giá", ["kem", "can_cai_thien", "tot"], selection_mode="multi", wrap=True,
+                               format_func=DANH_GIA.get, key="cwv-rate") or []
         cf_q = st.text_input("Tìm URL", key="cwv-q", placeholder="Dán URL đầy đủ hoặc gõ một phần đường dẫn, vd. bang-gia")
     cf_qp = chuan_url_tim(cf_q)
     res_f = [r for r in cur_c["results"]
@@ -4001,7 +4311,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
             y_, m_ = (y_ - 1, 12) if m_ == 1 else (y_, m_ - 1)
         gc1, gc2 = st.columns([2.2, 2.8], vertical_alignment="center")
         mg = gc1.selectbox("Tháng phân tích", months_g, index=0, key="geo-month")
-        geo_en = gc2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="geo-inc-en")
+        geo_en = gc2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="geo-inc-en") if la_da_ngon_ngu(cfg, _c_run_gsc) else True
         gd = geo.phan_tich_geo(cfg, month=mg, crawl_run=_c_run_gsc, bao_gom_en=geo_en)
         if gd["ghi_chu_ky"]:
             st.caption(f"⚠️ {gd['ghi_chu_ky']}")
@@ -4204,7 +4514,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
         dc_days = dc_col1.segmented_control("Độ dài mỗi chu kỳ so sánh", [7, 14, 28],
                                             format_func=lambda k: f"3 chu kỳ × {k} ngày",
                                             default=14, key="gsc-decay-days") or 14
-        dc_en = dc_col2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="gsc-decay-en")
+        dc_en = dc_col2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="gsc-decay-en") if la_da_ngon_ngu(cfg, _c_run_gsc) else True
         dc_data = cached_decay(dc_days, str(cur[1]), _c_run_gsc["id"] if _c_run_gsc else 0, bao_gom_en=dc_en)
         if not dc_data["du_du_lieu"]:
             st.info("Kho dữ liệu Search Console chưa đủ số ngày lịch sử (cần tối thiểu 15 ngày) để phân tích 3 chu kỳ liên tiếp.")
@@ -4794,21 +5104,26 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             st.caption("Chưa có từ khoá nào có trang đích (đặt trang đích ở Quản lý bộ từ khoá, hoặc chờ Google xếp trang).")
         else:
             st.caption(op_ghi_chu_quet(op_run))
-            op_vi = [r for r in op_all if not r["en"]]
-            op_en = [r for r in op_all if r["en"]]
-            op_tab = tab_bar([f"Trang tiếng Việt ({len(op_vi)})", f"Trang EN ({len(op_en)})"], "tk-op-tab", "tk_op_tab")
-            op_ds = op_en if op_tab.startswith("Trang EN") else op_vi
+            if la_da_ngon_ngu(cfg, op_run):
+                op_vi = [r for r in op_all if not r["en"]]
+                op_en = [r for r in op_all if r["en"]]
+                op_tab = tab_bar([f"Trang tiếng Việt ({len(op_vi)})", f"Trang EN ({len(op_en)})"], "tk-op-tab", "tk_op_tab")
+                op_ds = op_en if op_tab.startswith("Trang EN") else op_vi
+                op_key_sfx = op_tab[:8]
+            else:
+                op_ds = list(op_all)
+                op_key_sfx = "all"
             op_ds = sorted(op_ds, key=lambda r: (r["toi_da"] == 0, r["diem"] / r["toi_da"] if r["toi_da"] else 0))
             show_table(op_bang(op_ds, op_bo), "tk-op-bang", empty="Không có từ khoá nào trong nhóm này.")
             if op_ds:
                 op_chon = chon_id_co_nho(
-                    "Xem chi tiết từ khoá", list(range(len(op_ds))), f"tk-op-chon-{op_tab[:8]}",
+                    "Xem chi tiết từ khoá", list(range(len(op_ds))), f"tk-op-chon-{op_key_sfx}", nav_step=True,
                     format_func=lambda i: f"{op_ds[i]['tu_khoa']}  →  {op_ds[i]['path']}  ·  {op.nhan_diem(op_ds[i])}"
                 )
                 op_chi_tiet(op_ds[op_chon], "tk-op-ct")
 
     tieu_de("Biểu đồ một từ khoá", sub=True)
-    g1, g2 = st.columns(2)
+    g1, g2 = st.columns([1.6, 2.4])
     sets_kw = [b for b in sets_hien_thi if b["n"]] or [b for b in sets if b["n"]]
     if sets_kw:
         cb = chon_id_co_nho(
@@ -4817,7 +5132,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
         )
         cbo = next(b for b in sets if b["id"] == cb)
         kws_c = tk.list_keywords(cb)
-        kw_pick = chon_id_co_nho("Từ khoá", [k["tu_khoa"] for k in kws_c], f"tk-chart-{cb}", container=g2)
+        kw_pick = chon_id_co_nho("Từ khoá", [k["tu_khoa"] for k in kws_c], f"tk-chart-{cb}", container=g2, nav_step=True)
         kk = next(k for k in kws_c if k["tu_khoa"] == kw_pick)
         ser = tk.series(kk["tu_khoa"], kk["kieu"], *cur, cbo["thi_truong"])
         if not ser:
@@ -6861,7 +7176,18 @@ else:
                                         placeholder="VD: tencongty|ten\\s*cong\\s*ty",
                                         key=f"cd-da-brand-{_da_sfx}")
                 _cur_local_base = ((cfg.get("sites") or {}).get("local") or {}).get("base") or ""
-                e_local = st.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
+                _cur_nn_open = str(cfg.get("ngon_ngu_site") or cur_p.get("ngon_ngu_site") or "tu_dong").strip().lower()
+                if _cur_nn_open not in CHE_DO_NGON_NGU_TEN:
+                    _cur_nn_open = "tu_dong"
+                d7, d8 = st.columns([1.4, 1.8])
+                e_nn_open = d7.selectbox(
+                    "Ngôn ngữ website",
+                    list(CHE_DO_NGON_NGU_TEN),
+                    index=list(CHE_DO_NGON_NGU_TEN).index(_cur_nn_open),
+                    format_func=CHE_DO_NGON_NGU_TEN.get,
+                    key=f"cd-da-nn-{_da_sfx}",
+                )
+                e_local = d8.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
                                         value=_cur_local_base, key=f"cd-da-local-{_da_sfx}")
                 if st.button("Lưu thông tin Website đang mở", type="primary", key=f"cd-da-save-{_da_sfx}"):
                     old_sk = g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click"
@@ -6870,13 +7196,13 @@ else:
                         proj_saved, err = du_an.cap_nhat(
                             cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
-                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
+                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
                         )
                     else:
                         proj_saved, err = du_an.tao_moi(
                             ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
-                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
+                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
                         )
                     if err:
                         st.error(err)

@@ -19,13 +19,15 @@ from .checks import CANH_BAO, LOI, THONG_TIN
 from .google_sync import _con
 
 
+from .phan_loai import che_do_ngon_ngu, ngon_ngu
+
+
 def _path(url):
     return urlparse(url or "").path or "/"
 
 
-def _lang(path):
-    p = path or ""
-    return "en" if p == "/en" or p.startswith("/en/") else "vi"
+def _lang(path, cfg=None, run=None):
+    return ngon_ngu(path or "/", cfg=cfg, run=run)
 
 
 def _agg_pages(con, a, b):
@@ -74,6 +76,7 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
     """Phân tích xu hướng suy giảm qua 3 chu kỳ liên tiếp (mỗi chu kỳ `so_ngay_moi_ky` ngày, mặc định 14 ngày).
     Nếu kho dữ liệu chưa đủ 3 chu kỳ 14 ngày (42 ngày), tự động co xuống chu kỳ ngắn hơn (tối thiểu 5 ngày/chu kỳ)
     để phát hiện sớm ngay trên dữ liệu hiện có.
+    Với website thuần Tiếng Anh ('en'), tự động bao gồm toàn bộ trang tiếng Anh làm ngôn ngữ chính.
 
     Trả về:
       {
@@ -87,6 +90,9 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
         'issues': list[dict],
       }
     """
+    is_pure_en = che_do_ngon_ngu(cfg, crawl_run) == "en"
+    if is_pure_en:
+        bao_gom_en = True
     with _con() as con:
         r_bounds = con.execute("SELECT MIN(date) a, MAX(date) b FROM gsc_ngay WHERE kieu = 'tong'").fetchone()
         if not r_bounds or not r_bounds["b"]:
@@ -138,7 +144,7 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
     for p in all_paths:
         if p in noindex_pages or p in old_urls or p in recent_pages:
             continue
-        if not bao_gom_en and _lang(p) == "en":
+        if not bao_gom_en and _lang(p, cfg, crawl_run) == "en":
             continue
         d1 = p1.get(p, {"clicks": 0, "impressions": 0, "position": None})
         d2 = p2.get(p, {"clicks": 0, "impressions": 0, "position": None})
@@ -205,7 +211,7 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
             "goi_y": goi_y,
         }
         trang_decay.append(item)
-        if _lang(p) == "vi":
+        if is_pure_en or _lang(p, cfg, crawl_run) == "vi":
             issues.append({
                 "url": p,
                 "muc_do": item["muc_do"],
@@ -226,7 +232,7 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
         d2 = q2.get(q, {"clicks": 0, "impressions": 0, "position": None, "top_page": ""})
         d3 = q3.get(q, {"clicks": 0, "impressions": 0, "position": None, "top_page": ""})
         top_p = d3["top_page"] or d2["top_page"] or d1["top_page"]
-        if not bao_gom_en and _lang(top_p) == "en":
+        if not bao_gom_en and _lang(top_p, cfg, crawl_run) == "en":
             continue
         c1, c2, c3 = d1["clicks"], d2["clicks"], d3["clicks"]
         i1, i2, i3 = d1["impressions"], d2["impressions"], d3["impressions"]

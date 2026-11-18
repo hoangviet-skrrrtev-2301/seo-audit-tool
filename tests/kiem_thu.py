@@ -601,6 +601,125 @@ try:
                             _bad_da_assigns.append(_sub.lineno)
         expect(not _bad_da_assigns,
                "app.py không gán st.session_state['da-chon-select'] sau khi widget đã khởi tạo hay bên trong dialog (chống StreamlitWidgetAlreadyInstantiatedError)")
+
+        # Kiểm thử Website 1 ngôn ngữ (Thuần Tiếng Anh, Thuần Tiếng Việt) & Đa thị trường (US + AU hreflang):
+        print("\nWebsite 1 ngôn ngữ (Thuần Anh / Thuần Việt) & Đa vùng US + AU:")
+        from seo.phan_loai import che_do_ngon_ngu, la_da_ngon_ngu, loai_trang, ngon_ngu
+        from seo.vi_en import regional_rows, vi_en_checks
+        from seo.google_data import analyze as gsc_analyze
+
+        cfg_pure_en = copy.deepcopy(cfg)
+        cfg_pure_en["trang_chinh"] = ["/", "/pricing/", "/blog/"]
+        cfg_pure_en["trang_co_y_noindex"] = []
+        cfg_pure_en["chuyen_huong_bat_buoc"] = []
+        cfg_pure_en["quy_tac_noi_dung"] = []
+        cfg_pure_en["schema"] = {"ten_mong_doi": {"Organization": "Global SaaS Inc"}}
+
+        en_schema = [{"@context": "https://schema.org", "@graph": [
+            {"@type": "Organization", "@id": B + "/#org", "name": "Global SaaS Inc", "url": B + "/", "logo": B + "/logo.png"},
+            {"@type": "WebPage", "@id": B + "/pricing/#webpage", "name": "Pricing Plans", "url": B + "/pricing/",
+             "inLanguage": "en-US", "dateModified": "2026-11-10T09:00:00Z", "isPartOf": {"@id": B + "/#org"}},
+        ]}]
+        run_pure_en = {
+            "mode": "full",
+            "site": "live",
+            "base": B,
+            "started": "2026-11-18T08:00:00",
+            "sitemap_urls": [B + "/", B + "/pricing/", B + "/au/pricing/"],
+            "sitemap_errors": [],
+            "redirects": [],
+            "robots_txt": "User-agent: *\nAllow: /\n",
+            "llms_text": "# Global SaaS Inc\n",
+            "image_status": {},
+            "resources": {},
+            "external_status": {},
+            "pages": {
+                B + "/": page(
+                    "/", title="Global SaaS Photo Platform for Real Estate Studios",
+                    meta_description="Automated cloud photo editing platform trusted by real estate studios in the US and Australia.",
+                    h1=["Global SaaS Photo Platform"], html_lang="en-US",
+                    internal_links=[B + "/pricing/", B + "/au/pricing/"],
+                    hreflang={"en-us": B + "/", "en-au": B + "/au/", "x-default": B + "/"},
+                    schema=en_schema, schema_types=["Organization", "WebPage"],
+                ),
+                B + "/au/": page(
+                    "/au/", title="Global SaaS Photo Platform Australia Edition",
+                    meta_description="Automated cloud photo editing platform tailored for Australian real estate photography teams.",
+                    h1=["Global SaaS Australia"], html_lang="en-AU",
+                    internal_links=[B + "/", B + "/au/pricing/"],
+                    hreflang={"en-us": B + "/", "en-au": B + "/au/", "x-default": B + "/"},
+                    schema=en_schema, schema_types=["Organization", "WebPage"],
+                ),
+                B + "/pricing/": page(
+                    "/pricing/", title="Transparent Pricing Plans for Real Estate Teams",
+                    meta_description="Compare flexible monthly and pay-as-you-go plans for real estate teams in USD and AUD.",
+                    h1=["Pricing Plans"], html_lang="en-US",
+                    internal_links=[B + "/", B + "/au/pricing/"],
+                    hreflang={"en-us": B + "/pricing/", "en-au": B + "/au/pricing/", "x-default": B + "/pricing/"},
+                    schema=en_schema, schema_types=["Organization", "WebPage"],
+                ),
+                B + "/au/pricing/": page(
+                    "/au/pricing/", title="Transparent Pricing Plans in AUD for Australia",
+                    meta_description="Compare flexible monthly and pay-as-you-go plans in AUD for Australian agencies and studios.",
+                    h1=["Australia Pricing Plans"], html_lang="en-AU",
+                    internal_links=[B + "/au/", B + "/pricing/"],
+                    hreflang={"en-us": B + "/pricing/", "en-au": B + "/au/pricing/", "x-default": B + "/pricing/"},
+                    schema=en_schema, schema_types=["Organization", "WebPage"],
+                ),
+            },
+        }
+        expect(che_do_ngon_ngu(cfg_pure_en, run_pure_en) == "en" and not la_da_ngon_ngu(cfg_pure_en, run_pure_en),
+               "tự động nhận diện website thuần Tiếng Anh ('en', kể cả có phân nhánh đa vùng /au/)")
+        expect(ngon_ngu("/pricing/", cfg=cfg_pure_en, run=run_pure_en) == "en"
+               and loai_trang("/au/pricing/") == "Bảng giá" and loai_trang("/en-au/pricing/") == "Bảng giá",
+               "phân loại ngôn ngữ 'en' và nhận diện loại trang cho đường dẫn mã vùng (/au/pricing/, /en-au/pricing/)")
+        iss_en = run_checks(run_pure_en, cfg_pure_en)
+        codes_en = {i["ma"] for i in iss_en}
+        expect("lang-sai" not in codes_en and "schema-ngon-ngu" not in codes_en
+               and "vien-thieu-en" not in codes_en and "vien-thieu-vi" not in codes_en,
+               "website thuần Tiếng Anh (en-US / en-AU) KHÔNG bị báo lỗi giả lang-sai, schema-ngon-ngu hay thiếu bản dịch")
+        reg_r = regional_rows(run_pure_en)
+        expect(len(reg_r) == 4, "regional_rows trích xuất đủ 4 trang khai báo hreflang đa vùng en-us ↔ en-au")
+
+        # Kiểm tra cặp trang hreflang đa vùng (/pricing/ en-us ↔ /au/pricing/ en-au) không bị báo nhầm là tranh từ khoá
+        fake_gsc_us_au = {
+            "base": B,
+            "ky": ["2026-10-01", "2026-10-28"],
+            "ky_truoc": ["2026-09-03", "2026-09-30"],
+            "gsc": {
+                "cur": {
+                    "tong": [{"clicks": 50, "impressions": 500, "ctr": 0.1, "position": 5.0}],
+                    "trang": [
+                        {"page": B + "/pricing/", "clicks": 30, "impressions": 300, "ctr": 0.1, "position": 4.5},
+                        {"page": B + "/au/pricing/", "clicks": 20, "impressions": 200, "ctr": 0.1, "position": 5.5},
+                    ],
+                    "tu_khoa": [{"query": "photo editing pricing", "clicks": 50, "impressions": 500, "ctr": 0.1, "position": 5.0}],
+                    "tu_khoa_trang": [
+                        {"query": "photo editing pricing", "page": B + "/pricing/", "clicks": 30, "impressions": 300, "ctr": 0.1, "position": 4.5},
+                        {"query": "photo editing pricing", "page": B + "/au/pricing/", "clicks": 20, "impressions": 200, "ctr": 0.1, "position": 5.5},
+                    ],
+                },
+                "prev": {"tong": [], "trang": [], "tu_khoa": [], "tu_khoa_trang": []},
+            },
+            "ga4": {},
+        }
+        an_us_au = gsc_analyze(fake_gsc_us_au, cfg_pure_en, crawl_run=run_pure_en)
+        expect(len(an_us_au["tranh"]) == 0,
+               "cặp trang đối ứng hreflang đa vùng (/pricing/ en-us ↔ /au/pricing/ en-au) không bị báo nhầm tranh từ khoá")
+
+        # Kiểm tra website thuần Tiếng Việt (không có /en/) không sinh cảnh báo vien-thieu-en
+        cfg_pure_vi = copy.deepcopy(cfg_pure_en)
+        run_pure_vi = {
+            "base": B,
+            "pages": {
+                B + "/": page("/", html_lang="vi"),
+                B + "/bang-gia/": page("/bang-gia/", html_lang="vi"),
+            },
+        }
+        expect(che_do_ngon_ngu(cfg_pure_vi, run_pure_vi) == "vi", "tự động nhận diện website thuần Tiếng Việt ('vi')")
+        vi_only_iss = []
+        vi_en_checks(run_pure_vi, cfg_pure_vi, lambda *a: vi_only_iss.append(a))
+        expect(len(vi_only_iss) == 0, "website thuần Tiếng Việt không sinh cảnh báo thiếu bản EN")
     finally:
         if _old_env_var is None:
             os.environ.pop("SEO_ENV_FILE", None)

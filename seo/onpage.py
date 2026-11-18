@@ -63,8 +63,9 @@ def _path(u):
     return urlparse(u).path or "/"
 
 
-def la_en(path):
-    return (path or "").startswith("/en/") or path == "/en"
+def la_en(path, cfg=None, run=None):
+    from .phan_loai import ngon_ngu
+    return ngon_ngu(path or "/", cfg=cfg, run=run) == "en"
 
 
 def _muc(ma, kq, chi_tiet="", goi_y=""):

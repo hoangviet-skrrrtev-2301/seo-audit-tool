@@ -39,6 +39,11 @@ quet:
     - "/author/"
     - "/cdn-cgi/"
 
+# ---------- Ngôn ngữ của Website ----------
+# tu_dong = tự nhận diện sau khi quét (Song ngữ VI+EN | Thuần Tiếng Việt | Thuần Tiếng Anh)
+# Hoặc chỉ định rõ: vi_en | vi | en
+ngon_ngu_site: tu_dong
+
 # ---------- Trang chính ưu tiên (quét nhanh & đo tốc độ CWV hằng tuần) ----------
 trang_chinh:
   - "/"

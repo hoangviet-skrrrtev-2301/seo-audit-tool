@@ -86,6 +86,8 @@ def run_checks(run, cfg):
             rec["link_tro_toi"] = len(inbound.get(url, ()))
 
     # ---------- từng trang ----------
+    from .phan_loai import che_do_ngon_ngu
+    site_lang = che_do_ngon_ngu(cfg, run)
     titles, metas = defaultdict(list), defaultdict(list)
     noindex_list = {p for p in cfg["trang_co_y_noindex"]}
     main_list = set(cfg["trang_chinh"])
@@ -185,14 +187,23 @@ def run_checks(run, cfg):
             if cst is not None and (cst >= 400 or cst == 0):
                 add(url, LOI, "Index", "canonical-loi", f"Canonical trỏ tới trang lỗi {cst}", _path(can))
 
-        # Ngôn ngữ
+        # Ngôn ngữ (tương thích cả web song ngữ VI+EN, thuần Tiếng Việt và thuần Tiếng Anh)
         lang = (rec.get("html_lang") or "").lower()
-        if path.startswith("/en/") and lang and not lang.startswith("en"):
-            add(url, CANH_BAO, "Hreflang", "lang-sai", f"Trang /en/ nhưng khai báo lang=\"{lang}\"")
-        if not path.startswith("/en/") and lang and lang.startswith("en"):
-            add(url, CANH_BAO, "Hreflang", "lang-sai", f"Trang tiếng Việt nhưng khai báo lang=\"{lang}\"")
+        pl_ = path.lower()
+        if pl_ == "/en" or pl_.startswith(("/en/", "/en-us/", "/en-au/", "/en-gb/", "/en-ca/", "/en-nz/")):
+            if lang and not lang.startswith("en"):
+                add(url, CANH_BAO, "Hreflang", "lang-sai", f"Trang {path} nhưng khai báo lang=\"{lang}\"")
+        elif pl_ == "/vi" or pl_.startswith(("/vi/", "/vi-vn/")):
+            if lang and not lang.startswith("vi"):
+                add(url, CANH_BAO, "Hreflang", "lang-sai", f"Trang {path} nhưng khai báo lang=\"{lang}\"")
+        elif site_lang in ("vi_en", "vi"):
+            if lang and lang.startswith("en"):
+                add(url, CANH_BAO, "Hreflang", "lang-sai", f"Trang tiếng Việt nhưng khai báo lang=\"{lang}\"")
+        elif site_lang == "en":
+            if lang and lang.startswith("vi"):
+                add(url, CANH_BAO, "Hreflang", "lang-sai", f"Trang tiếng Anh nhưng khai báo lang=\"{lang}\"")
 
-        # Hreflang VI ↔ EN
+        # Hreflang (VI ↔ EN hoặc đa vùng en-us ↔ en-au…)
         hl = rec.get("hreflang") or {}
         if indexable and hl:
             if rec["final_url"] not in hl.values():
@@ -220,7 +231,7 @@ def run_checks(run, cfg):
             add(url, LOI, "Schema", "schema-loi", "Schema JSON-LD bị lỗi cú pháp", err)
         if indexable and not rec.get("schema_types"):
             add(url, CANH_BAO, "Schema", "thieu-schema", "Trang không có schema JSON-LD")
-        for muc_do, ma, mo_ta, chi_tiet in validate_schema(rec.get("schema") or [], rec, cfg):
+        for muc_do, ma, mo_ta, chi_tiet in validate_schema(rec.get("schema") or [], rec, cfg, site_lang=site_lang):
             add(url, muc_do, "Schema", ma, mo_ta, chi_tiet)
 
         # Mạng xã hội

@@ -49,8 +49,8 @@ seo/checks.py          Kiểm tra Technical SEO, On-page, Hreflang, Quy tắc n�
 seo/schema_check.py    Kiểm tra JSON-LD Schema, @id, định dạng ngày ISO, URL tuyệt đối
 seo/cau_truc.py        Độ sâu nhấp chuột (BFS), nội dung gần trùng (5-gram), kiểm tra robots.txt
 seo/lien_ket.py        Đồ thị liên kết nội bộ, PageRank nội bộ, phát hiện trang mồ côi & trang cụt
-seo/vi_en.py           Đối chiếu cặp trang đa ngôn ngữ VI ↔ EN theo hreflang / cấu hình
-seo/phan_loai.py       Phân loại nhóm trang (Trang chủ, Sản phẩm / Dịch vụ, Bảng giá, Bài blog...)
+seo/vi_en.py           Đối chiếu cặp trang đa ngôn ngữ VI ↔ EN hoặc bảng hreflang đa vùng (en-us ↔ en-au)
+seo/phan_loai.py       Phân loại nhóm trang & tự nhận diện chế độ ngôn ngữ site (vi_en | vi | en)
 seo/store.py           Lưu trữ SQLite (seo.db): runs, pages, issues, images, page_sources (nén zlib)
 seo/tim_ma_nguon.py    Tìm kiếm toàn văn / Regex trong mã nguồn HTML & lưu thành quy tắc kiểm tra
 seo/cwv.py             Đo Core Web Vitals qua PageSpeed Insights API hoặc Lighthouse cục bộ

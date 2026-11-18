@@ -72,8 +72,9 @@ def _path(url):
     return p if p.endswith("/") or "." in p.rsplit("/", 1)[-1] else p + "/"
 
 
-def _lang(path):
-    return "en" if path == "/en/" or path.startswith("/en/") else "vi"
+def _lang(path, cfg=None):
+    from .phan_loai import ngon_ngu
+    return ngon_ngu(path or "/", cfg=cfg)
 
 
 def _sum(rows, keyfn):

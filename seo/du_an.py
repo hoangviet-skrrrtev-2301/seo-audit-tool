@@ -258,6 +258,8 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
 
     doc.setdefault("quet", {})
     doc["quet"]["user_agent"] = f"Mozilla/5.0 (compatible; SEOMonitorBot/1.0; +{base}/)" if base else "Mozilla/5.0 (compatible; SEOMonitorBot/1.0)"
+    if "ngon_ngu_site" in proj and proj.get("ngon_ngu_site"):
+        doc["ngon_ngu_site"] = str(proj["ngon_ngu_site"]).strip().lower()
 
     if trang_chinh:
         clean_paths = []
@@ -294,7 +296,7 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
 
 
 def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
-            su_kien_chinh_ga4="cta_click", tu_khoa_thuong_hieu="", trang_chinh=None):
+            su_kien_chinh_ga4="cta_click", tu_khoa_thuong_hieu="", trang_chinh=None, ngon_ngu_site="tu_dong"):
     """Tạo một dự án website mới, khởi tạo cau-hinh.yaml riêng và kích hoạt ngay.
     Trả về (proj_dict, loi_str)."""
     base_clean = chuan_base_url(base)
@@ -333,6 +335,7 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
         "ga4_property_id": ga4_clean,
         "su_kien_chinh_ga4": sk_clean,
         "tu_khoa_thuong_hieu": brand_clean,
+        "ngon_ngu_site": str(ngon_ngu_site or "tu_dong").strip().lower(),
         "tao_luc": datetime.now().isoformat(timespec="seconds"),
     }
     d_dir, cfg_path, rep_dir = duong_dan_du_an(ma)
@@ -362,7 +365,7 @@ def cap_nhat(ma, **fields):
         proj["base"] = b
     if "local_base" in fields:
         proj["local_base"] = chuan_base_url(fields["local_base"])
-    for k in ("ten", "gsc_site_url", "ga4_property_id", "su_kien_chinh_ga4", "tu_khoa_thuong_hieu"):
+    for k in ("ten", "gsc_site_url", "ga4_property_id", "su_kien_chinh_ga4", "tu_khoa_thuong_hieu", "ngon_ngu_site"):
         if k in fields and fields[k] is not None:
             proj[k] = str(fields[k]).strip()
     reg["danh_sach"] = ds

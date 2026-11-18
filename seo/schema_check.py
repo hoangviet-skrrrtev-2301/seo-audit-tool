@@ -93,11 +93,26 @@ def _iso_ok(s):
         return False
 
 
-def validate(schema_blocks, rec, cfg):
+def validate(schema_blocks, rec, cfg, site_lang=None):
     """Trả về danh sách (muc_do, ma, mo_ta, chi_tiet)."""
     out = []
     if not schema_blocks:
         return out
+    from .phan_loai import che_do_ngon_ngu
+    pl = (rec.get("path") or "/").lower()
+    if pl == "/en" or pl.startswith(("/en/", "/en-us/", "/en-au/", "/en-gb/", "/en-ca/", "/en-nz/")):
+        expected_en = True
+    elif pl == "/vi" or pl.startswith(("/vi/", "/vi-vn/")):
+        expected_en = False
+    else:
+        eff_mode = site_lang or che_do_ngon_ngu(cfg)
+        hlang = str(rec.get("html_lang") or "").strip().lower()
+        if eff_mode == "en":
+            expected_en = not hlang.startswith("vi")
+        elif eff_mode in ("vi_en", "vi"):
+            expected_en = False
+        else:
+            expected_en = hlang.startswith("en")
     all_nodes = [n for b in schema_blocks for n in _nodes(b)]
     defined = {n["@id"]: n for n in all_nodes if "@id" in n and not _is_ref(n)}
     index = defined
@@ -161,8 +176,7 @@ def validate(schema_blocks, rec, cfg):
         # Ngôn ngữ schema khớp ngôn ngữ trang
         lang = node.get("inLanguage")
         if isinstance(lang, str):
-            is_en_page = rec["path"].startswith("/en/")
-            if is_en_page != lang.lower().startswith("en"):
+            if expected_en != lang.lower().startswith("en"):
                 out.append((CANH_BAO, "schema-ngon-ngu", f"{_label(node)}: inLanguage=\"{lang}\" khác ngôn ngữ trang", ""))
 
     # Tên thương hiệu
