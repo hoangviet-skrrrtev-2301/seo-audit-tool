@@ -1,86 +1,98 @@
 """Giao diện web của công cụ SEO – chạy bằng MO-CONG-CU-SEO.bat (mở http://localhost:8501)."""
+import importlib as _importlib
+import io
+import json
 import os
 import re
 import subprocess
+import sys as _sys
 from collections import Counter, defaultdict
-from pathlib import Path
 from datetime import datetime, timedelta
 from html import escape as html_escape
-import io
+from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import pandas as pd
 import streamlit as st
 
-from seo import du_an, store
-from seo.checks import MUC_DO_TEN
-from seo.config import CONFIG_PATH, REPORT_DIR, ROOT, load_config, site_base
-from seo.charts import daily_chart, history_chart
-from seo.core import (BusyError, compare_runs, cwv_all_pages, cwv_latest, google_index, google_index_one, google_index_paths, google_search,
-                      latest_full_crawl, measure_cwv, parse_url_list, scan, scan_bo_sung, trang_thai_phan_quet)
-from seo import url_moi
-from seo import van_de as vd
-from seo import thi_truong as tt
-from seo import theo_doi_url as tdu
-from seo import ghi_chu_thay_doi as gctd
-from seo import lien_ket as lk
-from seo import nhat_ky_seo as nk
-from seo import cum_chu_de as ccd
-from seo import suy_giam as sg
-from seo import thong_bao as tb
-from seo import xuat_bao_cao as xbc
-from seo.cwv import (DANH_GIA, NGUONG, TEN_CHI_SO, THIET_BI, cwv_issues, fmt, rate, source_in_use,
-                     worst_rating)
-from seo.diff import DIFF_TEN
-from seo.excel import (ai_table, changes_table, ctr_table, cwv_table, export_cwv, export_google, export_run,
-                       ga4_channels_table, ga4_organic_table, gsc_keywords_table, gsc_pages_table, images_table,
-                       index_table, issues_table, pages_table, tranh_table)
-from seo.google_api import GoogleError, check_connection
-from seo.google_api import settings as gsettings
-import json
-
-from seo import tu_dong
-from seo.google_sync import PRESETS, SO_SANH, compare_range, data_bounds, preset_range, series
-from seo.google_sync import status as sync_status
-from seo.google_sync import sync as google_sync
-from seo.cau_truc import tree_rows
-from seo.google_sync import page_ga4_series, page_keywords, page_series
-from seo.theo_trang import bucket, timeline
-from seo import tu_khoa as tk
-from seo import onpage as op
-from seo import geo
-from seo.vi_en import pairs as vi_en_pairs
-from seo.google_sync import page_clicks
-from seo.phan_loai import LOAI, loai_trang, ngon_ngu
-from seo.vi_en import compare_rows, vi_en_checks
-from seo.google_data import analyze, gcfg, index_issues, page_queries, sort_issues
-
-import importlib as _importlib
-import sys as _sys
-# Tự động nạp mới các module trong seo/ nếu tiến trình Streamlit đang giữ phiên bản cũ trong bộ nhớ (sys.modules)
+# Tự động nạp mới các module trong seo/ TRƯỚC KHI `from seo... import ...` thực thi.
+# Khi người dùng cập nhật mã nguồn (git pull / chép file mới) trong lúc cửa sổ Streamlit đang chạy sẵn,
+# bấm F5 sẽ nạp ngay hàm mới mà không gặp lỗi ImportError do Python giữ phiên bản cũ trong sys.modules.
 _MODULE_MTIMES = getattr(st, "_hdr_mod_mtimes", None)
 if _MODULE_MTIMES is None:
     _MODULE_MTIMES = {}
     setattr(st, "_hdr_mod_mtimes", _MODULE_MTIMES)
-_EXTRA_MODS = [
-    _sys.modules[m] for m in (
-        "seo.core", "seo.crawler", "seo.bao_cao", "seo.chuyen_sau", "seo.nguon_du_lieu", "seo.cai_dat",
-        "seo.tim_ma_nguon", "seo.google_data", "seo.vi_en", "seo.excel",
-    ) if m in _sys.modules
-]
-for _mod in (du_an, store, url_moi, vd, tt, tdu, gctd, lk, nk, tk, ccd, sg, tb, xbc, tu_dong, op, geo, *_EXTRA_MODS):
+
+_SEO_RELOAD_ORDER = (
+    "seo.config", "seo.store", "seo.phan_loai", "seo.thi_truong", "seo.van_de",
+    "seo.schema_check", "seo.cau_truc", "seo.vi_en", "seo.crawler", "seo.checks",
+    "seo.diff", "seo.cwv", "seo.charts", "seo.google_api", "seo.google_data",
+    "seo.google_sync", "seo.url_moi", "seo.ghi_chu_thay_doi", "seo.lien_ket",
+    "seo.theo_trang", "seo.tu_khoa", "seo.onpage", "seo.theo_doi_url",
+    "seo.cum_chu_de", "seo.suy_giam", "seo.nhat_ky_seo", "seo.tim_ma_nguon",
+    "seo.nguon_du_lieu", "seo.cai_dat", "seo.geo", "seo.excel", "seo.core",
+    "seo.bao_cao", "seo.chuyen_sau", "seo.thong_bao", "seo.xuat_bao_cao",
+    "seo.tong_quan", "seo.tu_dong", "seo.du_an",
+)
+for _mname in [*_SEO_RELOAD_ORDER, *(m for m in list(_sys.modules) if m.startswith("seo.") and m not in _SEO_RELOAD_ORDER)]:
+    _mod = _sys.modules.get(_mname)
+    if _mod is None:
+        continue
     try:
         _mf = getattr(_mod, "__file__", None)
         _mt = os.path.getmtime(_mf) if _mf and os.path.exists(_mf) else None
-        if _mt and _MODULE_MTIMES.get(_mod.__name__) != _mt:
+        if _mt and _MODULE_MTIMES.get(_mname) != _mt:
             _importlib.reload(_mod)
-            _MODULE_MTIMES[_mod.__name__] = _mt
+            _MODULE_MTIMES[_mname] = _mt
     except Exception:
         pass
-from seo.core import (BusyError, compare_runs, cwv_all_pages, cwv_latest, google_index, google_index_one, google_index_paths, google_search,  # noqa: E402,F811
+
+from seo import du_an, store  # noqa: E402
+from seo.checks import MUC_DO_TEN  # noqa: E402
+from seo.config import CONFIG_PATH, REPORT_DIR, ROOT, load_config, site_base  # noqa: E402
+from seo.charts import daily_chart, history_chart  # noqa: E402
+from seo.core import (BusyError, compare_runs, cwv_all_pages, cwv_latest, google_index, google_index_one, google_index_paths, google_search,  # noqa: E402
                       latest_full_crawl, measure_cwv, parse_url_list, scan, scan_bo_sung, trang_thai_phan_quet)
-from seo.excel import index_table  # noqa: E402,F811
-from seo.google_data import index_issues  # noqa: E402,F811
+from seo import url_moi  # noqa: E402
+from seo import van_de as vd  # noqa: E402
+from seo import thi_truong as tt  # noqa: E402
+from seo import theo_doi_url as tdu  # noqa: E402
+from seo import ghi_chu_thay_doi as gctd  # noqa: E402
+from seo import lien_ket as lk  # noqa: E402
+from seo import nhat_ky_seo as nk  # noqa: E402
+from seo import cum_chu_de as ccd  # noqa: E402
+from seo import suy_giam as sg  # noqa: E402
+from seo import thong_bao as tb  # noqa: E402
+from seo import xuat_bao_cao as xbc  # noqa: E402
+from seo.cwv import (DANH_GIA, NGUONG, TEN_CHI_SO, THIET_BI, cwv_issues, fmt, rate, source_in_use,  # noqa: E402
+                     worst_rating)
+from seo.diff import DIFF_TEN  # noqa: E402
+from seo.excel import (ai_table, changes_table, ctr_table, cwv_table, export_cwv, export_google, export_run,  # noqa: E402
+                       ga4_channels_table, ga4_organic_table, gsc_keywords_table, gsc_pages_table, images_table,
+                       index_table, issues_table, pages_table, tranh_table)
+from seo.google_api import GoogleError, check_connection  # noqa: E402
+from seo.google_api import settings as gsettings  # noqa: E402
+from seo import tu_dong  # noqa: E402
+from seo.google_sync import PRESETS, SO_SANH, compare_range, data_bounds, preset_range, series  # noqa: E402
+from seo.google_sync import status as sync_status  # noqa: E402
+from seo.google_sync import sync as google_sync  # noqa: E402
+from seo.cau_truc import tree_rows  # noqa: E402
+from seo.google_sync import page_ga4_series, page_keywords, page_series  # noqa: E402
+from seo.theo_trang import bucket, timeline  # noqa: E402
+from seo import tu_khoa as tk  # noqa: E402
+from seo import onpage as op  # noqa: E402
+from seo import geo  # noqa: E402
+from seo.vi_en import pairs as vi_en_pairs  # noqa: E402
+from seo.google_sync import page_clicks  # noqa: E402
+from seo.phan_loai import LOAI, loai_trang, ngon_ngu  # noqa: E402
+from seo.vi_en import compare_rows, vi_en_checks  # noqa: E402
+from seo.google_data import analyze, gcfg, index_issues, page_queries, sort_issues  # noqa: E402
+
+for _mname, _mod in list(_sys.modules.items()):
+    if _mname.startswith("seo.") and _mname not in _MODULE_MTIMES:
+        _mf = getattr(_mod, "__file__", None)
+        if _mf and os.path.exists(_mf):
+            _MODULE_MTIMES[_mname] = os.path.getmtime(_mf)
 
 THEME_LIGHT = {
     "theme.base": "light",
@@ -122,8 +134,34 @@ def apply_streamlit_theme(mode):
     return changed
 
 
-du_an.kich_hoat()
+def dat_chuyen_du_an(ma_moi, msg=""):
+    """Hẹn chuyển sang dự án `ma_moi` ngay đầu lượt chạy tiếp theo (trước khi mọi widget được khởi tạo)."""
+    st.session_state["_pending_du_an"] = ma_moi or ""
+    if msg:
+        st.session_state["_pending_cd_msg"] = msg
+
+
 st.set_page_config(page_title="Công cụ Quản trị SEO", layout="wide")
+
+_pending_da = st.session_state.pop("_pending_du_an", None)
+if _pending_da is not None:
+    if _pending_da:
+        du_an.kich_hoat(_pending_da)
+    du_an.chuyen_du_an_state(st.session_state)
+    if _pending_da:
+        st.session_state["da-chon-select"] = _pending_da
+        st.session_state["_active_du_an"] = _pending_da
+    else:
+        st.session_state.pop("da-chon-select", None)
+        st.session_state.pop("_active_du_an", None)
+    _p_msg = st.session_state.pop("_pending_cd_msg", "")
+    if _p_msg:
+        st.session_state["cd-msg"] = _p_msg
+    st.cache_data.clear()
+
+du_an.kich_hoat()
+CONFIG_PATH = du_an.config.CONFIG_PATH
+REPORT_DIR = du_an.config.REPORT_DIR
 
 st.html("<style>" + (Path(__file__).parent / "giao-dien.css").read_text(encoding="utf-8") + "</style>")
 # Gắn html[data-hdr-theme] = light | dark theo nút chuyển chế độ Sáng/Tối ở thanh bên (hoặc màu nền hệ thống)
@@ -1990,9 +2028,7 @@ def them_du_an_dialog():
         if err:
             st.error(err)
         else:
-            du_an.chuyen_du_an_state(st.session_state)
-            st.cache_data.clear()
-            st.session_state["da-chon-select"] = proj["ma"]
+            dat_chuyen_du_an(proj["ma"], msg=f"Đã tạo và chuyển sang dự án \"{proj['ten']}\".")
             st.rerun()
 
 
@@ -2061,6 +2097,7 @@ def sua_du_an_dialog(ma_da):
                     msg_ok = f"Đã lưu dự án và tự động đồng bộ sự kiện GA4 ({e_sk})."
                 except GoogleError as ge:
                     msg_ok = f"Đã lưu sự kiện ({e_sk}) – chưa đồng bộ ngay được: {ge}"
+            st.session_state["cd-ver"] = st.session_state.get("cd-ver", 0) + 1
             st.session_state["cd-msg"] = msg_ok
             st.rerun()
 
@@ -2090,12 +2127,8 @@ def xoa_du_an_dialog(ma_da):
     c1, c2 = st.columns(2)
     if c1.button("Xác nhận gỡ dự án", type="primary", disabled=not sure_del, width="stretch", key=f"dlg-del-ok-{ma_da}"):
         du_an.xoa(ma_da, xoa_du_lieu=del_disk)
-        du_an.chuyen_du_an_state(st.session_state)
         nxt_p = du_an.dang_chon()
-        if nxt_p:
-            st.session_state["da-chon-select"] = nxt_p["ma"]
-        st.cache_data.clear()
-        st.session_state["cd-msg"] = f"Đã gỡ dự án \"{p_info['ten']}\"."
+        dat_chuyen_du_an(nxt_p["ma"] if nxt_p else "", msg=f"Đã gỡ dự án \"{p_info['ten']}\".")
         st.rerun()
     if c2.button("Huỷ", width="stretch", key=f"dlg-del-cancel-{ma_da}"):
         st.rerun()
@@ -2107,6 +2140,17 @@ if _pending_goto:
 
 _ds_du_an = du_an.danh_sach()
 _cur_du_an = du_an.dang_chon()
+
+
+def _on_chon_du_an_sidebar():
+    picked = st.session_state.get("da-chon-select")
+    if picked:
+        du_an.kich_hoat(picked)
+        du_an.chuyen_du_an_state(st.session_state)
+        st.session_state["da-chon-select"] = picked
+        st.session_state["_active_du_an"] = picked
+        st.cache_data.clear()
+
 
 with st.sidebar:
     sb1, sb2 = st.columns([1.85, 1.35], vertical_alignment="center")
@@ -2131,20 +2175,17 @@ with st.sidebar:
         _ma_list = [x["ma"] for x in _ds_du_an]
         _ma_map = {x["ma"]: f"{x['ten']} ({urlparse(x['base']).netloc or x['base']})" for x in _ds_du_an}
         _cur_ma = _cur_du_an["ma"] if _cur_du_an else _ma_list[0]
-        if st.session_state.get("da-chon-select") not in _ma_list:
+        if st.session_state.get("da-chon-select") not in _ma_list or st.session_state.get("_active_du_an") != _cur_ma:
             st.session_state["da-chon-select"] = _cur_ma
+            st.session_state["_active_du_an"] = _cur_ma
         pcol1, pcol2 = st.columns([2.35, 0.85], vertical_alignment="bottom")
-        sel_ma = pcol1.selectbox("Dự án Website", _ma_list, format_func=lambda m: _ma_map.get(m, m),
-                                 key="da-chon-select", help="Chuyển đổi nhanh giữa các website đang theo dõi")
+        pcol1.selectbox(
+            "Dự án Website", _ma_list, format_func=lambda m: _ma_map.get(m, m),
+            key="da-chon-select", on_change=_on_chon_du_an_sidebar,
+            help="Chuyển đổi nhanh giữa các website đang theo dõi",
+        )
         if pcol2.button("+", key="btn-add-proj-sb", width="stretch", help="Thêm một website / dự án mới để theo dõi"):
             them_du_an_dialog()
-        if sel_ma != _cur_ma:
-            du_an.kich_hoat(sel_ma)
-            du_an.chuyen_du_an_state(st.session_state)
-            st.session_state["da-chon-select"] = sel_ma
-            st.cache_data.clear()
-            st.rerun()
-
     else:
         if st.button("➕ Thiết lập Website đầu tiên", type="primary", width="stretch", key="btn-add-first-sb"):
             them_du_an_dialog()
@@ -2192,9 +2233,7 @@ if du_an.chua_co_website() and page not in ("⚙️ Cài đặt", "Cài đặt")
             if err_ob:
                 st.error(err_ob)
             else:
-                du_an.chuyen_du_an_state(st.session_state)
-                st.cache_data.clear()
-                st.session_state["da-chon-select"] = proj_ob["ma"]
+                dat_chuyen_du_an(proj_ob["ma"], msg=f"Đã tạo dự án \"{proj_ob['ten']}\".")
                 st.rerun()
     st.stop()
 
@@ -6777,10 +6816,7 @@ else:
                             ac1.button("Đang mở", disabled=True, width="stretch", key=f"cd-p-open-{p_ma}")
                         else:
                             if ac1.button("Mở dự án", type="primary", width="stretch", key=f"cd-p-open-{p_ma}"):
-                                du_an.kich_hoat(p_ma)
-                                du_an.chuyen_du_an_state(st.session_state)
-                                st.session_state["da-chon-select"] = p_ma
-                                st.cache_data.clear()
+                                dat_chuyen_du_an(p_ma, msg=f"Đã chuyển sang dự án \"{p_item.get('ten') or p_ma}\".")
                                 st.rerun()
                         if ac2.button("Sửa", width="stretch", key=f"cd-p-edit-{p_ma}", help="Chỉnh sửa tên, URL, Search Console, GA4, từ khoá thương hiệu"):
                             sua_du_an_dialog(p_ma)
@@ -6804,38 +6840,40 @@ else:
 
             with st.expander(f"Chỉnh sửa nhanh Website đang mở ({cur_p.get('ten') or ACTIVE_HOST})", expanded=(len(all_projs) == 1)):
                 g_cfg = cfg.get("google") or {}
+                _da_sfx = f"{cur_ma_open or 'root'}-{cd_ver}"
                 d1, d2 = st.columns(2)
-                e_ten = d1.text_input("Tên dự án / Thương hiệu", value=cur_p.get("ten") or ACTIVE_HOST, key="cd-da-ten")
-                e_base = d2.text_input("URL trang chủ (Domain chính)", value=site_base(cfg, "live"), key="cd-da-base")
+                e_ten = d1.text_input("Tên dự án / Thương hiệu", value=cur_p.get("ten") or ACTIVE_HOST, key=f"cd-da-ten-{_da_sfx}")
+                e_base = d2.text_input("URL trang chủ (Domain chính)", value=site_base(cfg, "live"), key=f"cd-da-base-{_da_sfx}")
                 d3, d4 = st.columns(2)
                 e_gsc = d3.text_input("Thuộc tính Search Console (GSC_SITE_URL)",
                                       value=g_cfg.get("gsc_site_url") or cur_p.get("gsc_site_url") or f"{ACTIVE_BASE}/",
-                                      help="Kiểu Tiền tố URL: https://ten-mien.com/ · Kiểu Miền: sc-domain:ten-mien.com", key="cd-da-gsc")
+                                      help="Kiểu Tiền tố URL: https://ten-mien.com/ · Kiểu Miền: sc-domain:ten-mien.com", key=f"cd-da-gsc-{_da_sfx}")
                 e_ga4 = d4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
                                       value=str(g_cfg.get("ga4_property_id") or cur_p.get("ga4_property_id") or ""),
-                                      help="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="cd-da-ga4")
+                                      help="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key=f"cd-da-ga4-{_da_sfx}")
                 d5, d6 = st.columns(2)
                 e_sk = d5.text_input("Sự kiện chuyển đổi chính GA4 (nhiều sự kiện cách nhau dấu phẩy)",
                                      value=g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click",
                                      placeholder="VD: cta_click, sign_up, purchase",
-                                     key="cd-da-sk")
+                                     key=f"cd-da-sk-{_da_sfx}")
                 e_brand = d6.text_input("Từ khoá thương hiệu (Regex)",
                                         value=g_cfg.get("tu_khoa_thuong_hieu") or cur_p.get("tu_khoa_thuong_hieu") or "",
                                         placeholder="VD: tencongty|ten\\s*cong\\s*ty",
-                                        key="cd-da-brand")
+                                        key=f"cd-da-brand-{_da_sfx}")
                 _cur_local_base = ((cfg.get("sites") or {}).get("local") or {}).get("base") or ""
                 e_local = st.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
-                                        value=_cur_local_base, key="cd-da-local")
-                if st.button("Lưu thông tin Website đang mở", type="primary", key="cd-da-save"):
+                                        value=_cur_local_base, key=f"cd-da-local-{_da_sfx}")
+                if st.button("Lưu thông tin Website đang mở", type="primary", key=f"cd-da-save-{_da_sfx}"):
                     old_sk = g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click"
+                    proj_saved = None
                     if cur_p.get("ma"):
-                        _, err = du_an.cap_nhat(
+                        proj_saved, err = du_an.cap_nhat(
                             cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
                             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
                         )
                     else:
-                        _, err = du_an.tao_moi(
+                        proj_saved, err = du_an.tao_moi(
                             ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
                             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
@@ -6852,7 +6890,11 @@ else:
                                 msg_ok = f"Đã cập nhật thông tin dự án và tự động đồng bộ sự kiện GA4 ({e_sk})."
                             except GoogleError as ge:
                                 msg_ok = f"Đã lưu cấu hình sự kiện ({e_sk}) – chưa đồng bộ ngay được: {ge}"
-                        st.session_state["cd-msg"] = msg_ok
+                        st.session_state["cd-ver"] = cd_ver + 1
+                        if not cur_p.get("ma") and proj_saved:
+                            dat_chuyen_du_an(proj_saved["ma"], msg=msg_ok)
+                        else:
+                            st.session_state["cd-msg"] = msg_ok
                         st.rerun()
     elif tab == "Kết nối Google":
         _gs = gsettings()

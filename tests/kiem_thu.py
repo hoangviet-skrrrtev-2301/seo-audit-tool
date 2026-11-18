@@ -563,6 +563,44 @@ try:
         from seo import du_an as _da_t
         expect(callable(_da_t.doc_cau_hinh_du_an) and callable(_da_t.thong_ke_nhanh),
                "du_an hỗ trợ đọc cấu hình và thống kê nhanh từng dự án độc lập")
+
+        # Kiểm thử hồi quy app.py: (1) nạp lại module seo.* trước mọi câu lệnh `from seo... import` để tránh ImportError khi F5
+        # và (2) không bao giờ gán trực tiếp st.session_state['da-chon-select'] sau khi selectbox đã được khởi tạo
+        import ast as _ast
+        _app_src = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+        _app_tree = _ast.parse(_app_src)
+        _reload_ln = next(
+            (n.lineno for n in _ast.walk(_app_tree) if isinstance(n, _ast.Call) and _ast.unparse(n.func) == "_importlib.reload"),
+            999999,
+        )
+        _first_seo_import_ln = min(
+            n.lineno for n in _app_tree.body
+            if (isinstance(n, _ast.ImportFrom) and (n.module or "").startswith("seo"))
+            or (isinstance(n, _ast.Import) and any(a.name.startswith("seo") for a in n.names))
+        )
+        expect(_reload_ln < _first_seo_import_ln,
+               "app.py tự động reload các module seo.* trong sys.modules TRƯỚC mọi câu lệnh from seo... import (chống ImportError khi F5)")
+
+        _sb_widget_ln = next(
+            n.lineno for n in _ast.walk(_app_tree)
+            if isinstance(n, _ast.Call) and getattr(n.func, "attr", "") == "selectbox"
+            and any(kw.arg == "key" and _ast.unparse(kw.value) == "'da-chon-select'" for kw in n.keywords)
+        )
+        _bad_da_assigns = []
+        for _top_node in _app_tree.body:
+            # Bỏ qua hàm callback _on_chon_du_an_sidebar (chạy trước khi khởi tạo widget)
+            if isinstance(_top_node, _ast.FunctionDef) and _top_node.name == "_on_chon_du_an_sidebar":
+                continue
+            for _sub in _ast.walk(_top_node):
+                if isinstance(_sub, _ast.Assign):
+                    for _tg in _sub.targets:
+                        if (isinstance(_tg, _ast.Subscript)
+                                and _ast.unparse(_tg.value) == "st.session_state"
+                                and _ast.unparse(_tg.slice) == "'da-chon-select'"
+                                and (_sub.lineno > _sb_widget_ln or isinstance(_top_node, _ast.FunctionDef))):
+                            _bad_da_assigns.append(_sub.lineno)
+        expect(not _bad_da_assigns,
+               "app.py không gán st.session_state['da-chon-select'] sau khi widget đã khởi tạo hay bên trong dialog (chống StreamlitWidgetAlreadyInstantiatedError)")
     finally:
         if _old_env_var is None:
             os.environ.pop("SEO_ENV_FILE", None)

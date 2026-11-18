@@ -402,8 +402,12 @@ def xoa(ma, xoa_du_lieu=False):
 
 def chuyen_du_an_state(session_state):
     """Dọn các khoá lựa chọn tạm trong st.session_state khi chuyển đổi sang website khác,
-    để giao diện nạp lại đúng dữ liệu đã lưu của website vừa chọn."""
-    keep_prefixes = ("da-chon-select", "nav", "web-tab", "cd-tab", "gsc-tab", "lk-tab", "tk-tab", "tdu-tab")
+    để giao diện nạp lại đúng dữ liệu đã lưu của website vừa chọn.
+    Hàm này luôn được gọi trong callback on_change hoặc ngay đầu script trước khi khởi tạo widget."""
+    keep_prefixes = (
+        "da-chon-select", "_active_du_an", "_pending_du_an", "_pending_cd_msg", "_goto_pending",
+        "nav", "web-tab", "cd-tab", "gsc-tab", "lk-tab", "tk-tab", "tdu-tab",
+    )
     for k in list(session_state.keys()):
         if not k.startswith(keep_prefixes):
             session_state.pop(k, None)
