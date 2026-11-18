@@ -90,7 +90,7 @@ def danh_sach():
         except Exception:
             pass
     # Nếu người dùng sửa trực tiếp file cau-hinh.yaml ở thư mục gốc mà chưa có du-an.json → tự nhận diện
-    if not out and not _is_test_env() and TEMPLATE_CONFIG.exists():
+    if not out and not PROJECTS_FILE.exists() and not _is_test_env() and TEMPLATE_CONFIG.exists():
         try:
             cfg = config.load_config(TEMPLATE_CONFIG)
             base = ((cfg.get("sites") or {}).get("live") or {}).get("base", "").strip()
@@ -140,6 +140,52 @@ def duong_dan_du_an(ma, dung_goc=False):
         return ROOT_DATA_DIR, TEMPLATE_CONFIG, ROOT_REPORT_DIR
     d = PROJECTS_DIR / ma
     return d, d / "cau-hinh.yaml", ROOT_REPORT_DIR / ma
+
+
+def doc_cau_hinh_du_an(ma):
+    """Đọc cấu hình cau-hinh.yaml của một dự án bất kỳ theo `ma` mà không làm đổi dự án đang mở."""
+    ds = danh_sach()
+    proj = next((x for x in ds if x["ma"] == ma), None)
+    if not proj:
+        return {}
+    _, cfg_path, _ = duong_dan_du_an(ma, dung_goc=proj.get("dung_goc", False))
+    if not cfg_path.exists():
+        return {}
+    try:
+        return config.load_config(cfg_path)
+    except Exception:
+        return {}
+
+
+def thong_ke_nhanh(ma):
+    """Đọc nhanh số lượng bản quét, ngày quét gần nhất và dung lượng DB của một dự án bất kỳ (không đổi dự án đang mở)."""
+    import sqlite3
+    ds = danh_sach()
+    proj = next((x for x in ds if x["ma"] == ma), None)
+    if not proj:
+        return {"so_ban_quet": 0, "so_url": 0, "lan_quet_cuoi": "", "db_mb": 0.0}
+    d_dir, _, _ = duong_dan_du_an(ma, dung_goc=proj.get("dung_goc", False))
+    db_file = d_dir / "seo.db"
+    if not db_file.exists():
+        return {"so_ban_quet": 0, "so_url": 0, "lan_quet_cuoi": "", "db_mb": 0.0}
+    try:
+        mb = round(db_file.stat().st_size / 1e6, 2)
+    except OSError:
+        mb = 0.0
+    try:
+        con = sqlite3.connect(db_file)
+        con.row_factory = sqlite3.Row
+        cnt = con.execute("SELECT COUNT(*) c FROM runs").fetchone()["c"]
+        last = con.execute("SELECT started, n_pages FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+        con.close()
+        return {
+            "so_ban_quet": int(cnt or 0),
+            "so_url": int(last["n_pages"] or 0) if last else 0,
+            "lan_quet_cuoi": (last["started"] or "") if last else "",
+            "db_mb": mb,
+        }
+    except Exception:
+        return {"so_ban_quet": 0, "so_url": 0, "lan_quet_cuoi": "", "db_mb": mb}
 
 
 def kich_hoat(ma=None):
@@ -334,7 +380,7 @@ def xoa(ma, xoa_du_lieu=False):
     """Gỡ dự án `ma` khỏi danh sách theo dõi (nếu xoa_du_lieu=True thì xoá cả thư mục dữ liệu của dự án đó,
     trừ dự án dùng thư mục gốc không bao giờ bị xoá dữ liệu)."""
     reg = _read_registry()
-    old_list = reg.get("danh_sach") or []
+    old_list = reg.get("danh_sach") or danh_sach()
     target = next((x for x in old_list if x["ma"] == ma), None)
     is_root_proj = bool(target and target.get("dung_goc"))
     ds = [x for x in old_list if x["ma"] != ma]

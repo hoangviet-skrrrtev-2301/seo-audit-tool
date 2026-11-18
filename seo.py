@@ -17,7 +17,7 @@ from seo import store
 from seo.checks import MUC_DO_TEN
 from seo.config import load_config
 from seo.core import (BusyError, compare_runs, compare_with_previous, google_index, google_search, measure_cwv,
-                      scan)
+                      scan, scan_bo_sung)
 from seo.cwv import THIET_BI, fmt
 from seo.diff import DIFF_TEN
 from seo.excel import export_cwv, export_google, export_run, index_table
@@ -54,8 +54,27 @@ def print_changes(changes, limit=40):
 
 
 def cmd_quet(args):
+    if getattr(args, "bo_sung", None) is not None:
+        rid = args.bo_sung if args.bo_sung > 0 else None
+        if rid is None:
+            runs = store.list_runs(args.site, limit=1)
+            if not runs:
+                print("Chưa có lần quét nào để bổ sung.")
+                return 1
+            rid = runs[0]["id"]
+        run_id, run, issues = scan_bo_sung(rid, progress=progress)
+        print(f"\n\nĐã quét bổ sung cho lần quét #{run_id} ({len(run['pages'])} URL)")
+        print_issues([i for i in issues if i["muc_do"] != "thong_tin"])
+        return 0
     mode = "nhanh" if args.nhanh else "full"
-    run_id, run, issues = scan(args.site, mode, progress=progress)
+    tuy_chon = {}
+    if getattr(args, "bo_anh", False):
+        tuy_chon["kiem_tra_anh"] = False
+    if getattr(args, "bo_link_ngoai", False):
+        tuy_chon["kiem_tra_link_ngoai"] = False
+    if getattr(args, "bo_tai_nguyen", False):
+        tuy_chon["kiem_tra_tai_nguyen"] = False
+    run_id, run, issues = scan(args.site, mode, progress=progress, tuy_chon=tuy_chon or None)
     print(f"\n\nĐã quét {len(run['pages'])} URL – lần quét #{run_id}")
     print_issues([i for i in issues if i["muc_do"] != "thong_tin"])
     prev, result = compare_with_previous(run_id)
@@ -213,6 +232,10 @@ def main():
     q = sub.add_parser("quet")
     q.add_argument("--site", default="live")
     q.add_argument("--nhanh", action="store_true")
+    q.add_argument("--bo-anh", action="store_true", help="tạm bỏ kiểm tra dung lượng & lỗi ảnh (quét nhanh hơn, có thể bổ sung sau)")
+    q.add_argument("--bo-link-ngoai", action="store_true", help="tạm bỏ kiểm tra link ra ngoài")
+    q.add_argument("--bo-tai-nguyen", action="store_true", help="tạm bỏ kiểm tra file CSS/JS")
+    q.add_argument("--bo-sung", nargs="?", const=0, type=int, help="quét bổ sung các phần còn thiếu cho bản quét mới nhất (hoặc truyền ID bản quét)")
     q.set_defaults(fn=cmd_quet)
     k = sub.add_parser("kiem-url")
     k.add_argument("urls", nargs="+")

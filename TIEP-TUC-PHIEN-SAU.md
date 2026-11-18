@@ -1,12 +1,12 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **17/11/2026**
+Cập nhật gần nhất: **18/11/2026**
 
 ---
 
 ## 1. Trạng thái hiện tại
 
-- **Kiến trúc Đa dự án / Multi-Website (`seo/du_an.py`)**: hoạt động ổn định, cho phép khởi tạo website đầu tiên ngay trên giao diện chào mừng và chuyển đổi giữa nhiều dự án độc lập (tách biệt hoàn toàn `seo.db`, `cau-hinh.yaml`, bộ từ khoá, nhóm URL, cụm chủ đề và thư mục xuất báo cáo).
+- **Kiến trúc Đa dự án / Multi-Website (`seo/du_an.py`)**: hoạt động ổn định, tự động hiển thị màn hình chào mừng `Thiết lập Website đầu tiên` khi cài đặt trên máy mới, đồng thời cung cấp giao diện quản lý dạng thẻ trực quan tại `⚙️ Cài đặt › Dự án & Website` (thao tác trực tiếp `Mở dự án` · `Sửa` · `Gỡ` độc lập cho từng website).
 - **Mã nguồn chuẩn trung lập 100% (Template Edition)**:
   - Toàn bộ giao diện (`app.py`), các mô-đun xử lý (`seo/*.py`), file cấu hình mẫu (`cau-hinh.yaml`, `.env.example`), tài liệu hướng dẫn (`README.md`, `HUONG-DAN.md`, `HUONG-DAN-SU-DUNG-CONG-CU-SEO.pdf`) và 13 bộ kiểm thử (`tests/*.py`) không chứa bất kỳ tên miền riêng, mã tài sản GA4/GSC, đường dẫn máy cá nhân hay gợi ý từ khoá đặc thù nào.
   - Mọi ví dụ, hướng dẫn kết nối Google Cloud / Search Console / GA4 và gợi ý từ khoá tự động thích ứng theo tên miền đang chọn của từng dự án (`ACTIVE_BASE`, `ACTIVE_HOST`).
@@ -16,7 +16,11 @@ Cập nhật gần nhất: **17/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Tự động cập nhật bù GA4 cho Báo cáo Ngày, chuẩn hoá số nguyên bảng & biểu đồ Cụm chủ đề theo Quốc gia (`17/11/2026`)**:
+1. **Trực quan hoá Quản lý Đa Website, Quét tuỳ chọn hạng mục & Quét bổ sung sau, Thẻ Số liệu Google trong Báo cáo Ngày (`18/11/2026`)**:
+   - **Quản lý Đa Website dễ thao tác (`seo/du_an.py`, `app.py`, `giao-dien.css`)**: Thiết kế lại tab `⚙️ Cài đặt › Dự án & Website` thành danh sách thẻ dự án trực quan (kèm số bản quét, ngày quét gần nhất, dung lượng DB) và 3 nút thao tác trực tiếp ngay trên mỗi thẻ (`Mở dự án` · `Sửa` · `Gỡ` qua hộp thoại độc lập); tự động mở màn hình chào mừng thiết lập 30 giây khi cài trên máy mới chưa có dự án nào.
+   - **Tuỳ chọn phạm vi khi Quét & Quét bổ sung sau (`seo/crawler.py`, `seo/store.py`, `seo/core.py`, `seo.py`, `app.py`)**: Hỗ trợ chọn nhanh chế độ **`Nhanh cho lần đầu (bỏ Ảnh & Link ngoài)`** (mặc định chọn sẵn cho lần quét đầu tiên) hoặc tuỳ chỉnh từng phần (`Ảnh`, `CSS/JS`, `Link ngoài`), lưu cờ `da_quet` và cho phép bấm **`Quét bổ sung ngay`** bất kỳ lúc nào trực tiếp vào đúng bản quét đã lưu mà không cần tải lại các trang HTML (bảo toàn 100% dữ liệu và cảnh báo quy tắc nội dung từ `page_sources`).
+   - **Thẻ Số liệu Google trong Báo cáo Ngày (`app.py`, `seo/xuat_bao_cao.py`, `giao-dien.css`)**: Hiển thị thành 2 thẻ song song hiện đại (`GA4` & `Search Console`) kèm huy hiệu trạng thái nguồn, 2 ô chỉ số lớn mỗi thẻ và huy hiệu biến động `▲ / ▼` màu ngữ nghĩa so với cùng thứ tuần trước.
+2. **Tự động cập nhật bù GA4 cho Báo cáo Ngày, chuẩn hoá số nguyên bảng & biểu đồ Cụm chủ đề theo Quốc gia (`17/11/2026`)**:
    - **Tự động bù GA4 & ghi rõ ngày dữ liệu (`seo/bao_cao.py`, `app.py`)**: Khi dữ liệu GA4 của ngày liền trước về trễ sau thời điểm GSC đã chốt, công cụ tự động phát hiện dữ liệu mới trong `ga4_ngay` và ghi đè bổ sung tại chỗ (chuyển `⚪ Chưa có` → `🟢 Đủ`); đổi câu ghi chú cứng `"hôm qua"` sang ghi rõ ngày dữ liệu thực tế (`ngày DD/MM`).
    - **Chuẩn hoá số nguyên cột đếm từ khoá GSC & các bảng có `format_map` (`app.py`)**: Cột `"Số từ khoá (GSC)"` và `"Số URL (GSC)"` hiển thị số nguyên chuẩn (`0, 1, 2...`), đồng thời `show_table` tự động định dạng các cột `float` chưa khai báo trong `format_map` để `pandas.Styler` không sinh chuỗi thập phân `.000000`.
    - **Biểu đồ xu hướng Cụm chủ đề khi lọc Quốc gia (`seo/cum_chu_de.py`)**: Truy vấn đúng `kieu = 'trang_qg'` trong bảng `gsc_qg` (gộp cả URL có `#fragment`).

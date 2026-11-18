@@ -520,6 +520,49 @@ try:
         )
         expect(_pol_geo["diem_lien_ket"] == 15 and not any("Trang cụt" in g for g in _pol_geo["goi_y"]),
                "trang Chính sách không bị trừ điểm hay cảnh báo nhầm Trang cụt trong Kiểm toán GEO")
+
+        # Kiểm thử Quét tuỳ chọn phần (tạm bỏ Ảnh / Link ngoài) & Quét bổ sung sau ngay trên bản quét đó
+        from unittest.mock import patch as _patch
+        from seo import core as _core_t
+
+        _p_img = page(
+            "/san-pham/demo/",
+            images=[{"src": B + "/img/heavy.jpg", "alt": "Ảnh demo", "co_alt": True, "alt_rong": False,
+                     "co_kich_thuoc": True, "loading": "", "fetchpriority": "", "trong_main": True, "vi_tri_anh": 1}],
+            external_links=["https://dead-partner.example/404"],
+            _text="Acme Cloud Suite có 4 gói dịch vụ",
+            _html="<html><body><main><p>Acme Cloud Suite có 4 gói dịch vụ</p></main></body></html>",
+        )
+        _partial_run = make_run(
+            [_p_img],
+            da_quet={"anh": False, "tai_nguyen": True, "link_ngoai": False, "tim_link_noi_bo": True},
+        )
+        _partial_iss = run_checks(_partial_run, cfg)
+        _part_id = store.save_run(_partial_run, _partial_iss)
+        _loaded_part = store.get_run(_part_id)
+        _tt_part = _core_t.trang_thai_phan_quet(_loaded_part)
+        expect(_tt_part["anh"] is False and _tt_part["link_ngoai"] is False and set(_tt_part["con_thieu"]) == {"anh", "link_ngoai"},
+               "trang_thai_phan_quet nhận diện đúng các phần chưa quét (Ảnh & Link ngoài)")
+
+        with _patch("seo.crawler.Crawler.check_images", return_value={
+            B + "/img/heavy.jpg": {"status": 200, "bytes": 450 * 1024, "type": "image/jpeg", "chuyen_huong": [], "final_url": B + "/img/heavy.jpg"}
+        }), _patch("seo.crawler.Crawler.check_external", return_value={
+            "https://dead-partner.example/404": {"status": 404, "final_url": "https://dead-partner.example/404", "loi": None}
+        }):
+            _bs_id, _bs_run, _bs_iss = _core_t.scan_bo_sung(_part_id, cac_phan=["anh", "link_ngoai"])
+
+        _bs_codes = {(i["url"], i["ma"]) for i in _bs_iss}
+        _tt_after = _core_t.trang_thai_phan_quet(_bs_run)
+        expect(_bs_id == _part_id and not _tt_after["con_thieu"],
+               "scan_bo_sung cập nhật ngay tại chỗ vào đúng bản quét gốc và đánh dấu đã đủ mọi phần")
+        expect(("/san-pham/demo/", "anh-nang") in _bs_codes and ("/san-pham/demo/", "link-ngoai-gay") in _bs_codes
+               and ("/san-pham/demo/", "quy-tac") in _bs_codes,
+               "scan_bo_sung phát hiện thêm ảnh nặng & link ngoài 404 đồng thời bảo toàn 100% cảnh báo quy tắc nội dung từ page_sources")
+
+        # Kiểm thử quản lý đa dự án: doc_cau_hinh_du_an & thong_ke_nhanh
+        from seo import du_an as _da_t
+        expect(callable(_da_t.doc_cau_hinh_du_an) and callable(_da_t.thong_ke_nhanh),
+               "du_an hỗ trợ đọc cấu hình và thống kê nhanh từng dự án độc lập")
     finally:
         if _old_env_var is None:
             os.environ.pop("SEO_ENV_FILE", None)

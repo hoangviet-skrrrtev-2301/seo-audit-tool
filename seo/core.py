@@ -66,22 +66,170 @@ def busy_lock(kind):
         LOCK_PATH.unlink(missing_ok=True)
 
 
-def scan(site="live", mode="full", urls=None, progress=None, save=True, nguon="thu_cong", ghi_chu=""):
+def scan(site="live", mode="full", urls=None, progress=None, save=True, nguon="thu_cong", ghi_chu="", tuy_chon=None):
     """Quét và lưu. Trả về (run_id hoặc None, run, issues). Kiểm 1 URL (save=False) không cần khoá.
 
     nguon: thu_cong (anh/chị bấm) | tu_dong (lịch). ghi_chu: bản có ghi chú không bị tự dọn.
+    tuy_chon: dict ghi đè tạm thời các hạng mục quét (kiem_tra_anh, kiem_tra_tai_nguyen, kiem_tra_link_ngoai, tim_them_theo_link_noi_bo).
     """
     cfg = load_config()
     crawler = Crawler(cfg, site, progress=progress)
     if not save:
-        run = crawler.run(mode=mode, urls=urls)
+        run = crawler.run(mode=mode, urls=urls, tuy_chon=tuy_chon)
         return None, run, run_checks(run, cfg)
     with busy_lock("quet"):
-        run = crawler.run(mode=mode, urls=urls)
+        run = crawler.run(mode=mode, urls=urls, tuy_chon=tuy_chon)
         issues = run_checks(run, cfg)
         run["nguon"], run["ghi_chu"] = nguon, ghi_chu
         run_id = store.save_run(run, issues)
     return run_id, run, issues
+
+
+def trang_thai_phan_quet(run):
+    """Kiểm tra một bản quét đã lưu đã thực hiện đủ các phần phụ (ảnh, CSS/JS, link ngoài) chưa.
+    Trả về dict {'anh': bool, 'tai_nguyen': bool, 'link_ngoai': bool, 'con_thieu': [ma, ...]}."""
+    if not run:
+        return {"anh": True, "tai_nguyen": True, "link_ngoai": True, "con_thieu": []}
+    meta = run.get("meta") or {}
+    dq = meta.get("da_quet")
+    mode = run.get("mode", "full")
+    pages = run.get("pages") or {}
+    if isinstance(dq, dict):
+        has_anh = bool(dq.get("anh", True))
+        has_res = bool(dq.get("tai_nguyen", True)) if mode in ("full", "nhanh") else True
+        has_ext = bool(dq.get("link_ngoai", True)) if mode == "full" else True
+    else:
+        # Bản quét cũ (trước khi có cờ da_quet): mặc định suy ra từ dữ liệu có sẵn
+        any_img_tag = any(r.get("images") for r in pages.values())
+        has_anh = bool(run.get("images")) or not any_img_tag
+        any_res_tag = any(r.get("resources") for r in pages.values())
+        has_res = bool(meta.get("resources")) or not any_res_tag or mode not in ("full", "nhanh")
+        any_ext_tag = any(r.get("external_links") for r in pages.values())
+        has_ext = bool(meta.get("external_status")) or not any_ext_tag or mode != "full"
+    missing = []
+    if not has_anh:
+        missing.append("anh")
+    if mode in ("full", "nhanh") and not has_res:
+        missing.append("tai_nguyen")
+    if mode == "full" and not has_ext:
+        missing.append("link_ngoai")
+    return {"anh": has_anh, "tai_nguyen": has_res, "link_ngoai": has_ext, "con_thieu": missing}
+
+
+def scan_bo_sung(run_id, cac_phan=None, progress=None):
+    """Quét bổ sung các hạng mục còn thiếu ('anh', 'tai_nguyen', 'link_ngoai') cho một bản quét đã lưu,
+    khôi phục dữ liệu chữ/HTML từ `page_sources` để tính lại toàn bộ `issues` chính xác 100% và lưu đè vào đúng `run_id`."""
+    import json
+    from urllib.parse import urlparse
+    from bs4 import BeautifulSoup
+
+    cfg = load_config()
+    old_run = store.get_run(run_id)
+    if not old_run:
+        raise ValueError(f"Không tìm thấy bản quét #{run_id}.")
+    site = old_run.get("site") or "live"
+    mode = old_run.get("mode") or "full"
+    tt = trang_thai_phan_quet(old_run)
+    targets = list(cac_phan or tt["con_thieu"])
+    if not targets:
+        return run_id, old_run, old_run.get("issues") or []
+
+    crawler = Crawler(cfg, site, progress=progress)
+    with busy_lock("quet"):
+        pages = old_run["pages"]
+        meta = dict(old_run.get("meta") or {})
+        dq = dict(meta.get("da_quet") or {
+            "anh": tt["anh"],
+            "tai_nguyen": tt["tai_nguyen"],
+            "link_ngoai": tt["link_ngoai"],
+            "tim_link_noi_bo": True,
+        })
+
+        # 1. Quét bổ sung các phần được yêu cầu
+        images_data = dict(old_run.get("images") or {})
+        if "anh" in targets:
+            imgs = sorted({i["src"] for rec in pages.values() for i in (rec.get("images") or []) if i.get("src")})
+            if imgs:
+                images_data.update(crawler.check_images(imgs))
+            dq["anh"] = True
+
+        resources_data = dict(meta.get("resources") or {})
+        if "tai_nguyen" in targets and mode in ("full", "nhanh"):
+            kinds = {}
+            for rec in pages.values():
+                for x in rec.get("resources") or []:
+                    u_res = x.get("url") or ""
+                    if u_res and crawler.is_internal(u_res) and not urlparse(u_res).path.startswith("/cdn-cgi/"):
+                        kinds.setdefault(u_res, x.get("kind") or "js")
+            if kinds:
+                resources_data.update(crawler.check_assets(kinds, "file CSS/JS"))
+            dq["tai_nguyen"] = True
+
+        external_data = dict(meta.get("external_status") or {})
+        if "link_ngoai" in targets and mode == "full":
+            ext = sorted({e for rec in pages.values() for e in (rec.get("external_links") or []) if e})
+            if ext:
+                external_data.update(crawler.check_external(ext))
+            dq["link_ngoai"] = True
+
+        # 2. Khôi phục các trường tạm (_text, _main_text, _meta_text, _schema_raw) từ page_sources để run_checks không mất cảnh báo cũ
+        sources = store.get_page_sources(run_id)
+        for u, rec in pages.items():
+            src_info = sources.get(u) or {}
+            txt = src_info.get("text") or ""
+            htm = src_info.get("html") or ""
+            rec["_text"] = txt
+            if htm and "title" in rec:
+                try:
+                    soup = BeautifulSoup(htm, "lxml")
+                    body = soup.body or soup
+                    for t_el in body.find_all(["script", "style", "noscript", "template", "svg"]):
+                        t_el.decompose()
+                    main_el = soup.find("main") or soup.find("article") or body
+                    rec["_main_text"] = " ".join(main_el.get_text(" ", strip=True).replace("\xa0", " ").split())
+                except Exception:
+                    rec["_main_text"] = txt
+            else:
+                rec["_main_text"] = txt
+            rec["_meta_text"] = " ".join(filter(None, [
+                rec.get("meta_description"), rec.get("og_description"), rec.get("og_title")
+            ]))
+            raw_sc = [json.dumps(b, ensure_ascii=False) for b in (rec.get("schema") or [])]
+            rec["_schema_raw"] = "\n".join(raw_sc)
+
+        robots_txt = meta.get("robots_text")
+        if robots_txt is None and meta.get("co_robots") and mode in ("full", "nhanh"):
+            robots_txt = crawler.fetch_text("/robots.txt")
+        llms_txt = meta.get("llms_text")
+        if llms_txt is None and meta.get("co_llms") and mode in ("full", "nhanh"):
+            llms_txt = crawler.fetch_text("/llms.txt")
+
+        rebuilt = {
+            "id": run_id,
+            "site": site,
+            "base": old_run.get("base") or crawler.base,
+            "mode": mode,
+            "started": old_run["started"],
+            "finished": datetime.now().isoformat(timespec="seconds"),
+            "nguon": old_run.get("nguon", "thu_cong"),
+            "ghi_chu": old_run.get("ghi_chu", ""),
+            "meta": meta,
+            "pages": pages,
+            "images": images_data,
+            "link_status": meta.get("link_status") or {},
+            "sitemap_urls": meta.get("sitemap_urls") or [],
+            "sitemap_sources": meta.get("sitemap_sources") or {},
+            "sitemap_errors": meta.get("sitemap_errors") or [],
+            "redirects": meta.get("redirects") or [],
+            "resources": resources_data,
+            "external_status": external_data,
+            "robots_text": robots_txt,
+            "llms_text": llms_txt,
+            "da_quet": dq,
+        }
+        issues = run_checks(rebuilt, cfg)
+        store.update_run_in_place(run_id, rebuilt, issues)
+    return run_id, store.get_run(run_id), issues
 
 
 def measure_cwv(site="live", progress=None, pages=None):

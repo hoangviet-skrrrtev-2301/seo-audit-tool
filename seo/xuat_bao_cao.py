@@ -217,15 +217,16 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
         sections.append(f'<div class="sec"><h2>Search Console & GA4</h2>{cards_html}<h3>Trang tăng lượt nhấp</h3>{tang_html}<h3>Trang giảm lượt nhấp</h3>{giam_html}</div>')
     elif g and loai == "ngay":
         ga = g.get("ga4") or {}
+        ga0 = g.get("ga4_tuan_truoc") or {}
         cards_html = f"""
         <div class="cards">
-          <div class="card"><div class="lbl">Nhấp GSC ({_esc(g.get('ngay'))})</div><div class="val">{_fmt_num(g.get('clicks'))}</div><div class="delta">Tuần trước: {_fmt_num(g.get('clicks_tuan_truoc'))}</div></div>
-          <div class="card"><div class="lbl">Hiển thị GSC</div><div class="val">{_fmt_num(g.get('impressions'))}</div><div class="delta">Tuần trước: {_fmt_num(g.get('impressions_tuan_truoc'))}</div></div>
-          <div class="card"><div class="lbl">Phiên GA4 ({_esc(g.get('ga4_ngay'))})</div><div class="val">{_fmt_num(ga.get('phien'))}</div><div class="delta">Từ Google: {_fmt_num(ga.get('phien_google'))}</div></div>
-          <div class="card"><div class="lbl">Sự kiện chính GA4</div><div class="val">{_fmt_num(ga.get('su_kien'))}</div></div>
+          <div class="card"><div class="lbl">Phiên GA4 ({_esc(g.get('ga4_ngay'))})</div><div class="val">{_fmt_num(ga.get('phien'))}</div><div class="delta">{_fmt_num(ga.get('phien_google'))} từ Google · Tuần trước: {_fmt_num(ga0.get('phien'))}</div></div>
+          <div class="card"><div class="lbl">Sự kiện chính GA4 ({_esc(g.get('ga4_ngay'))})</div><div class="val">{_fmt_num(ga.get('su_kien'))}</div><div class="delta">Cùng thứ tuần trước: {_fmt_num(ga0.get('su_kien'))}</div></div>
+          <div class="card"><div class="lbl">Nhấp GSC ({_esc(g.get('ngay'))})</div><div class="val">{_fmt_num(g.get('clicks'))}</div><div class="delta">Cùng thứ tuần trước: {_fmt_num(g.get('clicks_tuan_truoc'))}</div></div>
+          <div class="card"><div class="lbl">Hiển thị GSC ({_esc(g.get('ngay'))})</div><div class="val">{_fmt_num(g.get('impressions'))}</div><div class="delta">Cùng thứ tuần trước: {_fmt_num(g.get('impressions_tuan_truoc'))}</div></div>
         </div>
         """
-        sections.append(f'<div class="sec"><h2>Số liệu Google trong ngày</h2>{cards_html}</div>')
+        sections.append(f'<div class="sec"><h2>Số liệu Google</h2>{cards_html}</div>')
 
     # Bộ từ khoá & Nhóm URL
     if d.get("tu_khoa"):

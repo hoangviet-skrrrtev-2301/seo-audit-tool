@@ -446,14 +446,28 @@ class Crawler:
         return None
 
     # ------------------------------------------------------------------ Toàn bộ
-    def run(self, mode="full", urls=None):
-        """mode: full = cả site, nhanh = trang chính, url = danh sách URL truyền vào."""
+    def run(self, mode="full", urls=None, tuy_chon=None):
+        """mode: full = cả site, nhanh = trang chính, url = danh sách URL truyền vào.
+        tuy_chon: dict ghi đè tạm thời cho lượt quét này (kiem_tra_anh, kiem_tra_tai_nguyen, kiem_tra_link_ngoai,
+                  tim_them_theo_link_noi_bo) mà không sửa file cau-hinh.yaml."""
         cfg = self.cfg
+        q_opt = dict(cfg.get("quet") or {})
+        if tuy_chon:
+            for k_opt, v_opt in tuy_chon.items():
+                if v_opt is not None:
+                    q_opt[k_opt] = v_opt
         started = datetime.now()
+        da_quet = {
+            "anh": bool(q_opt.get("kiem_tra_anh", True)),
+            "tai_nguyen": bool(mode in ("full", "nhanh") and q_opt.get("kiem_tra_tai_nguyen", True)),
+            "link_ngoai": bool(mode == "full" and q_opt.get("kiem_tra_link_ngoai", True)),
+            "tim_link_noi_bo": bool(mode == "full" and q_opt.get("tim_them_theo_link_noi_bo", True)),
+        }
         run = {"site": self.site_key, "base": self.base, "mode": mode,
                "started": started.isoformat(timespec="seconds"), "pages": {},
                "images": {}, "link_status": {}, "sitemap_urls": [], "sitemap_errors": [],
-               "redirects": [], "llms_text": None, "robots_text": None, "resources": {}, "external_status": {}}
+               "redirects": [], "llms_text": None, "robots_text": None, "resources": {}, "external_status": {},
+               "da_quet": da_quet}
 
         if mode == "full":
             self.progress(0, 1, "Đọc sitemap…")
@@ -462,7 +476,7 @@ class Crawler:
             run["sitemap_sources"] = getattr(self, "sitemap_sources", {})
             queue = list(sm_urls)
             queue += [self.full(p) for p in cfg["trang_chinh"] + cfg["trang_co_y_noindex"]]
-            discover = cfg["quet"].get("tim_them_theo_link_noi_bo", True)
+            discover = da_quet["tim_link_noi_bo"]
         elif mode == "nhanh":
             queue = [self.full(p) for p in cfg["trang_chinh"]]
             discover = False
@@ -501,12 +515,12 @@ class Crawler:
             run["link_status"] = self.check_links(unknown)
 
         # Ảnh
-        if cfg["quet"].get("kiem_tra_anh", True):
+        if da_quet["anh"]:
             imgs = sorted({i["src"] for rec in run["pages"].values() for i in rec.get("images", [])})
             run["images"] = self.check_images(imgs)
 
         # File CSS / JS của site (chỉ file trên tên miền đang quét)
-        if mode in ("full", "nhanh") and cfg["quet"].get("kiem_tra_tai_nguyen", True):
+        if da_quet["tai_nguyen"]:
             kinds = {}
             for rec in run["pages"].values():
                 for x in rec.get("resources", []):
@@ -517,7 +531,7 @@ class Crawler:
             run["resources"] = self.check_assets(kinds, "file CSS/JS")
 
         # Link ra ngoài
-        if mode == "full" and cfg["quet"].get("kiem_tra_link_ngoai", True):
+        if da_quet["link_ngoai"]:
             ext = sorted({e for rec in run["pages"].values() for e in rec.get("external_links", [])})
             run["external_status"] = self.check_external(ext)
 

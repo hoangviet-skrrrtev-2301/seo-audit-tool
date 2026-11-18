@@ -67,7 +67,7 @@ def _public(rec):
 def save_run(run, issues):
     counts = Counter(i["muc_do"] for i in issues)
     meta = {k: run.get(k) for k in ("sitemap_urls", "sitemap_sources", "sitemap_errors", "redirects", "link_status",
-                                    "resources", "external_status")}
+                                    "resources", "external_status", "da_quet")}
     meta["co_llms"] = run.get("llms_text") is not None
     meta["co_robots"] = run.get("robots_text") is not None
     if run.get("llms_text") is not None:
@@ -100,6 +100,40 @@ def save_run(run, issues):
                                  zlib.compress(htm.encode("utf-8", errors="ignore")) if htm else None))
         if src_rows:
             con.executemany("INSERT OR REPLACE INTO page_sources VALUES (?,?,?,?)", src_rows)
+    return run_id
+
+
+def update_run_in_place(run_id, run, issues):
+    """Cập nhật bổ sung các hạng mục (ảnh, CSS/JS, link ngoài) và tính lại danh sách vấn đề ngay trên bản quét `run_id`."""
+    counts = Counter(i["muc_do"] for i in issues)
+    meta = dict(run.get("meta") or {})
+    for k in ("sitemap_urls", "sitemap_sources", "sitemap_errors", "redirects", "link_status",
+              "resources", "external_status", "da_quet"):
+        if k in run and run.get(k) is not None:
+            meta[k] = run[k]
+    if run.get("llms_text") is not None:
+        meta["co_llms"] = True
+        meta["llms_text"] = str(run["llms_text"])[:30000]
+    if run.get("robots_text") is not None:
+        meta["co_robots"] = True
+        meta["robots_text"] = str(run["robots_text"])[:30000]
+    with connect() as con:
+        con.execute(
+            "UPDATE runs SET finished = ?, n_pages = ?, n_loi = ?, n_canh_bao = ?, n_thong_tin = ?, meta_json = ? WHERE id = ?",
+            (run.get("finished") or run.get("started"), len(run["pages"]),
+             counts.get("loi", 0), counts.get("canh_bao", 0), counts.get("thong_tin", 0),
+             json.dumps(meta, ensure_ascii=False), run_id),
+        )
+        con.execute("DELETE FROM pages WHERE run_id = ?", (run_id,))
+        con.executemany("INSERT INTO pages VALUES (?,?,?)",
+                        [(run_id, u, json.dumps(_public(r), ensure_ascii=False)) for u, r in run["pages"].items()])
+        con.execute("DELETE FROM issues WHERE run_id = ?", (run_id,))
+        con.executemany("INSERT INTO issues VALUES (?,?,?,?,?,?,?)",
+                        [(run_id, i["url"], i["muc_do"], i["nhom"], i["ma"], i["mo_ta"], i["chi_tiet"])
+                         for i in issues])
+        con.execute("DELETE FROM images WHERE run_id = ?", (run_id,))
+        con.executemany("INSERT INTO images VALUES (?,?,?)",
+                        [(run_id, u, json.dumps(d, ensure_ascii=False)) for u, d in (run.get("images") or {}).items()])
     return run_id
 
 

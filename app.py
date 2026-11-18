@@ -17,7 +17,7 @@ from seo.checks import MUC_DO_TEN
 from seo.config import CONFIG_PATH, REPORT_DIR, ROOT, load_config, site_base
 from seo.charts import daily_chart, history_chart
 from seo.core import (BusyError, compare_runs, cwv_all_pages, cwv_latest, google_index, google_index_one, google_index_paths, google_search,
-                      latest_full_crawl, measure_cwv, parse_url_list, scan)
+                      latest_full_crawl, measure_cwv, parse_url_list, scan, scan_bo_sung, trang_thai_phan_quet)
 from seo import url_moi
 from seo import van_de as vd
 from seo import thi_truong as tt
@@ -64,7 +64,7 @@ if _MODULE_MTIMES is None:
     setattr(st, "_hdr_mod_mtimes", _MODULE_MTIMES)
 _EXTRA_MODS = [
     _sys.modules[m] for m in (
-        "seo.bao_cao", "seo.chuyen_sau", "seo.nguon_du_lieu", "seo.cai_dat",
+        "seo.core", "seo.crawler", "seo.bao_cao", "seo.chuyen_sau", "seo.nguon_du_lieu", "seo.cai_dat",
         "seo.tim_ma_nguon", "seo.google_data", "seo.vi_en", "seo.excel",
     ) if m in _sys.modules
 ]
@@ -77,6 +77,8 @@ for _mod in (du_an, store, url_moi, vd, tt, tdu, gctd, lk, nk, tk, ccd, sg, tb, 
             _MODULE_MTIMES[_mod.__name__] = _mt
     except Exception:
         pass
+from seo.core import (BusyError, compare_runs, cwv_all_pages, cwv_latest, google_index, google_index_one, google_index_paths, google_search,  # noqa: E402,F811
+                      latest_full_crawl, measure_cwv, parse_url_list, scan, scan_bo_sung, trang_thai_phan_quet)
 from seo.excel import index_table  # noqa: E402,F811
 from seo.google_data import index_issues  # noqa: E402,F811
 
@@ -763,7 +765,7 @@ def auto_panel():
                         + f" · 🔴 {sum(r.get('loi') or 0 for r in h['viec'])}")
 
 
-def do_scan(site, mode, urls=None, save=True, ghi_chu=""):
+def do_scan(site, mode, urls=None, save=True, ghi_chu="", tuy_chon=None):
     bar = st.progress(0.0, text="Đang bắt đầu…")
 
     def progress(done, total, msg):
@@ -771,13 +773,33 @@ def do_scan(site, mode, urls=None, save=True, ghi_chu=""):
 
     try:
         with st.spinner("Đang quét – vui lòng giữ nguyên trang này…"):
-            result = scan(site, mode, urls=urls, progress=progress, save=save, ghi_chu=ghi_chu)
+            result = scan(site, mode, urls=urls, progress=progress, save=save, ghi_chu=ghi_chu, tuy_chon=tuy_chon)
     except BusyError as e:
         bar.empty()
         st.warning(f"{e}")
         st.stop()
     bar.empty()
     cached_run.clear()
+    run_counts.clear()
+    return result
+
+
+def do_scan_bo_sung(run_id, cac_phan=None):
+    bar = st.progress(0.0, text="Đang chuẩn bị quét bổ sung…")
+
+    def progress(done, total, msg):
+        bar.progress(min(done / max(total, 1), 1.0), text=msg)
+
+    try:
+        with st.spinner("Đang quét bổ sung – vui lòng giữ nguyên trang này…"):
+            result = scan_bo_sung(run_id, cac_phan=cac_phan, progress=progress)
+    except BusyError as e:
+        bar.empty()
+        st.warning(f"{e}")
+        st.stop()
+    bar.empty()
+    cached_run.clear()
+    run_counts.clear()
     return result
 
 
@@ -1974,6 +1996,111 @@ def them_du_an_dialog():
             st.rerun()
 
 
+@st.dialog("Sửa thông tin Website / Dự án", width="large")
+def sua_du_an_dialog(ma_da):
+    all_projs_d = du_an.danh_sach()
+    p_info = next((x for x in all_projs_d if x["ma"] == ma_da), None)
+    if not p_info:
+        st.error("Không tìm thấy dự án.")
+        return
+    p_cfg = du_an.doc_cau_hinh_du_an(ma_da) or {}
+    g_p = p_cfg.get("google") or {}
+    cur_open_ma = (du_an.dang_chon() or {}).get("ma")
+    st.markdown(f"**Đang chỉnh sửa dự án:** `{p_info['ten']}`")
+    c1, c2 = st.columns(2)
+    e_ten = c1.text_input("Tên dự án / Thương hiệu *", value=p_info.get("ten") or "", key=f"dlg-ed-ten-{ma_da}")
+    e_base = c2.text_input("URL trang chủ (Domain chính) *", value=site_base(p_cfg, "live") or p_info.get("base") or "", key=f"dlg-ed-base-{ma_da}")
+    c3, c4 = st.columns(2)
+    e_gsc = c3.text_input(
+        "Thuộc tính Search Console (GSC_SITE_URL)",
+        value=g_p.get("gsc_site_url") or p_info.get("gsc_site_url") or f"{(p_info.get('base') or '').rstrip('/')}/",
+        help="Kiểu Tiền tố URL: https://ten-mien.com/ · Kiểu Miền: sc-domain:ten-mien.com",
+        key=f"dlg-ed-gsc-{ma_da}",
+    )
+    e_ga4 = c4.text_input(
+        "Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
+        value=str(g_p.get("ga4_property_id") or p_info.get("ga4_property_id") or ""),
+        help="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính",
+        key=f"dlg-ed-ga4-{ma_da}",
+    )
+    c5, c6 = st.columns(2)
+    old_sk_val = g_p.get("su_kien_chinh_ga4") or g_p.get("su_kien_chinh") or p_info.get("su_kien_chinh_ga4") or "cta_click"
+    e_sk = c5.text_input(
+        "Sự kiện chuyển đổi chính GA4 (cách nhau dấu phẩy)",
+        value=old_sk_val,
+        placeholder="VD: cta_click, sign_up, purchase",
+        key=f"dlg-ed-sk-{ma_da}",
+    )
+    e_brand = c6.text_input(
+        "Từ khoá thương hiệu (Regex)",
+        value=g_p.get("tu_khoa_thuong_hieu") or p_info.get("tu_khoa_thuong_hieu") or "",
+        placeholder="VD: tencongty|ten\\s*cong\\s*ty",
+        key=f"dlg-ed-brand-{ma_da}",
+    )
+    cur_loc = ((p_cfg.get("sites") or {}).get("local") or {}).get("base") or p_info.get("local_base") or ""
+    e_local = st.text_input(
+        "URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
+        value=cur_loc,
+        key=f"dlg-ed-loc-{ma_da}",
+    )
+    if st.button("Lưu thay đổi dự án này", type="primary", width="stretch", key=f"dlg-ed-save-{ma_da}"):
+        _, err = du_an.cap_nhat(
+            ma_da, ten=e_ten, base=e_base, local_base=e_local,
+            gsc_site_url=e_gsc, ga4_property_id=e_ga4,
+            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
+        )
+        if err:
+            st.error(err)
+        else:
+            st.cache_data.clear()
+            msg_ok = f"Đã lưu cập nhật thông tin dự án \"{e_ten.strip() or ma_da}\"."
+            if ma_da == cur_open_ma and (e_sk or "").strip() != (old_sk_val or "").strip():
+                try:
+                    with st.spinner("Đang tự động cập nhật dữ liệu sự kiện GA4 mới từ Google…"):
+                        google_sync(load_config())
+                    msg_ok = f"Đã lưu dự án và tự động đồng bộ sự kiện GA4 ({e_sk})."
+                except GoogleError as ge:
+                    msg_ok = f"Đã lưu sự kiện ({e_sk}) – chưa đồng bộ ngay được: {ge}"
+            st.session_state["cd-msg"] = msg_ok
+            st.rerun()
+
+
+@st.dialog("Xoá / Gỡ Website khỏi danh sách theo dõi", width="medium")
+def xoa_du_an_dialog(ma_da):
+    all_projs_d = du_an.danh_sach()
+    p_info = next((x for x in all_projs_d if x["ma"] == ma_da), None)
+    if not p_info:
+        st.error("Không tìm thấy dự án.")
+        return
+    is_root_p = bool(p_info.get("dung_goc"))
+    tk_info = du_an.thong_ke_nhanh(ma_da)
+    st.markdown(f"Bạn đang chuẩn bị gỡ dự án: **{md_escape(p_info['ten'])}** (`{p_info['base']}`)")
+    if tk_info["so_ban_quet"]:
+        st.caption(f"Dự án này đang lưu **{tk_info['so_ban_quet']} bản quét** (kho dữ liệu `{tk_info['db_mb']:.1f} MB`).")
+    if is_root_p:
+        st.info("Đây là dự án sử dụng thư mục gốc của công cụ: khi gỡ khỏi danh sách, file cấu hình & cơ sở dữ liệu gốc trên ổ cứng vẫn được giữ an toàn.")
+        del_disk = False
+    else:
+        del_disk = st.checkbox(
+            "Xoá luôn toàn bộ dữ liệu quét, lịch sử GSC/GA4 & báo cáo của dự án này trên ổ cứng",
+            value=False,
+            key=f"dlg-del-disk-{ma_da}",
+        )
+    sure_del = st.checkbox(f"Tôi chắc chắn muốn gỡ dự án \"{p_info['ten']}\"", key=f"dlg-del-sure-{ma_da}")
+    c1, c2 = st.columns(2)
+    if c1.button("Xác nhận gỡ dự án", type="primary", disabled=not sure_del, width="stretch", key=f"dlg-del-ok-{ma_da}"):
+        du_an.xoa(ma_da, xoa_du_lieu=del_disk)
+        du_an.chuyen_du_an_state(st.session_state)
+        nxt_p = du_an.dang_chon()
+        if nxt_p:
+            st.session_state["da-chon-select"] = nxt_p["ma"]
+        st.cache_data.clear()
+        st.session_state["cd-msg"] = f"Đã gỡ dự án \"{p_info['ten']}\"."
+        st.rerun()
+    if c2.button("Huỷ", width="stretch", key=f"dlg-del-cancel-{ma_da}"):
+        st.rerun()
+
+
 _pending_goto = st.session_state.pop("_goto_pending", None)
 if _pending_goto:
     goto(_pending_goto[0], **_pending_goto[1])
@@ -2018,6 +2145,10 @@ with st.sidebar:
             st.cache_data.clear()
             st.rerun()
 
+    else:
+        if st.button("➕ Thiết lập Website đầu tiên", type="primary", width="stretch", key="btn-add-first-sb"):
+            them_du_an_dialog()
+
     _valid_sites = [k for k, v in cfg["sites"].items() if (v.get("base") or "").strip()] or ["live"]
     site = st.session_state.get("site") if st.session_state.get("site") in _valid_sites else "live"
     if site != "live":
@@ -2028,6 +2159,44 @@ with st.sidebar:
     page = st.radio("Mục", NAV_ITEMS, key="nav", label_visibility="collapsed")
     st.markdown("---")
     st.html('<div class="hdr-side-note">Công cụ chỉ <b>đọc</b> website, không sửa gì trên server.</div>')
+
+if du_an.chua_co_website() and page not in ("⚙️ Cài đặt", "Cài đặt"):
+    tieu_de("Thiết lập Website đầu tiên",
+            "Công cụ chưa gắn với website nào trên máy tính này. Chỉ mất 30 giây điền thông tin dưới đây để bắt đầu quét & theo dõi chỉ số SEO.")
+    with st.container(border=True, key="card-onboard-first"):
+        st.html(
+            '<div class="hdr-form-head">'
+            '<span class="hdr-form-step">1</span>'
+            '<span class="hdr-form-title">Khởi tạo Dự án Website đầu tiên</span>'
+            '<span class="hdr-form-sub">Tạo kho dữ liệu và cấu hình riêng cho dự án</span>'
+            '</div>'
+        )
+        ob1, ob2 = st.columns(2)
+        ob_ten = ob1.text_input("Tên dự án / Thương hiệu *", placeholder="VD: Website Công ty, Cửa hàng Trực tuyến...", key="ob-ten")
+        ob_base = ob2.text_input("URL trang chủ (Domain chính) *", placeholder="https://ten-mien-cua-ban.com", key="ob-base")
+        ob3, ob4 = st.columns(2)
+        ob_gsc = ob3.text_input("Thuộc tính Search Console (GSC_SITE_URL)",
+                                placeholder="Để trống = tự lấy https://ten-mien.../ (hoặc sc-domain:...)", key="ob-gsc")
+        ob_ga4 = ob4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
+                                placeholder="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="ob-ga4")
+        ob5, ob6 = st.columns(2)
+        ob_sk = ob5.text_input("Sự kiện chuyển đổi chính GA4 (cách nhau dấu phẩy)", value="cta_click", key="ob-sk")
+        ob_brand = ob6.text_input("Từ khoá thương hiệu (Regex)", placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="ob-brand")
+        ob_tc = st.text_area("Các trang quan trọng cần ưu tiên theo dõi (mỗi dòng 1 đường dẫn)", value="/\n", height=80, key="ob-tc")
+        if st.button("Tạo dự án & Bắt đầu theo dõi ngay", type="primary", width="stretch", key="ob-submit"):
+            tc_list_ob = [x.strip() for x in ob_tc.replace(",", "\n").splitlines() if x.strip()] or ["/"]
+            proj_ob, err_ob = du_an.tao_moi(
+                ten=ob_ten, base=ob_base, gsc_site_url=ob_gsc, ga4_property_id=ob_ga4,
+                su_kien_chinh_ga4=ob_sk, tu_khoa_thuong_hieu=ob_brand, trang_chinh=tc_list_ob,
+            )
+            if err_ob:
+                st.error(err_ob)
+            else:
+                du_an.chuyen_du_an_state(st.session_state)
+                st.cache_data.clear()
+                st.session_state["da-chon-select"] = proj_ob["ma"]
+                st.rerun()
+    st.stop()
 
 runs = store.list_runs(site)
 
@@ -2191,30 +2360,110 @@ if page in ("🏠 Tổng quan", "Tổng quan"):
 elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
     _info = task_info() if site == "live" else None
     tieu_de("Quét & lịch sử", "Công cụ **chỉ đọc** website (tải từng trang như Google), không sửa gì trên server.\n\n"
-                               "- **Quét toàn bộ site**: mọi URL trong sitemap + URL tìm thấy qua link (3–5 phút).\n"
-                               "- **Kiểm tra nhanh**: chỉ các trang chính, dùng ngay sau khi upload (1–2 phút).\n"
+                               "- **Quét toàn bộ site**: mọi URL trong sitemap + URL tìm thấy qua link.\n"
+                               "- **Tuỳ chọn phần quét**: Ở lần đầu quét site lớn hoặc khi cần kết quả nhanh, bạn có thể tạm bỏ tích "
+                               "**Kiểm tra ảnh**, **File CSS/JS** hoặc **Link ra ngoài** để quét rất nhanh (chỉ ~1 phút), sau đó bấm "
+                               "**Quét bổ sung** cho các phần còn lại bất kỳ lúc nào ngay trên bản quét đó.\n"
+                               "- **Kiểm tra nhanh**: chỉ các trang chính, dùng ngay sau khi upload.\n"
                                "- **Quét danh sách URL**: tối đa 50 URL vừa sửa.\n\n"
                                "Mỗi lần quét lưu thành một **bản** trong Lịch sử. Ghi chú giúp nhớ bản đó quét sau việc "
                                "gì, và bản có ghi chú không bị tự dọn.\n\n" + HD_NGUON,
             tom_tat=" · ".join(x for x in (
                 f"Bản mới nhất: {ten_ban_quet(runs[0], ngan=True)}" if runs else "Chưa có bản quét nào",
                 f"Lịch tự động lần tới: {fmt_time(_info['lan_sau'])}" if _info and _info.get("lan_sau") else "") if x))
+    q_cfg_cur = cfg.get("quet") or {}
+    is_first_scan = len(runs) == 0
     with st.container(border=True, key="card-scan"):
         st.markdown("**Quét mới**")
-        b1, b2, b3 = st.columns([1, 1, 2])
+        # Tuỳ chọn hạng mục quét (mặc định lần đầu bỏ sẵn Kiểm tra ảnh & Link ngoài để quét nhanh hơn; có thể bật/tắt tuỳ ý)
+        opt_presets = ["Nhanh cho lần đầu (bỏ Ảnh & Link ngoài)", "Đầy đủ tất cả hạng mục", "Tuỳ chỉnh từng phần"]
+        def_preset = opt_presets[0] if is_first_scan else opt_presets[1]
+        if "scan-preset" not in st.session_state:
+            st.session_state["scan-preset"] = def_preset
+        sel_preset = st.pills(
+            "Phạm vi kiểm tra khi quét",
+            opt_presets,
+            selection_mode="single",
+            wrap=True,
+            key="scan-preset",
+            help="Trang HTML, Title, Meta, H1, Canonical, Schema, Hreflang & Liên kết nội bộ luôn được quét đầy đủ. Bạn có thể tạm bỏ kiểm tra dung lượng Ảnh / Link ngoài để quét xong nhanh gấp 3–4 lần rồi bấm Quét bổ sung sau.",
+        ) or def_preset
+        if sel_preset == opt_presets[0]:
+            scan_opts = {
+                "tim_them_theo_link_noi_bo": bool(q_cfg_cur.get("tim_them_theo_link_noi_bo", True)),
+                "kiem_tra_anh": False,
+                "kiem_tra_tai_nguyen": True,
+                "kiem_tra_link_ngoai": False,
+            }
+            st.caption("Chế độ nhanh: Quét toàn bộ HTML, On-page, Schema, Liên kết nội bộ & CSS/JS · Tạm bỏ qua đo dung lượng Ảnh & Link ngoài (có thể **Quét bổ sung** ngay sau khi xong).")
+        elif sel_preset == opt_presets[1]:
+            scan_opts = {
+                "tim_them_theo_link_noi_bo": bool(q_cfg_cur.get("tim_them_theo_link_noi_bo", True)),
+                "kiem_tra_anh": True,
+                "kiem_tra_tai_nguyen": True,
+                "kiem_tra_link_ngoai": True,
+            }
+        else:
+            oc1, oc2, oc3, oc4 = st.columns(4)
+            o_disc = oc1.checkbox("Dò thêm trang theo link nội bộ", value=bool(q_cfg_cur.get("tim_them_theo_link_noi_bo", True)), key="sc-opt-disc")
+            o_img = oc2.checkbox("Kiểm tra dung lượng & lỗi Ảnh (tốn thời gian nhất)", value=not is_first_scan and bool(q_cfg_cur.get("kiem_tra_anh", True)), key="sc-opt-img")
+            o_res = oc3.checkbox("Kiểm tra file CSS / JS", value=bool(q_cfg_cur.get("kiem_tra_tai_nguyen", True)), key="sc-opt-res")
+            o_ext = oc4.checkbox("Kiểm tra link ra ngoài", value=not is_first_scan and bool(q_cfg_cur.get("kiem_tra_link_ngoai", True)), key="sc-opt-ext")
+            scan_opts = {
+                "tim_them_theo_link_noi_bo": o_disc,
+                "kiem_tra_anh": o_img,
+                "kiem_tra_tai_nguyen": o_res,
+                "kiem_tra_link_ngoai": o_ext,
+            }
+            skipped_lbl = [lbl for k_, lbl in [("kiem_tra_anh", "Ảnh"), ("kiem_tra_tai_nguyen", "CSS/JS"), ("kiem_tra_link_ngoai", "Link ngoài")] if not scan_opts[k_]]
+            if skipped_lbl:
+                st.caption(f"Đang tạm bỏ qua: **{', '.join(skipped_lbl)}** — sau khi quét xong sẽ có nút **Quét bổ sung** để kiểm tra nốt bất kỳ lúc nào.")
+
+        b1, b2, b3 = st.columns([1.15, 1.05, 1.8])
         note = b3.text_input("Ghi chú cho lần quét (tuỳ chọn)", key="scan-note", label_visibility="collapsed",
                              placeholder="Ghi chú (tuỳ chọn), vd. sau upload bảng giá")
         if b1.button("Quét toàn bộ site", type="primary", width="stretch",
-                     help="Mọi URL trong sitemap + URL tìm thấy qua link – khoảng 3–5 phút"):
-            run_id, _, _ = do_scan(site, "full", ghi_chu=note)
+                     help="Quét mọi URL trong sitemap (+ link nội bộ nếu bật) theo phạm vi đã chọn ở trên"):
+            run_id, _, _ = do_scan(site, "full", ghi_chu=note, tuy_chon=scan_opts)
+            cached_decay.clear()
+            cached_phan_tich_cum.clear()
             st.toast(f"Đã quét xong (lần #{run_id}) – xem Tổng quan / Vấn đề")
             st.rerun()
-        if b2.button("Kiểm tra nhanh", width="stretch",
-                     help="Dùng sau khi upload: chỉ quét các trang chính trong cau-hinh.yaml rồi so với lần quét trước – "
-                          "khoảng 1–2 phút"):
-            run_id, _, _ = do_scan(site, "nhanh", ghi_chu=note)
+        if b2.button("Kiểm tra nhanh (trang chính)", width="stretch",
+                     help="Dùng sau khi upload: chỉ quét các trang chính trong cau-hinh.yaml rồi so với lần quét trước"):
+            run_id, _, _ = do_scan(site, "nhanh", ghi_chu=note, tuy_chon=scan_opts)
             st.toast(f"Đã kiểm tra xong (lần #{run_id})")
             st.rerun()
+
+    # Khung nhắc & nút Quét bổ sung ngay nếu bản quét mới nhất còn hạng mục chưa kiểm tra
+    TEN_PHAN_BS = {"anh": "Ảnh (lỗi 404 & dung lượng)", "tai_nguyen": "File CSS / JS", "link_ngoai": "Link ra ngoài"}
+    if runs:
+        latest_r_full = cached_run(runs[0]["id"])
+        tt_latest = trang_thai_phan_quet(latest_r_full)
+        if tt_latest["con_thieu"]:
+            with st.container(border=True, key="card-scan-bosung"):
+                bs1, bs2 = st.columns([2.6, 1.4], vertical_alignment="center")
+                thieu_str = ", ".join(TEN_PHAN_BS[m] for m in tt_latest["con_thieu"])
+                bs1.markdown(
+                    f"**Bổ sung hạng mục chưa quét cho bản mới nhất (#{runs[0]['id']} · {ngay_than_thien(runs[0]['started'])})**  \n"
+                    f"<span class='hdr-muted'>Bản quét này chưa kiểm tra: <b>{html_escape(thieu_str)}</b>. "
+                    f"Bạn có thể quét bổ sung ngay vào đúng bản #{runs[0]['id']} mà không cần tải lại các trang HTML.</span>",
+                    unsafe_allow_html=True,
+                )
+                pick_bs = bs1.pills(
+                    "Chọn phần muốn quét bổ sung",
+                    tt_latest["con_thieu"],
+                    default=tt_latest["con_thieu"],
+                    selection_mode="multi",
+                    format_func=TEN_PHAN_BS.get,
+                    key=f"bs-pills-{runs[0]['id']}",
+                ) or []
+                if bs2.button("Quét bổ sung ngay", type="primary", width="stretch", disabled=not pick_bs, key=f"bs-btn-{runs[0]['id']}"):
+                    do_scan_bo_sung(runs[0]["id"], cac_phan=pick_bs)
+                    cached_decay.clear()
+                    cached_phan_tich_cum.clear()
+                    st.toast(f"Đã quét bổ sung xong cho bản #{runs[0]['id']}!")
+                    st.rerun()
     with st.expander("Quét danh sách URL – sau khi sửa vài trang"):
         huong_dan("Dán tối đa 50 URL (mỗi dòng một URL hoặc đường dẫn /…). Công cụ quét riêng các trang này, lưu thành "
                    "một bản quét kiểu **Danh sách URL** trong lịch sử, và so với lần quét toàn bộ gần nhất.")
@@ -2254,11 +2503,30 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
     if not runs:
         st.info("Chưa có lần quét nào.")
         st.stop()
+    def _nhan_pham_vi_run(r_row):
+        try:
+            mj = json.loads(r_row.get("meta_json") or "{}")
+        except (TypeError, ValueError):
+            mj = {}
+        dq = mj.get("da_quet")
+        if not isinstance(dq, dict):
+            return "Đầy đủ"
+        mode_r = r_row.get("mode", "full")
+        thieu = []
+        if not dq.get("anh", True):
+            thieu.append("Ảnh")
+        if mode_r in ("full", "nhanh") and not dq.get("tai_nguyen", True):
+            thieu.append("CSS/JS")
+        if mode_r == "full" and not dq.get("link_ngoai", True):
+            thieu.append("Link ngoài")
+        return "Đầy đủ" if not thieu else f"Chưa quét: {', '.join(thieu)}"
+
     hcnt = {r["id"]: run_counts(r["id"]) for r in runs}
     hdf = pd.DataFrame([{
         "Bản quét": ngay_than_thien(r["started"]), "Ai chạy": {"tu_dong": "Tự động", "thu_cong": "Bấm tay"}.get(
             r.get("nguon"), ""),
         "Kiểu": {"full": "Toàn site", "nhanh": "Kiểm tra nhanh", "url": "Danh sách URL"}.get(r["mode"], r["mode"]),
+        "Phạm vi": _nhan_pham_vi_run(r),
         "URL": r["n_pages"],
         "🔴 Lỗi": hcnt[r["id"]]["loi"], "🟡 Cảnh báo": hcnt[r["id"]]["canh_bao"],
         "🔵 Ghi nhận": hcnt[r["id"]]["thong_tin"],
@@ -2274,6 +2542,17 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
             if len(sel) == 1:
                 a1.button("Xem vấn đề bản này", width="stretch", on_click=goto,
                           args=("🧩 Vấn đề",), kwargs={"vd-run": sel[0]["id"]})
+                sel_run_full = cached_run(sel[0]["id"])
+                tt_sel = trang_thai_phan_quet(sel_run_full)
+                if tt_sel["con_thieu"]:
+                    thieu_sel_lbl = ", ".join(TEN_PHAN_BS[m] for m in tt_sel["con_thieu"])
+                    if a1.button(f"Quét bổ sung ({len(tt_sel['con_thieu'])} phần)", width="stretch", key=f"hist-bs-{sel[0]['id']}",
+                                 help=f"Quét bổ sung: {thieu_sel_lbl}"):
+                        do_scan_bo_sung(sel[0]["id"], cac_phan=tt_sel["con_thieu"])
+                        cached_decay.clear()
+                        cached_phan_tich_cum.clear()
+                        st.toast(f"Đã quét bổ sung xong cho bản #{sel[0]['id']}!")
+                        st.rerun()
                 with a3:
                     txt = st.text_input("Ghi chú (để trống = bỏ ghi chú; bản có ghi chú không bị tự dọn)",
                                         value=sel[0].get("ghi_chu") or "", key=f"note-{sel[0]['id']}")
@@ -2635,11 +2914,20 @@ elif page in ("📋 Kết quả chi tiết", "Kết quả chi tiết", "Chi ti�
     with st.container(key="loc-ct"):
         chosen = st.selectbox("Bản quét", runs, format_func=run_label)
     run = cached_run(chosen["id"])
+    tt_ct = trang_thai_phan_quet(run)
     t3, t5, t4, t6, t7 = st.tabs(["Ảnh", "Schema", "Chuyển hướng & sitemap", "Cấu trúc", "CSS/JS & link ngoài"])
     with t3:
         huong_dan("Kiểm toán toàn bộ ảnh trên website: dung lượng, định dạng (`WebP`/`AVIF` hay `JPG`/`PNG` cũ), "
                   "thuộc tính `alt`, `width`/`height` (tránh nhảy bố cục CLS) và ảnh đầu trang gắn `loading=\"lazy\"` (chậm LCP).\n\n"
                   "Bấm vào bất kỳ dòng ảnh nào trong bảng để **xem hình ảnh thực tế** kèm **danh sách các trang chứa ảnh đó** (bấm mở trang hoặc nhảy sang Hồ sơ trang).")
+        if not tt_ct["anh"]:
+            st.info(f"Bản quét #{run['id']} đã tạm bỏ qua bước kiểm tra dung lượng & lỗi Ảnh để rút ngắn thời gian quét lần đầu.")
+            if st.button(f"Quét bổ sung Ảnh cho bản #{run['id']} ngay", type="primary", key=f"ct-bs-anh-{run['id']}"):
+                do_scan_bo_sung(run["id"], cac_phan=["anh"])
+                cached_decay.clear()
+                cached_phan_tich_cum.clear()
+                st.toast(f"Đã quét bổ sung Ảnh xong cho bản #{run['id']}!")
+                st.rerun()
         img_df = images_table(run)
         img_issues = [i for i in run["issues"] if i["nhom"] == "Ảnh"]
         if not img_df.empty and "Đánh giá SEO" in img_df.columns:
@@ -2753,8 +3041,19 @@ elif page in ("📋 Kết quả chi tiết", "Kết quả chi tiết", "Chi ti�
     with t7:
         res = run["meta"].get("resources") or {}
         ext = run["meta"].get("external_status") or {}
+        thieu_t7 = [x for x in ("tai_nguyen", "link_ngoai") if not tt_ct.get(x, True)]
+        if thieu_t7:
+            ten_t7 = ", ".join({"tai_nguyen": "File CSS/JS", "link_ngoai": "Link ra ngoài"}[x] for x in thieu_t7)
+            st.info(f"Bản quét #{run['id']} chưa kiểm tra: **{ten_t7}**.")
+            if st.button(f"Quét bổ sung {ten_t7} cho bản #{run['id']} ngay", type="primary", key=f"ct-bs-res-{run['id']}"):
+                do_scan_bo_sung(run["id"], cac_phan=thieu_t7)
+                cached_decay.clear()
+                cached_phan_tich_cum.clear()
+                st.toast(f"Đã quét bổ sung {ten_t7} xong cho bản #{run['id']}!")
+                st.rerun()
         if not res and not ext:
-            st.info("Lần quét này chưa kiểm tra CSS/JS và link ngoài (có từ lần quét toàn site sau ngày 06/11/2026).")
+            if not thieu_t7:
+                st.info("Lần quét này chưa có dữ liệu CSS/JS và link ngoài.")
         else:
             used, ext_used = Counter(), Counter()
             for r in run["pages"].values():
@@ -6108,17 +6407,101 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
             st.error(f"Lịch tự động lỗi – {e['ten']}: {e['loi']}")
         g = d.get("google") or {}
         if g.get("ga4") or g.get("ngay"):
-            st.markdown("**Google**")
+            st.markdown("#### Số liệu Google")
+            def _delta_pill(cur_v, prev_v):
+                if cur_v is None or prev_v is None:
+                    return ""
+                diff = round(cur_v - prev_v)
+                if diff > 0:
+                    return f'<span class="hdr-gg-delta is-up">▲ +{diff}</span>'
+                if diff < 0:
+                    return f'<span class="hdr-gg-delta is-down">▼ {diff}</span>'
+                return '<span class="hdr-gg-delta is-flat">= 0</span>'
+
+            gg_cols = st.columns(2 if (g.get("ga4") and g.get("ngay")) else 1)
+            gg_idx = 0
             if g.get("ga4"):
-                hq, x, x0 = date.fromisoformat(g["ga4_ngay"]), g["ga4"], g.get("ga4_tuan_truoc") or {}
-                st.markdown(f"- GA4 {THU[hq.weekday()]} {hq:%d/%m} (ngày liền trước kỳ báo cáo): **{x['phien'] or 0}** phiên "
-                            f"(**{x['phien_google'] or 0}** từ Google) · **{(x['su_kien'] or 0):.0f}** sự kiện chính – cùng "
-                            f"thứ tuần trước: {x0.get('phien') or 0} phiên · {(x0.get('su_kien') or 0):.0f} sự kiện chính")
+                hq = date.fromisoformat(g["ga4_ngay"])
+                x = g["ga4"]
+                x0 = g.get("ga4_tuan_truoc") or {}
+                st_ga_row = nguon.get("ga4")
+                st_ga_badge = bc.TRANG_THAI_NGUON[st_ga_row["trang_thai"]] if st_ga_row else ""
+                p_cur = int(round(x.get("phien") or 0))
+                p_org = int(round(x.get("phien_google") or 0))
+                p_prev = int(round(x0["phien"])) if x0.get("phien") is not None else None
+                sk_cur = int(round(x.get("su_kien") or 0))
+                sk_prev = int(round(x0["su_kien"])) if x0.get("su_kien") is not None else None
+                with gg_cols[gg_idx].container(border=True, key=f"card-bc-gg-ga4-{rep['id']}"):
+                    st.html(
+                        f'<div class="hdr-gg-card">'
+                        f'  <div class="hdr-gg-head">'
+                        f'    <div>'
+                        f'      <div class="hdr-gg-title">GA4 · {THU[hq.weekday()]} {hq:%d/%m}</div>'
+                        f'      <div class="hdr-gg-sub">Ngày liền trước kỳ báo cáo</div>'
+                        f'    </div>'
+                        + (f'<span class="hdr-gg-status">{html_escape(st_ga_badge)}</span>' if st_ga_badge else '')
+                        + f'  </div>'
+                        f'  <div class="hdr-gg-grid">'
+                        f'    <div class="hdr-gg-stat">'
+                        f'      <div class="hdr-gg-lbl">Phiên truy cập</div>'
+                        f'      <div class="hdr-gg-val-row"><span class="hdr-gg-val">{so(p_cur)}</span>{_delta_pill(p_cur, p_prev)}</div>'
+                        f'      <div class="hdr-gg-note"><b>{so(p_org)}</b> phiên từ Google'
+                        + (f' · cùng thứ tuần trước: <b>{so(p_prev)}</b>' if p_prev is not None else '')
+                        + f'</div>'
+                        f'    </div>'
+                        f'    <div class="hdr-gg-stat">'
+                        f'      <div class="hdr-gg-lbl">Sự kiện chính (GA4)</div>'
+                        f'      <div class="hdr-gg-val-row"><span class="hdr-gg-val">{so(sk_cur)}</span>{_delta_pill(sk_cur, sk_prev)}</div>'
+                        f'      <div class="hdr-gg-note">'
+                        + (f'Cùng thứ tuần trước: <b>{so(sk_prev)}</b> sự kiện' if sk_prev is not None else 'Chưa có số cùng thứ tuần trước')
+                        + f'</div>'
+                        f'    </div>'
+                        f'  </div>'
+                        f'</div>'
+                    )
+                gg_idx += 1
+
             if g.get("ngay"):
                 gd = date.fromisoformat(g["ngay"])
-                st.markdown(f"- Search Console {THU[gd.weekday()]} {gd:%d/%m} (ngày gần nhất đã đủ số liệu): "
-                            f"**{g['clicks']}** nhấp · **{g['impressions']}** hiển thị – cùng thứ tuần trước: "
-                            f"{g['clicks_tuan_truoc']} nhấp · {g['impressions_tuan_truoc']} hiển thị")
+                st_gsc_row = nguon.get("gsc")
+                st_gsc_badge = bc.TRANG_THAI_NGUON[st_gsc_row["trang_thai"]] if st_gsc_row else ""
+                c_cur = int(g.get("clicks") or 0)
+                c_prev = int(g["clicks_tuan_truoc"]) if g.get("clicks_tuan_truoc") is not None else None
+                i_cur = int(g.get("impressions") or 0)
+                i_prev = int(g["impressions_tuan_truoc"]) if g.get("impressions_tuan_truoc") is not None else None
+                gsc_sub_lbl = (
+                    "Ngày liền trước kỳ báo cáo (đã chốt đủ)"
+                    if g.get("du_ngay_truoc") and str(gd) == g.get("ngay_muc_tieu")
+                    else "Ngày gần nhất đã đủ số liệu"
+                )
+                with gg_cols[gg_idx].container(border=True, key=f"card-bc-gg-gsc-{rep['id']}"):
+                    st.html(
+                        f'<div class="hdr-gg-card">'
+                        f'  <div class="hdr-gg-head">'
+                        f'    <div>'
+                        f'      <div class="hdr-gg-title">Search Console · {THU[gd.weekday()]} {gd:%d/%m}</div>'
+                        f'      <div class="hdr-gg-sub">{html_escape(gsc_sub_lbl)}</div>'
+                        f'    </div>'
+                        + (f'<span class="hdr-gg-status">{html_escape(st_gsc_badge)}</span>' if st_gsc_badge else '')
+                        + f'  </div>'
+                        f'  <div class="hdr-gg-grid">'
+                        f'    <div class="hdr-gg-stat">'
+                        f'      <div class="hdr-gg-lbl">Lượt nhấp (GSC)</div>'
+                        f'      <div class="hdr-gg-val-row"><span class="hdr-gg-val">{so(c_cur)}</span>{_delta_pill(c_cur, c_prev)}</div>'
+                        f'      <div class="hdr-gg-note">'
+                        + (f'Cùng thứ tuần trước: <b>{so(c_prev)}</b> nhấp' if c_prev is not None else 'Chưa có số cùng thứ tuần trước')
+                        + f'</div>'
+                        f'    </div>'
+                        f'    <div class="hdr-gg-stat">'
+                        f'      <div class="hdr-gg-lbl">Lượt hiển thị (GSC)</div>'
+                        f'      <div class="hdr-gg-val-row"><span class="hdr-gg-val">{so(i_cur)}</span>{_delta_pill(i_cur, i_prev)}</div>'
+                        f'      <div class="hdr-gg-note">'
+                        + (f'Cùng thứ tuần trước: <b>{so(i_prev)}</b> hiển thị' if i_prev is not None else 'Chưa có số cùng thứ tuần trước')
+                        + f'</div>'
+                        f'    </div>'
+                        f'  </div>'
+                        f'</div>'
+                    )
     else:
         # ---------- Việc nên làm
         st.markdown("#### Việc nên làm")
@@ -6335,95 +6718,141 @@ else:
     cwv_cfg = cfg.get("cwv") or {}
 
     if tab == "Dự án & Website":
-        huong_dan("Quản lý các **Dự án / Website** đang theo dõi trên công cụ này:\n\n"
-                  "- Mỗi dự án có kho dữ liệu (`seo.db`), file cấu hình (`cau-hinh.yaml`), bộ từ khoá, nhóm URL và báo cáo Excel độc lập.\n"
-                  "- Bạn có thể **chuyển nhanh giữa các website** bằng ô chọn **Dự án Website** ở góc trên thanh bên trái.\n"
-                  "- Bấm **➕ Thêm Website mới** để bắt đầu theo dõi thêm một dự án khác.")
-        cur_p = du_an.dang_chon() or {}
-        with st.container(border=True, key="card-cd-duan"):
-            st.markdown(f"#### Website đang làm việc: **{md_escape(cur_p.get('ten') or ACTIVE_HOST)}**")
-            g_cfg = cfg.get("google") or {}
-            d1, d2 = st.columns(2)
-            e_ten = d1.text_input("Tên dự án / Thương hiệu", value=cur_p.get("ten") or ACTIVE_HOST, key="cd-da-ten")
-            e_base = d2.text_input("URL trang chủ (Domain chính)", value=site_base(cfg, "live"), key="cd-da-base")
-            d3, d4 = st.columns(2)
-            e_gsc = d3.text_input("Thuộc tính Search Console (GSC_SITE_URL)",
-                                  value=g_cfg.get("gsc_site_url") or cur_p.get("gsc_site_url") or f"{ACTIVE_BASE}/",
-                                  help="Kiểu Tiền tố URL: https://ten-mien.com/ · Kiểu Miền: sc-domain:ten-mien.com", key="cd-da-gsc")
-            e_ga4 = d4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
-                                  value=str(g_cfg.get("ga4_property_id") or cur_p.get("ga4_property_id") or ""),
-                                  help="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="cd-da-ga4")
-            d5, d6 = st.columns(2)
-            e_sk = d5.text_input("Sự kiện chuyển đổi chính GA4 (nhiều sự kiện cách nhau dấu phẩy)",
-                                 value=g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click",
-                                 placeholder="VD: cta_click, sign_up, purchase",
-                                 help="Điền 1 hoặc nhiều tên sự kiện GA4 cách nhau bằng dấu phẩy (VD: cta_click, sign_up, purchase). Khi đổi danh sách sự kiện, lần cập nhật Google tiếp theo sẽ tự động lấy lại lịch sử theo danh sách mới.",
-                                 key="cd-da-sk")
-            _cur_local_base = ((cfg.get("sites") or {}).get("local") or {}).get("base") or ""
-            e_local = d6.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
-                                    value=_cur_local_base,
-                                    key="cd-da-local")
-            _valid_env = [k for k, v in cfg["sites"].items() if (v.get("base") or "").strip()] or ["live"]
-            if len(_valid_env) > 1 or _cur_local_base.strip():
-                if st.session_state.get("cd-da-env-radio") not in _valid_env:
-                    st.session_state["cd-da-env-radio"] = st.session_state.get("site") if st.session_state.get("site") in _valid_env else "live"
-                sel_env = st.radio(
-                    "Môi trường đang xem dữ liệu (mặc định luôn là Website chính – chỉ đổi khi cần kiểm tra bản Local)",
-                    _valid_env,
-                    format_func=lambda k: f"{cfg['sites'][k]['ten']} ({cfg['sites'][k].get('base')})",
-                    horizontal=True, key="cd-da-env-radio",
-                )
-                if sel_env != st.session_state.get("site", "live"):
-                    st.session_state["site"] = sel_env
-                    st.rerun()
-            b_save, b_add = st.columns([1.6, 1.4])
-            if b_save.button("Lưu thông tin Website này", type="primary", width="stretch", key="cd-da-save"):
-                old_sk = g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click"
-                if cur_p.get("ma"):
-                    _, err = du_an.cap_nhat(
-                        cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
-                        gsc_site_url=e_gsc, ga4_property_id=e_ga4, su_kien_chinh_ga4=e_sk
-                    )
-                else:
-                    _, err = du_an.tao_moi(
-                        ten=e_ten, base=e_base, local_base=e_local,
-                        gsc_site_url=e_gsc, ga4_property_id=e_ga4, su_kien_chinh_ga4=e_sk
-                    )
-                if err:
-                    st.error(err)
-                else:
-                    st.cache_data.clear()
-                    msg_ok = "Đã cập nhật thông tin dự án Website."
-                    if (e_sk or "").strip() != (old_sk or "").strip():
-                        try:
-                            with st.spinner("Đang tự động cập nhật dữ liệu sự kiện GA4 mới từ Google…"):
-                                google_sync(load_config())
-                            msg_ok = f"Đã cập nhật thông tin dự án và tự động đồng bộ sự kiện GA4 ({e_sk})."
-                        except GoogleError as ge:
-                            msg_ok = f"Đã lưu cấu hình sự kiện ({e_sk}) – chưa đồng bộ ngay được: {ge}"
-                    st.session_state["cd-msg"] = msg_ok
-                    st.rerun()
-            if b_add.button("Thêm Website / Dự án mới", width="stretch", key="cd-da-add"):
-                them_du_an_dialog()
-
+        huong_dan("Quản lý toàn bộ các **Dự án / Website** đang theo dõi trên công cụ này:\n\n"
+                  "- **Thêm mới**: Bấm nút **➕ Thêm Website mới** ở góc phải trên.\n"
+                  "- **Chuyển đổi nhanh**: Bấm **Mở dự án** ngay trên thẻ của website muốn làm việc (hoặc chọn ở góc trên thanh bên trái).\n"
+                  "- **Sửa / Gỡ bỏ**: Mỗi website đều có nút **Sửa thông tin** và **Gỡ dự án** trực tiếp ngay trên thẻ dự án, thao tác độc lập cho từng website.\n"
+                  "- Mỗi dự án lưu riêng kho dữ liệu (`seo.db`), file cấu hình (`cau-hinh.yaml`), bộ từ khoá, nhóm URL và báo cáo Excel.")
         all_projs = du_an.danh_sach()
-        if len(all_projs) > 1:
-            st.markdown("#### Danh sách tất cả Website đang quản lý")
-            show_table(pd.DataFrame([{
-                "Mã": p["ma"], "Tên dự án": p["ten"], "Domain": p["base"],
-                "Search Console": p.get("gsc_site_url") or "–", "GA4 Property": p.get("ga4_property_id") or "–",
-                "Trạng thái": "🟢 Đang mở" if p["ma"] == cur_p.get("ma") else "⚪",
-            } for p in all_projs]), "cd-da-list", hint=False)
-            with st.expander("Gỡ một dự án khỏi danh sách"):
-                other_projs = [p for p in all_projs if p["ma"] != cur_p.get("ma")]
-                if other_projs:
-                    del_ma = st.selectbox("Chọn dự án muốn gỡ", [p["ma"] for p in other_projs],
-                                          format_func=lambda m: next((f"{p['ten']} ({p['base']})" for p in other_projs if p["ma"] == m), m),
-                                          key="cd-da-del-sel")
-                    del_data = st.checkbox("Xoá luôn toàn bộ dữ liệu quét & báo cáo của dự án này trên ổ cứng", value=False, key="cd-da-del-data")
-                    if st.button("Gỡ dự án đã chọn", key="cd-da-del-btn"):
-                        du_an.xoa(del_ma, xoa_du_lieu=del_data)
+        cur_p = du_an.dang_chon() or {}
+        cur_ma_open = cur_p.get("ma")
+
+        hd_c1, hd_c2 = st.columns([3.2, 1.3], vertical_alignment="center")
+        hd_c1.markdown(f"#### Danh sách Website đang quản lý ({len(all_projs)} dự án)")
+        if hd_c2.button("➕ Thêm Website mới", type="primary", width="stretch", key="cd-da-add-top"):
+            them_du_an_dialog()
+
+        if not all_projs:
+            st.info("Chưa có dự án website nào được thiết lập. Bấm **➕ Thêm Website mới** ở trên để bắt đầu.")
+        else:
+            for p_item in all_projs:
+                p_ma = p_item["ma"]
+                is_active = (p_ma == cur_ma_open)
+                tk_p = du_an.thong_ke_nhanh(p_ma)
+                p_cfg_i = cfg if is_active else (du_an.doc_cau_hinh_du_an(p_ma) or {})
+                g_pi = p_cfg_i.get("google") or {}
+                gsc_val = g_pi.get("gsc_site_url") or p_item.get("gsc_site_url") or "–"
+                ga4_val = str(g_pi.get("ga4_property_id") or p_item.get("ga4_property_id") or "").strip() or "Chưa điền"
+                sk_val = g_pi.get("su_kien_chinh_ga4") or g_pi.get("su_kien_chinh") or p_item.get("su_kien_chinh_ga4") or "cta_click"
+                loc_val = ((p_cfg_i.get("sites") or {}).get("local") or {}).get("base") or p_item.get("local_base") or ""
+                scan_summary = (
+                    f"{tk_p['so_ban_quet']} bản quét · lần cuối {ngay_than_thien(tk_p['lan_quet_cuoi'])} ({tk_p['so_url']} URL) · {tk_p['db_mb']:.1f} MB"
+                    if tk_p["so_ban_quet"] else "Chưa quét lần nào"
+                )
+                card_key = f"card-proj-active-{p_ma}" if is_active else f"card-proj-item-{p_ma}"
+                with st.container(border=True, key=card_key):
+                    r_info, r_actions = st.columns([3.3, 1.9], vertical_alignment="center")
+                    badge_html = (
+                        '<span class="hdr-proj-badge is-active">🟢 Đang làm việc</span>'
+                        if is_active else '<span class="hdr-proj-badge">⚪ Sẵn sàng</span>'
+                    )
+                    r_info.html(
+                        f'<div class="hdr-proj-head">'
+                        f'<span class="hdr-proj-title">{html_escape(p_item.get("ten") or p_ma)}</span>'
+                        f'{badge_html}'
+                        f'<a class="hdr-proj-domain" href="{html_escape(p_item.get("base") or "#")}" target="_blank" rel="noopener">'
+                        f'{html_escape(p_item.get("base") or "–")} ↗</a>'
+                        f'</div>'
+                        f'<div class="hdr-proj-meta">'
+                        f'<span><b>GSC:</b> {html_escape(gsc_val)}</span>'
+                        f'<span><b>GA4:</b> {html_escape(ga4_val)}</span>'
+                        f'<span><b>Sự kiện:</b> {html_escape(sk_val)}</span>'
+                        + (f'<span><b>Local:</b> {html_escape(loc_val)}</span>' if loc_val else '')
+                        + f'<span><b>Dữ liệu:</b> {html_escape(scan_summary)}</span>'
+                        f'</div>'
+                    )
+                    with r_actions:
+                        ac1, ac2, ac3 = st.columns([1.25, 1.15, 0.95])
+                        if is_active:
+                            ac1.button("Đang mở", disabled=True, width="stretch", key=f"cd-p-open-{p_ma}")
+                        else:
+                            if ac1.button("Mở dự án", type="primary", width="stretch", key=f"cd-p-open-{p_ma}"):
+                                du_an.kich_hoat(p_ma)
+                                du_an.chuyen_du_an_state(st.session_state)
+                                st.session_state["da-chon-select"] = p_ma
+                                st.cache_data.clear()
+                                st.rerun()
+                        if ac2.button("Sửa", width="stretch", key=f"cd-p-edit-{p_ma}", help="Chỉnh sửa tên, URL, Search Console, GA4, từ khoá thương hiệu"):
+                            sua_du_an_dialog(p_ma)
+                        if ac3.button("Gỡ", width="stretch", key=f"cd-p-del-{p_ma}", help="Gỡ website này khỏi danh sách quản lý"):
+                            xoa_du_an_dialog(p_ma)
+
+                    if is_active:
+                        _valid_env = [k for k, v in cfg["sites"].items() if (v.get("base") or "").strip()] or ["live"]
+                        if len(_valid_env) > 1:
+                            if st.session_state.get("cd-da-env-radio") not in _valid_env:
+                                st.session_state["cd-da-env-radio"] = st.session_state.get("site") if st.session_state.get("site") in _valid_env else "live"
+                            sel_env = st.radio(
+                                "Môi trường đang xem dữ liệu (mặc định luôn là Website chính – chỉ đổi khi cần kiểm tra bản Local)",
+                                _valid_env,
+                                format_func=lambda k: f"{cfg['sites'][k]['ten']} ({cfg['sites'][k].get('base')})",
+                                horizontal=True, key="cd-da-env-radio",
+                            )
+                            if sel_env != st.session_state.get("site", "live"):
+                                st.session_state["site"] = sel_env
+                                st.rerun()
+
+            with st.expander(f"Chỉnh sửa nhanh Website đang mở ({cur_p.get('ten') or ACTIVE_HOST})", expanded=(len(all_projs) == 1)):
+                g_cfg = cfg.get("google") or {}
+                d1, d2 = st.columns(2)
+                e_ten = d1.text_input("Tên dự án / Thương hiệu", value=cur_p.get("ten") or ACTIVE_HOST, key="cd-da-ten")
+                e_base = d2.text_input("URL trang chủ (Domain chính)", value=site_base(cfg, "live"), key="cd-da-base")
+                d3, d4 = st.columns(2)
+                e_gsc = d3.text_input("Thuộc tính Search Console (GSC_SITE_URL)",
+                                      value=g_cfg.get("gsc_site_url") or cur_p.get("gsc_site_url") or f"{ACTIVE_BASE}/",
+                                      help="Kiểu Tiền tố URL: https://ten-mien.com/ · Kiểu Miền: sc-domain:ten-mien.com", key="cd-da-gsc")
+                e_ga4 = d4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
+                                      value=str(g_cfg.get("ga4_property_id") or cur_p.get("ga4_property_id") or ""),
+                                      help="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="cd-da-ga4")
+                d5, d6 = st.columns(2)
+                e_sk = d5.text_input("Sự kiện chuyển đổi chính GA4 (nhiều sự kiện cách nhau dấu phẩy)",
+                                     value=g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click",
+                                     placeholder="VD: cta_click, sign_up, purchase",
+                                     key="cd-da-sk")
+                e_brand = d6.text_input("Từ khoá thương hiệu (Regex)",
+                                        value=g_cfg.get("tu_khoa_thuong_hieu") or cur_p.get("tu_khoa_thuong_hieu") or "",
+                                        placeholder="VD: tencongty|ten\\s*cong\\s*ty",
+                                        key="cd-da-brand")
+                _cur_local_base = ((cfg.get("sites") or {}).get("local") or {}).get("base") or ""
+                e_local = st.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
+                                        value=_cur_local_base, key="cd-da-local")
+                if st.button("Lưu thông tin Website đang mở", type="primary", key="cd-da-save"):
+                    old_sk = g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click"
+                    if cur_p.get("ma"):
+                        _, err = du_an.cap_nhat(
+                            cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
+                            gsc_site_url=e_gsc, ga4_property_id=e_ga4,
+                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
+                        )
+                    else:
+                        _, err = du_an.tao_moi(
+                            ten=e_ten, base=e_base, local_base=e_local,
+                            gsc_site_url=e_gsc, ga4_property_id=e_ga4,
+                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand,
+                        )
+                    if err:
+                        st.error(err)
+                    else:
                         st.cache_data.clear()
+                        msg_ok = "Đã cập nhật thông tin dự án Website."
+                        if (e_sk or "").strip() != (old_sk or "").strip():
+                            try:
+                                with st.spinner("Đang tự động cập nhật dữ liệu sự kiện GA4 mới từ Google…"):
+                                    google_sync(load_config())
+                                msg_ok = f"Đã cập nhật thông tin dự án và tự động đồng bộ sự kiện GA4 ({e_sk})."
+                            except GoogleError as ge:
+                                msg_ok = f"Đã lưu cấu hình sự kiện ({e_sk}) – chưa đồng bộ ngay được: {ge}"
+                        st.session_state["cd-msg"] = msg_ok
                         st.rerun()
     elif tab == "Kết nối Google":
         _gs = gsettings()
