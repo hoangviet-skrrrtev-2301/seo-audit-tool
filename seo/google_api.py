@@ -21,6 +21,22 @@ class GoogleError(RuntimeError):
     """Lỗi kết nối Google – thông báo đã viết sẵn bằng tiếng Việt, dễ hiểu."""
 
 
+def _allow_env_property_fallback() -> bool:
+    """Chỉ dùng GSC_SITE_URL / GA4_PROPERTY_ID trong .env làm dự phòng cho dự án gốc (dung_goc=True)
+    hoặc môi trường kiểm thử – tuyệt đối không để Website B mới thêm kéo nhầm GA4/GSC của Website A từ .env."""
+    import os
+    if os.environ.get("SEO_ENV_FILE") or os.environ.get("SEO_DATA_DIR") or os.environ.get("SEO_CONFIG"):
+        return True
+    try:
+        from . import du_an
+        cur_p = du_an.dang_chon()
+        if not cur_p:
+            return True
+        return bool(cur_p.get("dung_goc", False))
+    except Exception:
+        return True
+
+
 def settings():
     """Đọc .env + cấu hình dự án đang chọn → {file, email, gsc_site, ga4_property, thieu: [...]}."""
     env = load_env()
@@ -31,8 +47,11 @@ def settings():
     except Exception:
         g_cfg, base_live = {}, ""
     gsc_default = f"{base_live}/" if base_live else ""
-    gsc_site = (g_cfg.get("gsc_site_url") or env.get("GSC_SITE_URL") or gsc_default).strip()
-    ga4_prop = str(g_cfg.get("ga4_property_id") or env.get("GA4_PROPERTY_ID") or "").replace("properties/", "").strip()
+    use_env_fb = _allow_env_property_fallback()
+    env_gsc = env.get("GSC_SITE_URL") if use_env_fb else ""
+    env_ga4 = env.get("GA4_PROPERTY_ID") if use_env_fb else ""
+    gsc_site = (g_cfg.get("gsc_site_url") or env_gsc or gsc_default).strip()
+    ga4_prop = str(g_cfg.get("ga4_property_id") or env_ga4 or "").replace("properties/", "").strip()
     out = {"file": None, "email": None, "project": None,
            "gsc_site": gsc_site,
            "ga4_property": ga4_prop,

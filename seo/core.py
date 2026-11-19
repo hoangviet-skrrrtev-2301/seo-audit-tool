@@ -42,7 +42,7 @@ def _pid_alive(pid):
 @contextmanager
 def busy_lock(kind):
     """Chỉ cho một lượt quét / đo chạy một lúc – hai lượt chồng nhau làm lệch số đo tốc độ và nặng server."""
-    DATA_DIR.mkdir(exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     for _ in range(2):
         try:
             fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)

@@ -326,14 +326,20 @@ def rename_url(nhom_id, old, new):
     return ""
 
 
-def tao_goi_y(run_pages):
+def tao_goi_y(run_pages, cfg=None):
     """Tạo các nhóm gợi ý (bỏ qua nhóm trùng tên đã có) từ danh sách đường dẫn index được → số nhóm đã tạo."""
+    if cfg is None:
+        try:
+            from .config import load_config
+            cfg = load_config()
+        except Exception:
+            cfg = None
     have = {g["ten"] for g in list_groups()}
     n = 0
     for ten, loai, lang, qg in GOI_Y:
         if ten in have:
             continue
-        paths = [p for p in run_pages if loai_trang(p) in loai and ngon_ngu(p) == lang]
+        paths = [p for p in run_pages if loai_trang(p) in loai and ngon_ngu(p, cfg=cfg) == lang]
         if paths:
             gid = add_group(ten, qg, 10, "nhóm gợi ý")
             set_chi_so(gid, "su_kien" if ten.startswith("Trang bán hàng") else "clicks")

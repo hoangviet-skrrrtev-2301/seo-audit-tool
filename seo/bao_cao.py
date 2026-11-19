@@ -333,8 +333,16 @@ def _nguon_ky(d, a, b):
     return rows
 
 
-def _viec_nen_lam(d):
-    """Danh sách việc ưu tiên rút ra từ báo cáo (tối đa 10). Trang EN chỉ ghi nhận – không đưa vào việc cần làm."""
+def _viec_nen_lam(d, cfg=None):
+    """Danh sách việc ưu tiên rút ra từ báo cáo (tối đa 10).
+    Với site song ngữ (vi_en), trang EN chỉ ghi nhận – không đưa vào việc cần làm.
+    Với site thuần Tiếng Anh ('en') hoặc thuần Tiếng Việt ('vi'), giữ đầy đủ ngôn ngữ chính của site."""
+    from .phan_loai import che_do_ngon_ngu
+    is_pure_en = che_do_ngon_ngu(cfg) == "en"
+
+    def _is_main_lang(u):
+        return True if is_pure_en else (_lang(u, cfg=cfg) == "VI")
+
     viec = []
 
     def add(muc, text, chi_tiet=""):
@@ -350,25 +358,25 @@ def _viec_nen_lam(d):
         add("canh_bao", f"{p}: quá 14 ngày chưa index – yêu cầu lập chỉ mục + thêm link nội bộ")
     g = d.get("google") or {}
     for i in g.get("canh_bao", []):
-        if i.get("ma") == "gsc-trang-giam" and _lang(i["url"]) == "VI":
+        if i.get("ma") == "gsc-trang-giam" and _is_main_lang(i["url"]):
             add(i["muc_do"], f"{i['url']}: {i['mo_ta']}", "Xem Hồ sơ trang › Google + Lịch sử thay đổi")
     for bo in d.get("tu_khoa") or []:
         for a in bo["canh_bao"]:
-            if a["ma"] in ("tk-tut", "tk-mat", "tk-sai-trang") and _lang(a["url"]) == "VI":
+            if a["ma"] in ("tk-tut", "tk-mat", "tk-sai-trang") and _is_main_lang(a["url"]):
                 add("canh_bao", f"Bộ \"{bo['ten']}\": {a['mo_ta']}")
     for gr in d.get("nhom_url") or []:
         for a in gr["canh_bao"]:
-            if _lang(a["url"]) == "VI":
+            if _is_main_lang(a["url"]):
                 add("canh_bao", f"Nhóm \"{gr['ten']}\" – {a['url']}: {a['mo_ta']}")
     for p in ((d.get("toc_do") or {}).get("trang_kem") or [])[:3]:
         add("canh_bao", f"Tốc độ Kém: {p} – xem gợi ý ở Tốc độ, sửa xong đo lại trang đó")
     for gv in (d.get("geo_viec") or [])[:4]:
-        if gv.get("muc_do") in ("loi", "canh_bao") and _lang(gv.get("url", "/")) == "VI":
+        if gv.get("muc_do") in ("loi", "canh_bao") and _is_main_lang(gv.get("url", "/")):
             add(gv["muc_do"], f"[GEO] {gv['url']}: {gv['van_de']}", gv.get("hanh_dong", ""))
-    for k in [k for k in g.get("co_hoi", []) if _lang(k["trang"]) == "VI"][:3]:
+    for k in [k for k in g.get("co_hoi", []) if _is_main_lang(k["trang"])][:3]:
         add("thong_tin", f"Cơ hội lên top 10: \"{k['tu_khoa']}\" (vị trí {k['position']:.1f}) – {k['trang']}",
             "Bổ sung nội dung đúng ý tìm kiếm + thêm link nội bộ có chữ neo là từ khoá")
-    for r in [r for r in g.get("ctr_thap", []) if _lang(r["path"]) == "VI"][:2]:
+    for r in [r for r in g.get("ctr_thap", []) if _is_main_lang(r["path"])][:2]:
         add("thong_tin", f"CTR thấp: {r['path']} – viết lại meta description (giữ nguyên title SEO)")
     order = {"loi": 0, "canh_bao": 1, "thong_tin": 2}
     seen, out = set(), []
@@ -439,7 +447,7 @@ def tao_ky(loai, a, cfg=None, last=None, bo_qua_rong=False):
             d["geo_viec"] = []
     if bo_qua_rong and not d["quet"] and not ((d["google"] or {}).get("tong", {}).get("cur", {}).get("impressions")):
         return None, ""
-    d["viec"] = _viec_nen_lam(d)
+    d["viec"] = _viec_nen_lam(d, cfg=cfg)
     d["nguon"] = _nguon_ky(d, a, b)
     d["nguon_ngan"] = _nguon_ngan(d["nguon"])
     chot = (n == so_ngay) and all(r["trang_thai"] != "dang_cap_nhat" for r in d["nguon"])

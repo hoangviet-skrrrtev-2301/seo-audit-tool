@@ -739,6 +739,60 @@ try:
         vi_only_iss = []
         vi_en_checks(run_pure_vi, cfg_pure_vi, lambda *a: vi_only_iss.append(a))
         expect(len(vi_only_iss) == 0, "website thuần Tiếng Việt không sinh cảnh báo thiếu bản EN")
+
+        # Kiểm thử hồi quy 5 lỗi tiềm ẩn đa dự án & đa ngôn ngữ:
+        from seo import bao_cao as _bc_t, google_api as _ga_t
+        expect(bool(_da_t._kiem_tra_regex_thuong_hieu("[abc")) and _da_t._kiem_tra_regex_thuong_hieu("brand|brand\\s*pro") == "",
+               "du_an kiểm tra cú pháp Regex cho Từ khoá thương hiệu ngay khi tạo / sửa dự án")
+        _cfg_bad_rx = copy.deepcopy(cfg_pure_en)
+        _cfg_bad_rx["google"] = {"tu_khoa_thuong_hieu": "[loi-cu-phap"}
+        _an_bad_rx = gsc_analyze(fake_gsc_us_au, _cfg_bad_rx, crawl_run=run_pure_en)
+        expect(isinstance(_an_bad_rx, dict), "google_data.analyze không văng lỗi re.error kể cả khi YAML có regex sai cú pháp")
+
+        _fake_rep_en = {
+            "google": {
+                "canh_bao": [{"ma": "gsc-trang-giam", "muc_do": "canh_bao", "url": "/pricing/", "mo_ta": "Giảm 40% nhấp"}],
+                "co_hoi": [{"tu_khoa": "photo editing pricing", "position": 11.2, "trang": "/pricing/"}],
+                "ctr_thap": [{"path": "/pricing/"}],
+            },
+        }
+        _cfg_en_exp = copy.deepcopy(cfg_pure_en)
+        _cfg_en_exp["ngon_ngu_site"] = "en"
+        _cfg_bi_exp = copy.deepcopy(cfg)
+        _cfg_bi_exp["ngon_ngu_site"] = "vi_en"
+        _fake_rep_bi_en = {
+            "google": {
+                "canh_bao": [{"ma": "gsc-trang-giam", "muc_do": "canh_bao", "url": "/en/pricing/", "mo_ta": "Giảm 40% nhấp"}],
+                "co_hoi": [],
+                "ctr_thap": [],
+            },
+        }
+        expect(
+            len(_bc_t._viec_nen_lam(_fake_rep_en, cfg=_cfg_en_exp)) == 3
+            and len(_bc_t._viec_nen_lam(_fake_rep_bi_en, cfg=_cfg_bi_exp)) == 0,
+            "báo cáo tuần/tháng: giữ đủ Việc nên làm cho site thuần Tiếng Anh ('en') nhưng vẫn tạm gác bản EN trên site song ngữ ('vi_en')",
+        )
+
+        with _patch("seo.du_an.dang_chon", return_value={"ma": "web-b", "dung_goc": False}), \
+             _patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SEO_ENV_FILE", None)
+            os.environ.pop("SEO_DATA_DIR", None)
+            os.environ.pop("SEO_CONFIG", None)
+            expect(_ga_t._allow_env_property_fallback() is False,
+                   "Website phụ (dung_goc=False) không kéo nhầm GA4_PROPERTY_ID / GSC_SITE_URL của dự án gốc từ file .env")
+
+        expect(
+            'aria.includes("search console")' in _app_src and 'st-key-ds-src-' in _app_src,
+            "JS tự cắt tên miền trong app.py loại trừ ô Thuộc tính Search Console (GSC_SITE_URL) và ô Tìm trong mã nguồn",
+        )
+        _raw_frag_fns = [
+            n.name for n in _ast.walk(_app_tree)
+            if isinstance(n, _ast.FunctionDef) and any(_ast.unparse(d) == "st.fragment" for d in n.decorator_list)
+        ]
+        expect(
+            _raw_frag_fns == ["_wrapped"] and _app_src.count("@fragment_du_an") >= 7,
+            "mọi @st.fragment trên giao diện đều bọc qua @fragment_du_an để cô lập dự án khi mở nhiều tab trình duyệt",
+        )
     finally:
         if _old_env_var is None:
             os.environ.pop("SEO_ENV_FILE", None)

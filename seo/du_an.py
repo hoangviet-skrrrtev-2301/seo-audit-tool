@@ -115,13 +115,28 @@ def danh_sach():
     return out
 
 
+_ACTIVE_MA_MEM = None
+
+
+def _kiem_tra_regex_thuong_hieu(pattern: str) -> str:
+    """Trả thông báo lỗi nếu biểu thức Regex từ khoá thương hiệu không hợp lệ, hoặc '' nếu hợp lệ."""
+    s = (pattern or "").strip()
+    if not s:
+        return ""
+    try:
+        re.compile(s, re.I)
+        return ""
+    except re.error as exc:
+        return f"Mẫu Từ khoá thương hiệu (Regex) không hợp lệ: {exc}"
+
+
 def dang_chon():
     """Trả về dict của dự án website đang được chọn (hoặc None nếu chưa thiết lập website nào)."""
     ds = danh_sach()
     if not ds:
         return None
     reg = _read_registry()
-    cur_ma = reg.get("dang_chon")
+    cur_ma = _ACTIVE_MA_MEM or reg.get("dang_chon")
     found = next((x for x in ds if x["ma"] == cur_ma), None)
     return found or ds[0]
 
@@ -188,19 +203,26 @@ def thong_ke_nhanh(ma):
         return {"so_ban_quet": 0, "so_url": 0, "lan_quet_cuoi": "", "db_mb": mb}
 
 
-def kich_hoat(ma=None):
-    """Chuyển toàn bộ các mô-đun của công cụ sang làm việc với dự án `ma` (hoặc dự án đang chọn)."""
+def kich_hoat(ma=None, ghi_file=True):
+    """Chuyển toàn bộ các mô-đun của công cụ sang làm việc với dự án `ma` (hoặc dự án đang chọn).
+    Khi `ghi_file=False` (khôi phục ngữ cảnh của tab đang mở / @st.fragment), chỉ cập nhật biến đường dẫn trong bộ nhớ."""
+    global _ACTIVE_MA_MEM
     if _is_test_env():
         return None
     ds = danh_sach()
     if not ds:
+        _ACTIVE_MA_MEM = None
         return None
     reg = _read_registry()
     if ma and any(x["ma"] == ma for x in ds):
-        if reg.get("dang_chon") != ma and reg.get("danh_sach"):
+        if ghi_file and reg.get("dang_chon") != ma and reg.get("danh_sach"):
             reg["dang_chon"] = ma
             _write_registry(reg)
-    proj = next((x for x in ds if x["ma"] == (ma or reg.get("dang_chon"))), ds[0])
+        target_ma = ma
+    else:
+        target_ma = _ACTIVE_MA_MEM if (not ghi_file and _ACTIVE_MA_MEM and any(x["ma"] == _ACTIVE_MA_MEM for x in ds)) else reg.get("dang_chon")
+    proj = next((x for x in ds if x["ma"] == target_ma), ds[0])
+    _ACTIVE_MA_MEM = proj["ma"]
     d_dir, cfg_path, rep_dir = duong_dan_du_an(proj["ma"], dung_goc=proj.get("dung_goc", False))
     d_dir.mkdir(parents=True, exist_ok=True)
     rep_dir.mkdir(parents=True, exist_ok=True)
@@ -343,6 +365,9 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
     ga4_clean = str(ga4_property_id or "").replace("properties/", "").strip()
     sk_clean = (su_kien_chinh_ga4 or "cta_click").strip() or "cta_click"
     brand_clean = (tu_khoa_thuong_hieu or "").strip()
+    err_rx = _kiem_tra_regex_thuong_hieu(brand_clean)
+    if err_rx:
+        return None, err_rx
 
     proj = {
         "ma": ma,
@@ -383,6 +408,10 @@ def cap_nhat(ma, **fields):
         proj["base"] = b
     if "local_base" in fields:
         proj["local_base"] = chuan_base_url(fields["local_base"])
+    if "tu_khoa_thuong_hieu" in fields and fields["tu_khoa_thuong_hieu"] is not None:
+        err_rx = _kiem_tra_regex_thuong_hieu(str(fields["tu_khoa_thuong_hieu"]))
+        if err_rx:
+            return None, err_rx
     for k in ("ten", "gsc_site_url", "ga4_property_id", "su_kien_chinh_ga4", "tu_khoa_thuong_hieu", "ngon_ngu_site"):
         if k in fields and fields[k] is not None:
             proj[k] = str(fields[k]).strip()
@@ -400,6 +429,7 @@ def cap_nhat(ma, **fields):
 def xoa(ma, xoa_du_lieu=False):
     """Gỡ dự án `ma` khỏi danh sách theo dõi (nếu xoa_du_lieu=True thì xoá cả thư mục dữ liệu của dự án đó,
     trừ dự án dùng thư mục gốc không bao giờ bị xoá dữ liệu)."""
+    global _ACTIVE_MA_MEM
     reg = _read_registry()
     old_list = reg.get("danh_sach") or danh_sach()
     target = next((x for x in old_list if x["ma"] == ma), None)
@@ -408,6 +438,8 @@ def xoa(ma, xoa_du_lieu=False):
     reg["danh_sach"] = ds
     if reg.get("dang_chon") == ma:
         reg["dang_chon"] = ds[0]["ma"] if ds else ""
+    if _ACTIVE_MA_MEM == ma:
+        _ACTIVE_MA_MEM = reg["dang_chon"] or None
     _write_registry(reg)
     if xoa_du_lieu and not is_root_proj:
         d_dir, _, rep_dir = duong_dan_du_an(ma, dung_goc=False)
@@ -418,6 +450,7 @@ def xoa(ma, xoa_du_lieu=False):
     if reg["dang_chon"]:
         kich_hoat(reg["dang_chon"])
     else:
+        _ACTIVE_MA_MEM = None
         _cap_nhat_bien_duong_dan(ROOT_DATA_DIR, TEMPLATE_CONFIG, config.ROOT / "bao-cao")
 
 

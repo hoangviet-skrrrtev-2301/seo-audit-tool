@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS google_runs (
 
 
 def connect():
-    DATA_DIR.mkdir(exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)

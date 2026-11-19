@@ -251,7 +251,10 @@ def analyze(data, cfg, crawl_run=None):
     base = data["base"]
     min_imp = gc["luot_hien_thi_toi_thieu"]
     _brx = (gc.get("tu_khoa_thuong_hieu") or "").strip()
-    brand = re.compile(_brx, re.I) if _brx else re.compile(r"(?!x)x")
+    try:
+        brand = re.compile(_brx, re.I) if _brx else re.compile(r"(?!x)x")
+    except re.error:
+        brand = re.compile(r"(?!x)x")
     main_pages = set(cfg["trang_chinh"])
     noindex_pages = set(cfg["trang_co_y_noindex"])
     old_urls = {r["tu"]: r["den"] for r in cfg["chuyen_huong_bat_buoc"]}

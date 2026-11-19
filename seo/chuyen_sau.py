@@ -213,7 +213,10 @@ def ngon_ngu(cur, prev=None):
 # ---------------------------------------------------------------- 4. thương hiệu
 def thuong_hieu(cur, prev, brand_regex, top=15):
     _brx = (brand_regex or "").strip()
-    brand = re.compile(_brx, re.I) if _brx else re.compile(r"(?!x)x")
+    try:
+        brand = re.compile(_brx, re.I) if _brx else re.compile(r"(?!x)x")
+    except re.error:
+        brand = re.compile(r"(?!x)x")
     tk_sql = "SELECT query, clicks, impressions, pos_sum FROM gsc_ngay WHERE kieu = 'tk' AND date BETWEEN ? AND ?"
     tong_sql = "SELECT clicks, impressions, pos_sum FROM gsc_ngay WHERE kieu = 'tong' AND date BETWEEN ? AND ?"
 

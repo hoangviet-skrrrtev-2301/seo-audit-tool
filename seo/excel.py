@@ -134,7 +134,7 @@ def cwv_table(run):
 
 
 def export_cwv(run, issues):
-    REPORT_DIR.mkdir(exist_ok=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.fromisoformat(run["started"]).strftime("%Y-%m-%d-%H%M")
     path = REPORT_DIR / f"cwv-{run['site']}-{stamp}.xlsx"
     summary = pd.DataFrame([("Website", run["base"]),
@@ -170,7 +170,7 @@ def _style(ws, df):
 
 
 def export_run(run, changes=None, compare_label=""):
-    REPORT_DIR.mkdir(exist_ok=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.fromisoformat(run["started"]).strftime("%Y-%m-%d-%H%M")
     path = REPORT_DIR / f"quet-{run['site']}-{run['mode']}-{stamp}.xlsx"
     issues = run["issues"]
@@ -272,7 +272,7 @@ def index_table(run):
 
 def export_google(d, an, index_run=None, idx_issues=None):
     """Báo cáo Search Console + GA4 của một kỳ (chọn trọn tháng = báo cáo tháng)."""
-    REPORT_DIR.mkdir(exist_ok=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
     path = REPORT_DIR / f"google-{d['ky'][0]}_{d['ky'][1]}-{stamp}.xlsx"
     t = an["tong"]

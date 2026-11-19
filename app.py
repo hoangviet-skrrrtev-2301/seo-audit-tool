@@ -158,7 +158,7 @@ if _pending_da is not None:
         st.session_state["cd-msg"] = _p_msg
     st.cache_data.clear()
 
-du_an.kich_hoat()
+du_an.kich_hoat(st.session_state.get("_active_du_an") or None, ghi_file=False)
 CONFIG_PATH = du_an.config.CONFIG_PATH
 REPORT_DIR = du_an.config.REPORT_DIR
 
@@ -224,10 +224,12 @@ st.html("""<script>
   };
   const shouldStripInput = (el) => {
     if (!el || (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA")) return false;
+    if (el.closest('[class*="st-key-ds-src-"], [class*="st-key-cd-da-"], [class*="st-key-dlg-da-"], [class*="st-key-dlg-ed-"], [class*="st-key-ob-"], [class*="st-key-cd-qt-"]')) return false;
     const ph = (el.getAttribute("placeholder") || "").toLowerCase();
     const aria = (el.getAttribute("aria-label") || "").toLowerCase();
-    if (ph.includes("search") || ph.includes("tìm") || ph.includes("lọc") || aria.includes("search") || aria.includes("tìm")) return true;
-    if (el.closest('[data-testid="stDataFrame"], .gdg-search-bar, [class*="search"]')) return true;
+    if (aria.includes("search console") || aria.includes("gsc_site_url") || aria.includes("cần tìm") || aria.includes("domain chính") || aria.includes("bản thử nghiệm")) return false;
+    if (el.closest('[data-testid="stDataFrame"], .gdg-search-bar')) return true;
+    if (ph.includes("type to search") || aria.includes("tìm nhanh") || aria.includes("tìm url") || aria.includes("tìm kiếm hoặc dán url") || aria.includes("dán url đầy đủ hoặc gõ") || aria.includes("dán url hoặc gõ") || aria.includes("tìm theo url")) return true;
     return false;
   };
   const attachDoc = (doc) => {
@@ -476,14 +478,23 @@ def run_label(r):
 
 
 PREFS_PATH = store.DB_PATH.parent / "giao-dien.json"
+GLOBAL_PREFS_PATH = du_an.ROOT_DATA_DIR / "giao-dien.json"
 
 
 def pref(key, default=None):
     """Lựa chọn giao diện đã lưu trên máy này (cột muốn xem, kỳ báo cáo…)."""
     try:
-        return json.loads(PREFS_PATH.read_text(encoding="utf-8")).get(key, default)
+        data = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+        if key in data:
+            return data[key]
     except (OSError, ValueError):
-        return default
+        pass
+    if key == "che_do_mau" and GLOBAL_PREFS_PATH != PREFS_PATH:
+        try:
+            return json.loads(GLOBAL_PREFS_PATH.read_text(encoding="utf-8")).get(key, default)
+        except (OSError, ValueError):
+            pass
+    return default
 
 
 def remember(widget_key, pref_key, default, options):
@@ -494,14 +505,15 @@ def remember(widget_key, pref_key, default, options):
 
 
 def set_pref(key, value):
-    try:
-        data = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    if data.get(key) != value:
-        data[key] = value
-        PREFS_PATH.parent.mkdir(exist_ok=True)
-        PREFS_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    for p_file in ([PREFS_PATH, GLOBAL_PREFS_PATH] if key == "che_do_mau" and GLOBAL_PREFS_PATH != PREFS_PATH else [PREFS_PATH]):
+        try:
+            data = json.loads(p_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if data.get(key) != value:
+            data[key] = value
+            p_file.parent.mkdir(parents=True, exist_ok=True)
+            p_file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def dat_chon_id(key, val, pref_key=None):
@@ -510,6 +522,17 @@ def dat_chon_id(key, val, pref_key=None):
     st.session_state[f"{key}__saved"] = val
     if pref_key:
         set_pref(pref_key, val)
+
+
+def fragment_du_an(fn):
+    """Bọc @st.fragment kèm khôi phục đúng dự án đang mở của tab hiện tại (an toàn khi mở song song nhiều tab trình duyệt)."""
+    @st.fragment
+    def _wrapped(*args, **kwargs):
+        if st.session_state.get("_active_du_an"):
+            du_an.kich_hoat(st.session_state["_active_du_an"], ghi_file=False)
+        return fn(*args, **kwargs)
+
+    return _wrapped
 
 
 def rerun_tai_cho():
@@ -2867,7 +2890,8 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                 "bộ trang; ngày 3 báo cáo tháng. Đổi giờ ở Cài đặt › Lịch & lưu trữ.")
         auto_panel()
         nguon_dong_cuoi("scan")
-    st.caption(f"Dữ liệu lưu tại {store.DB_PATH} ({store.DB_PATH.stat().st_size / 1e6:.1f} MB)  \n"
+    _db_sz_mb = (store.DB_PATH.stat().st_size / 1e6) if store.DB_PATH.exists() else 0.0
+    st.caption(f"Dữ liệu lưu tại {store.DB_PATH} ({_db_sz_mb:.1f} MB)  \n"
                f"Báo cáo Excel tại {REPORT_DIR}")
 
 # ============================================================== Vấn đề
@@ -4603,7 +4627,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             if not sets:
                 st.caption("Tạo bộ trước.")
             else:
-                @st.fragment
+                @fragment_du_an
                 def _khung_quan_ly_tu_khoa_bo():
                     sets_f = tk.list_sets()
                     if not sets_f:
@@ -4753,7 +4777,7 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             if not sets:
                 st.caption("Chưa có bộ nào.")
             else:
-                @st.fragment
+                @fragment_du_an
                 def _khung_sua_xoa_bo_tk():
                     sets_f = tk.list_sets()
                     if not sets_f:
@@ -5321,7 +5345,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 if not clusters_all:
                     st.caption("Hãy tạo bộ chủ đề đầu tiên ở tab bên cạnh.")
                 else:
-                    @st.fragment
+                    @fragment_du_an
                     def _khung_quan_ly_url_cum():
                         clusters_f = ccd.list_clusters()
                         if not clusters_f:
@@ -5399,7 +5423,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 if not clusters_all:
                     st.caption("Hãy tạo bộ chủ đề đầu tiên ở tab bên cạnh.")
                 else:
-                    @st.fragment
+                    @fragment_du_an
                     def _khung_quan_ly_tu_khoa_cum():
                         clusters_f = ccd.list_clusters()
                         if not clusters_f:
@@ -5538,7 +5562,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
                 if not clusters_all:
                     st.caption("Chưa có bộ chủ đề nào.")
                 else:
-                    @st.fragment
+                    @fragment_du_an
                     def _khung_sua_xoa_cum_chu_de():
                         clusters_f = ccd.list_clusters()
                         if not clusters_f:
@@ -6007,7 +6031,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             if not groups:
                 st.caption("Tạo nhóm trước.")
             else:
-                @st.fragment
+                @fragment_du_an
                 def _khung_quan_ly_url_nhom():
                     groups_f = tdu.list_groups()
                     if not groups_f:
@@ -6102,7 +6126,7 @@ elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
             if not groups:
                 st.caption("Chưa có nhóm nào.")
             else:
-                @st.fragment
+                @fragment_du_an
                 def _khung_sua_xoa_nhom_url():
                     groups_f = tdu.list_groups()
                     if not groups_f:
@@ -7102,7 +7126,13 @@ else:
                 p_cfg_i = cfg if is_active else (du_an.doc_cau_hinh_du_an(p_ma) or {})
                 g_pi = p_cfg_i.get("google") or {}
                 gsc_val = g_pi.get("gsc_site_url") or p_item.get("gsc_site_url") or "–"
-                ga4_val = str(g_pi.get("ga4_property_id") or p_item.get("ga4_property_id") or "").strip() or "Chưa điền"
+                ga4_raw_p = str(g_pi.get("ga4_property_id") or p_item.get("ga4_property_id") or "").strip()
+                if not ga4_raw_p and p_item.get("dung_goc"):
+                    from seo.config import load_env as _load_env_cd
+                    _env_ga4 = str(_load_env_cd().get("GA4_PROPERTY_ID") or "").replace("properties/", "").strip()
+                    ga4_val = f"{_env_ga4} (.env)" if _env_ga4 else "Chưa điền"
+                else:
+                    ga4_val = ga4_raw_p or "Chưa điền"
                 sk_val = g_pi.get("su_kien_chinh_ga4") or g_pi.get("su_kien_chinh") or p_item.get("su_kien_chinh_ga4") or "cta_click"
                 loc_val = ((p_cfg_i.get("sites") or {}).get("local") or {}).get("base") or p_item.get("local_base") or ""
                 scan_summary = (
@@ -7482,7 +7512,7 @@ else:
                    (" (xem trước ở Quét & lịch sử › Dọn theo quy tắc lưu trữ)." if n_xoa else "."))
         c1, _ = st.columns([1, 3])
         if c1.button("Mở thư mục báo cáo", width="stretch"):
-            REPORT_DIR.mkdir(exist_ok=True)
+            REPORT_DIR.mkdir(parents=True, exist_ok=True)
             os.startfile(REPORT_DIR)
 
     elif tab == "Thông báo Email / Telegram":
