@@ -559,10 +559,29 @@ try:
                and ("/san-pham/demo/", "quy-tac") in _bs_codes,
                "scan_bo_sung phát hiện thêm ảnh nặng & link ngoài 404 đồng thời bảo toàn 100% cảnh báo quy tắc nội dung từ page_sources")
 
-        # Kiểm thử quản lý đa dự án: doc_cau_hinh_du_an & thong_ke_nhanh
+        # Kiểm thử quản lý đa dự án: doc_cau_hinh_du_an, thong_ke_nhanh & khởi tạo sạch cau-hinh.yaml cho Website B mới
         from seo import du_an as _da_t
         expect(callable(_da_t.doc_cau_hinh_du_an) and callable(_da_t.thong_ke_nhanh),
                "du_an hỗ trợ đọc cấu hình và thống kê nhanh từng dự án độc lập")
+        _tmp_cfg_b = _tmp_d2 / "du-an-b" / "cau-hinh.yaml"
+        _da_t._ghi_cau_hinh_du_an(
+            _tmp_cfg_b,
+            {"ma": "web-b", "ten": "Website B", "base": "https://web-b.example.com", "tu_khoa_thuong_hieu": ""},
+            trang_chinh=["/", "/dich-vu/"],
+            khoi_tao_moi=True,
+        )
+        from seo.config import load_config as _load_cfg_b
+        _cfg_b_doc = _load_cfg_b(_tmp_cfg_b)
+        expect(
+            _cfg_b_doc.get("trang_chinh") == ["/", "/dich-vu/"]
+            and _cfg_b_doc.get("trang_co_y_noindex") == []
+            and _cfg_b_doc.get("chuyen_huong_bat_buoc") == []
+            and _cfg_b_doc.get("quy_tac_noi_dung") == []
+            and (_cfg_b_doc.get("cap_vi_en") or {}) == {}
+            and ((_cfg_b_doc.get("schema") or {}).get("ten_mong_doi") or {}).get("Organization") == ""
+            and ((_cfg_b_doc.get("google") or {}).get("tu_khoa_thuong_hieu") or "") == "",
+            "tạo dự án Website B mới khởi tạo sạch 100% Trang theo dõi, Quy tắc nội dung & Thương hiệu Schema (không dính cài đặt của Website A)",
+        )
 
         # Kiểm thử hồi quy app.py: (1) nạp lại module seo.* trước mọi câu lệnh `from seo... import` để tránh ImportError khi F5
         # và (2) không bao giờ gán trực tiếp st.session_state['da-chon-select'] sau khi selectbox đã được khởi tạo

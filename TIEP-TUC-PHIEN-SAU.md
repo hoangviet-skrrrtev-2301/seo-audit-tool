@@ -1,6 +1,6 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **18/11/2026**
+Cập nhật gần nhất: **19/11/2026**
 
 ---
 
@@ -16,7 +16,10 @@ Cập nhật gần nhất: **18/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Duyệt mượt Thanh chọn Trang/URL trên mọi khối, Hỗ trợ Website 1 ngôn ngữ & Đa thị trường (US+AU), Tái sử dụng Quét nhanh cấu trúc, Quản lý Đa Website & Thẻ Google Báo cáo Ngày (`18/11/2026`)**:
+1. **Cô lập tuyệt đối Cài đặt từng Website & Khởi tạo sạch Website mới không dính quy tắc dự án gốc (`19/11/2026`)**:
+   - **Khởi tạo sạch 100% file `cau-hinh.yaml` khi thêm Website mới (`seo/du_an.py`)**: Khi bấm `+ Thêm Website mới` (`tao_moi` / `_ghi_cau_hinh_du_an(..., khoi_tao_moi=True)`), công cụ tự động làm sạch các trường đặc thù của dự án gốc (`trang_co_y_noindex = []`, `chuyen_huong_bat_buoc = []`, `quy_tac_noi_dung = []`, `cap_vi_en = {}`, `phan_loai_trang = []`, `schema.ten_mong_doi = {"Organization": "", "SoftwareApplication": ""}`, `google.tu_khoa_thuong_hieu = ""` nếu chưa điền) để Website mới luôn bắt đầu với bộ cài đặt trung lập, độc lập hoàn toàn.
+   - **Cô lập khoá widget theo từng dự án trên toàn bộ các tab Cài đặt (`app.py`)**: Gắn mã dự án đang mở vào khoá phiên bản widget `cd_ver = f"{_cd_ma}-{cd_ver_num}"` cho tất cả các bảng và ô nhập trong `⚙️ Cài đặt` (*Trang theo dõi*, *Quy tắc nội dung*, *Ngưỡng & Google*, *Quét & tốc độ*, *Lịch & lưu trữ*, *Thông báo Email / Telegram*, *Sao lưu*) và hiển thị rõ dòng trạng thái `"Đang chỉnh cài đặt riêng của: <Tên dự án> (<Domain>)"` ngay đầu trang.
+2. **Duyệt mượt Thanh chọn Trang/URL trên mọi khối, Hỗ trợ Website 1 ngôn ngữ & Đa thị trường (US+AU), Tái sử dụng Quét nhanh cấu trúc, Quản lý Đa Website & Thẻ Google Báo cáo Ngày (`18/11/2026`)**:
    - **Duyệt mượt toàn bộ Thanh chọn Trang / URL (`app.py`, `giao-dien.css`)**: Khoá cố định URL đang chọn và các ô lọc đi kèm khi chuyển tab/trang (`chon_id_co_nho(..., nav_step=True)`, `chon_url_co_loc()`, `nho_widget()`/`luu_widget()`); tự động cuộn và đặt con trỏ sáng (highlight cursor) đúng dòng URL đang chọn khi mở menu thả xuống BaseWeb để thao tác `Enter + Down` liên hoàn không bao giờ bị nhảy về dòng đầu; tích hợp bộ đếm vị trí `X / N`, hai nút điều hướng `◀ / ▶` và phím tắt `Alt + ↑ / ↓` trên mọi khối làm việc (`Hồ sơ trang`, `Tốc độ CWV`, `Search Console › Trang & từ khoá`, `Theo dõi URL`, `Website › Schema`, `So sánh 2 lần quét`, `Từ khoá`).
    - **Hỗ trợ trọn vẹn Website 1 ngôn ngữ (Thuần Anh / Thuần Việt) & Đa vùng cùng ngôn ngữ như Mỹ + Úc (`seo/phan_loai.py`, `seo/checks.py`, `seo/schema_check.py`, `seo/vi_en.py`, `seo/google_data.py`, `seo/suy_giam.py`, `seo/geo.py`, `seo/du_an.py`, `app.py`)**: Bổ sung `che_do_ngon_ngu()` tự động nhận diện `vi_en` / `vi` / `en` (hoặc chọn `ngon_ngu_site` khi thiết lập dự án); loại bỏ hoàn toàn cảnh báo giả `lang-sai`, `schema-ngon-ngu` và `vien-thieu-en` trên website thuần Tiếng Anh (`en-US`/`en-AU`) hoặc thuần Tiếng Việt; loại trừ các cặp trang đối ứng `hreflang` đa vùng (`en-us` ↔ `en-au`) khỏi cảnh báo nhầm `Tranh từ khoá`; tự động đưa 100% trang tiếng Anh vào `GEO tháng` & `Content Decay` và tự ẩn các nút lọc `VI / EN` thừa khi website chỉ có 1 ngôn ngữ.
    - **Chế độ `"Quét nhanh cấu trúc & nội dung (bỏ Ảnh & Link ngoài)"` tái sử dụng mọi lúc (`app.py`)**: Cập nhật nhãn và mô tả rõ ràng để người dùng sử dụng linh hoạt cả cho lần quét đầu tiên trên site lớn lẫn mọi đợt rà soát nhanh HTML, On-page, Schema, Link nội bộ & lỗi 404 sau khi đăng bài/sửa cấu trúc (vẫn có nút `Quét bổ sung` bất kỳ lúc nào).

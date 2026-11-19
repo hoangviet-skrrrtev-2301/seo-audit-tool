@@ -7032,11 +7032,17 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
 else:
     from seo import cai_dat as cd
 
-    tieu_de("Cài đặt", "Sửa cài đặt ngay tại đây – mỗi tab một nút **Lưu**. Trước mỗi lần lưu, công cụ tự **sao lưu** "
-                       "file cài đặt (xem / khôi phục ở tab *Sao lưu*) và chỉ ghi đúng mục đã đổi, giữ nguyên ghi chú "
-                       f"trong file.\n\nFile gốc: `{CONFIG_PATH}` – vẫn mở bằng Notepad được (tab *Sao lưu*).",
-            tom_tat="Mỗi tab một nút Lưu · tự sao lưu trước khi ghi · kết nối Google ở tab Kết nối Google")
-    cd_ver = st.session_state.get("cd-ver", 0)       # tăng sau mỗi lần lưu → bảng sửa được làm mới
+    _cur_cd_proj = du_an.dang_chon() or {}
+    _cd_ma = _cur_cd_proj.get("ma") or "root"
+    _cd_ten = _cur_cd_proj.get("ten") or ACTIVE_HOST
+    cd_ver_num = int(st.session_state.get("cd-ver", 0) or 0)
+    cd_ver = f"{_cd_ma}-{cd_ver_num}"       # gắn mã dự án + số phiên bản → chuyển website là mọi tab cài đặt nạp đúng website đó
+
+    tieu_de("Cài đặt", "Sửa cài đặt ngay tại đây – mỗi tab một nút **Lưu** (chỉ áp dụng riêng cho website đang mở). "
+                       "Trước mỗi lần lưu, công cụ tự **sao lưu** file cài đặt (xem / khôi phục ở tab *Sao lưu*) và chỉ ghi "
+                       f"đúng mục đã đổi, giữ nguyên ghi chú trong file.\n\nFile cài đặt của dự án đang mở: `{CONFIG_PATH}` "
+                       "– vẫn mở bằng Notepad được (tab *Sao lưu*).",
+            tom_tat=f"Đang chỉnh cài đặt riêng của: {_cd_ten} ({ACTIVE_HOST}) · mỗi tab một nút Lưu · tự sao lưu trước khi ghi")
 
     def cd_luu(thay_doi, errs, ten):
         """Lưu các mục đã đổi; báo lỗi nếu có. thay_doi: {keys: (cũ, mới)}."""
@@ -7053,8 +7059,8 @@ else:
             st.error(err)
             return
         st.cache_data.clear()
-        st.session_state["cd-ver"] = cd_ver + 1
-        st.session_state["cd-msg"] = f"Đã lưu {len(doi)} mục ({ten}) · bản cũ sao lưu: {bk.name}"
+        st.session_state["cd-ver"] = cd_ver_num + 1
+        st.session_state["cd-msg"] = f"Đã lưu {len(doi)} mục ({ten}) cho {_cd_ten} · bản cũ sao lưu: {bk.name}"
         st.rerun()
 
     if st.session_state.get("cd-msg"):
@@ -7155,7 +7161,7 @@ else:
 
             with st.expander(f"Chỉnh sửa nhanh Website đang mở ({cur_p.get('ten') or ACTIVE_HOST})", expanded=(len(all_projs) == 1)):
                 g_cfg = cfg.get("google") or {}
-                _da_sfx = f"{cur_ma_open or 'root'}-{cd_ver}"
+                _da_sfx = cd_ver
                 d1, d2 = st.columns(2)
                 e_ten = d1.text_input("Tên dự án / Thương hiệu", value=cur_p.get("ten") or ACTIVE_HOST, key=f"cd-da-ten-{_da_sfx}")
                 e_base = d2.text_input("URL trang chủ (Domain chính)", value=site_base(cfg, "live"), key=f"cd-da-base-{_da_sfx}")
@@ -7216,7 +7222,7 @@ else:
                                 msg_ok = f"Đã cập nhật thông tin dự án và tự động đồng bộ sự kiện GA4 ({e_sk})."
                             except GoogleError as ge:
                                 msg_ok = f"Đã lưu cấu hình sự kiện ({e_sk}) – chưa đồng bộ ngay được: {ge}"
-                        st.session_state["cd-ver"] = cd_ver + 1
+                        st.session_state["cd-ver"] = cd_ver_num + 1
                         if not cur_p.get("ma") and proj_saved:
                             dat_chuyen_du_an(proj_saved["ma"], msg=msg_ok)
                         else:
@@ -7587,7 +7593,7 @@ else:
                 if cd._thuan(old_tb) != cd._thuan(new_tb):
                     cd_luu({("thong_bao",): (old_tb, new_tb)}, [], "thong-bao")
                 else:
-                    st.session_state["cd-ver"] = cd_ver + 1
+                    st.session_state["cd-ver"] = cd_ver_num + 1
                     st.session_state["cd-msg"] = "Đã cập nhật mật khẩu / token thông báo vào file .env."
                     st.rerun()
 
@@ -7658,16 +7664,16 @@ else:
                 suffix = "" if not ld else (" · trước khi khôi phục" if ld == "truoc-khoi-phuc" else f" · trước khi lưu {LD.get(ld, ld)}")
                 return (t.strftime("%d/%m/%Y %H:%M:%S") if t else n) + suffix
             k1, k2, k3 = st.columns([3, 1.2, 1.2], vertical_alignment="bottom")
-            chon = k1.selectbox(f"Bản sao lưu ({len(ds)})", list(opts), format_func=nhan, key="cd-bk")
-            sure = k2.checkbox("Chắc chắn khôi phục", key="cd-bk-sure")
+            chon = k1.selectbox(f"Bản sao lưu ({len(ds)})", list(opts), format_func=nhan, key=f"cd-bk-{cd_ver}")
+            sure = k2.checkbox("Chắc chắn khôi phục", key=f"cd-bk-sure-{cd_ver}")
             if k3.button("Khôi phục bản này", type="primary", disabled=not sure, width="stretch"):
                 e = cd.khoi_phuc(chon)
                 if e:
                     st.error(e)
                 else:
                     st.cache_data.clear()
-                    st.session_state["cd-ver"] = cd_ver + 1
-                    st.session_state.pop("cd-bk-sure", None)
+                    st.session_state["cd-ver"] = cd_ver_num + 1
+                    st.session_state.pop(f"cd-bk-sure-{cd_ver}", None)
                     st.session_state["cd-msg"] = f"Đã khôi phục bản {nhan(chon)} (bản đang dùng đã được sao lưu trước)."
                     st.rerun()
             import difflib

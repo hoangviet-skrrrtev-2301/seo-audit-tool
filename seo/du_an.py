@@ -206,7 +206,7 @@ def kich_hoat(ma=None):
     rep_dir.mkdir(parents=True, exist_ok=True)
     if not cfg_path.exists() and TEMPLATE_CONFIG.exists():
         shutil.copyfile(TEMPLATE_CONFIG, cfg_path)
-        _ghi_cau_hinh_du_an(cfg_path, proj)
+        _ghi_cau_hinh_du_an(cfg_path, proj, khoi_tao_moi=not proj.get("dung_goc", False))
     _cap_nhat_bien_duong_dan(d_dir, cfg_path, rep_dir)
     return proj
 
@@ -233,9 +233,11 @@ def _cap_nhat_bien_duong_dan(d_dir: Path, cfg_path: Path, rep_dir: Path):
     phan_loai.xoa_bo_nho_dem()
 
 
-def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
-    """Cập nhật thông tin dự án vào file cau-hinh.yaml của dự án đó (giữ nguyên chú thích #)."""
-    if not cfg_path.exists() and TEMPLATE_CONFIG.exists():
+def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_moi=False):
+    """Cập nhật thông tin dự án vào file cau-hinh.yaml của dự án đó (giữ nguyên chú thích #).
+    Khi `khoi_tao_moi=True` (tạo website mới độc lập), tự động làm sạch các quy tắc/URL đặc thù từ file mẫu gốc."""
+    is_new_file = not cfg_path.exists()
+    if is_new_file and TEMPLATE_CONFIG.exists():
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(TEMPLATE_CONFIG, cfg_path)
     with open(cfg_path, encoding="utf-8") as f:
@@ -244,6 +246,7 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
     host = urlparse(base).netloc if base else ""
     ten = (proj.get("ten") or host or "Website chính").strip()
     local_base = chuan_base_url(proj.get("local_base", ""))
+    is_clean_init = bool((khoi_tao_moi or is_new_file) and not proj.get("dung_goc", False))
 
     doc.setdefault("sites", {})
     doc["sites"].setdefault("live", {})
@@ -260,6 +263,21 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
     doc["quet"]["user_agent"] = f"Mozilla/5.0 (compatible; SEOMonitorBot/1.0; +{base}/)" if base else "Mozilla/5.0 (compatible; SEOMonitorBot/1.0)"
     if "ngon_ngu_site" in proj and proj.get("ngon_ngu_site"):
         doc["ngon_ngu_site"] = str(proj["ngon_ngu_site"]).strip().lower()
+
+    if is_clean_init:
+        doc["trang_co_y_noindex"] = []
+        doc["chuyen_huong_bat_buoc"] = []
+        doc["quy_tac_noi_dung"] = []
+        doc["cap_vi_en"] = {}
+        if "phan_loai_trang" in doc:
+            doc["phan_loai_trang"] = []
+        doc.setdefault("schema", {})
+        doc["schema"]["ten_mong_doi"] = {
+            "Organization": "",
+            "SoftwareApplication": "",
+        }
+        if not trang_chinh:
+            trang_chinh = ["/"]
 
     if trang_chinh:
         clean_paths = []
@@ -288,7 +306,7 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None):
     sk_val = (proj.get("su_kien_chinh_ga4") or "cta_click").strip() or "cta_click"
     doc["google"]["su_kien_chinh_ga4"] = sk_val
     doc["google"]["su_kien_chinh"] = sk_val
-    if "tu_khoa_thuong_hieu" in proj:
+    if "tu_khoa_thuong_hieu" in proj or is_clean_init:
         doc["google"]["tu_khoa_thuong_hieu"] = (proj.get("tu_khoa_thuong_hieu") or "").strip()
 
     with open(cfg_path, "w", encoding="utf-8") as f:
@@ -341,7 +359,7 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
     d_dir, cfg_path, rep_dir = duong_dan_du_an(ma)
     d_dir.mkdir(parents=True, exist_ok=True)
     rep_dir.mkdir(parents=True, exist_ok=True)
-    _ghi_cau_hinh_du_an(cfg_path, proj, trang_chinh=trang_chinh or ["/"])
+    _ghi_cau_hinh_du_an(cfg_path, proj, trang_chinh=trang_chinh or ["/"], khoi_tao_moi=True)
 
     ds.append(proj)
     reg["danh_sach"] = ds
