@@ -84,7 +84,7 @@ from seo import onpage as op  # noqa: E402
 from seo import geo  # noqa: E402
 from seo.vi_en import compare_rows, pairs as vi_en_pairs, regional_rows, vi_en_checks  # noqa: E402
 from seo.google_sync import page_clicks  # noqa: E402
-from seo.phan_loai import CHE_DO_NGON_NGU_TEN, LOAI, che_do_ngon_ngu, la_da_ngon_ngu, loai_trang, ngon_ngu  # noqa: E402
+from seo.phan_loai import CHE_DO_NGON_NGU_TEN, LOAI, che_do_ngon_ngu, la_da_ngon_ngu, loai_trang, ngon_ngu, tam_gac_en  # noqa: E402
 from seo.google_data import analyze, gcfg, index_issues, page_queries, sort_issues  # noqa: E402
 
 for _mname, _mod in list(_sys.modules.items()):
@@ -428,6 +428,7 @@ st.html("""<script>
 cfg = load_config()
 CHE_DO_NN = che_do_ngon_ngu(cfg)
 DA_NGON_NGU = la_da_ngon_ngu(cfg)
+TAM_GAC_EN = tam_gac_en(cfg)
 ACTIVE_BASE = site_base(cfg, "live") or "https://ten-mien.com"
 ACTIVE_HOST = urlparse(ACTIVE_BASE).netloc or "ten-mien.com"
 MODE_TEN = {"full": "Toàn bộ site", "nhanh": "Nhanh (trang chính)", "url": "Danh sách URL"}
@@ -2262,6 +2263,12 @@ def them_du_an_dialog():
                              placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="dlg-da-brand")
     nn_da = c7.selectbox("Ngôn ngữ website", list(CHE_DO_NGON_NGU_TEN), format_func=CHE_DO_NGON_NGU_TEN.get, key="dlg-da-nn",
                          help="Tự động nhận diện sẽ tự phân biệt web Song ngữ (VI+EN), Thuần Việt hoặc Thuần Tiếng Anh ngay sau lần quét đầu tiên.")
+    tg_en_da = st.toggle(
+        "Tạm gác bản tiếng Anh (/en/) khỏi \"Việc cần làm\" (chỉ áp dụng khi web song ngữ VI + EN)",
+        value=False,
+        key="dlg-da-tgen",
+        help="Khi BẬT: vẫn thu thập đầy đủ số liệu Search Console, GA4 & quét lỗi kỹ thuật cho /en/, nhưng tạm ẩn cảnh báo Google / Suy giảm / GEO của /en/ khỏi Việc cần làm.",
+    )
     tc_raw = st.text_area("Danh sách trang chính ưu tiên (mỗi dòng 1 đường dẫn, dùng cho kiểm tra nhanh & đo tốc độ)",
                           value="/\n", height=90, key="dlg-da-tc")
     if st.button("✅ Tạo dự án & Bắt đầu theo dõi", type="primary", width="stretch", key="dlg-da-save"):
@@ -2269,6 +2276,7 @@ def them_du_an_dialog():
         proj, err = du_an.tao_moi(
             ten=ten_da, base=base_da, gsc_site_url=gsc_da, ga4_property_id=ga4_da,
             su_kien_chinh_ga4=sk_da, tu_khoa_thuong_hieu=brand_da, trang_chinh=tc_list, ngon_ngu_site=nn_da,
+            tam_gac_en=tg_en_da,
         )
         if err:
             st.error(err)
@@ -2335,11 +2343,20 @@ def sua_du_an_dialog(ma_da):
         value=cur_loc,
         key=f"dlg-ed-loc-{ma_da}",
     )
+    _cur_tgen_p = bool(p_cfg.get("tam_gac_en") if "tam_gac_en" in p_cfg else p_info.get("tam_gac_en", bool(p_info.get("dung_goc"))))
+    e_tgen = st.toggle(
+        "Tạm gác bản tiếng Anh (/en/) khỏi \"Việc cần làm\" (chỉ áp dụng khi website song ngữ VI + EN)",
+        value=_cur_tgen_p,
+        disabled=(e_nn in ("vi", "en")),
+        key=f"dlg-ed-tgen-{ma_da}",
+        help="Khi BẬT: vẫn thu thập đầy đủ số liệu Search Console, GA4 & quét lỗi cho /en/, nhưng tạm ẩn cảnh báo Google / Suy giảm / GEO của /en/ khỏi Việc cần làm. Khi bắt đầu làm SEO bản EN, bạn chỉ cần TẮT công tắc này.",
+    )
     if st.button("Lưu thay đổi dự án này", type="primary", width="stretch", key=f"dlg-ed-save-{ma_da}"):
         _, err = du_an.cap_nhat(
             ma_da, ten=e_ten, base=e_base, local_base=e_local,
             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn,
+            tam_gac_en=(False if e_nn in ("vi", "en") else e_tgen),
         )
         if err:
             st.error(err)
@@ -2613,7 +2630,7 @@ if page in ("🏠 Tổng quan", "Tổng quan"):
 
         # ---- Cảnh báo Suy giảm nội dung (Content Decay) trên Tổng quan
         if g:
-            _ov_decay = cached_decay(14, "", run["id"] if run else 0, False)
+            _ov_decay = cached_decay(14, "", run["id"] if run else 0, not tam_gac_en(cfg, run))
             if _ov_decay.get("trang"):
                 with st.container(border=True, key="card-ov-decay"):
                     dc1, dc2 = st.columns([4.2, 1.4], vertical_alignment="center")
@@ -4192,8 +4209,13 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
     # ---- Tab: 10 phần cũ gom còn 7 tab + tab "Suy giảm (Content Decay)"; tab "Cơ hội" và "Trang & từ khoá" có nút chọn phần con.
     _full_runs_gsc = [r for r in runs if r["mode"] == "full"]
     _c_run_gsc = cached_run(_full_runs_gsc[0]["id"]) if _full_runs_gsc else None
-    decay_res = cached_decay(14, str(cur[1]), _c_run_gsc["id"] if _c_run_gsc else 0, False)
-    all_iss = sort_issues(an["issues"] + idx_iss + (decay_res.get("issues") or []))
+    _skip_en_gsc = tam_gac_en(cfg, _c_run_gsc)
+    decay_res = cached_decay(14, str(cur[1]), _c_run_gsc["id"] if _c_run_gsc else 0, not _skip_en_gsc)
+    _gsc_an_iss = [
+        i for i in an["issues"]
+        if not (_skip_en_gsc and ngon_ngu(i.get("url") or "/", cfg=cfg, run=_c_run_gsc) == "en")
+    ]
+    all_iss = sort_issues(_gsc_an_iss + idx_iss + (decay_res.get("issues") or []))
     n_ch = len(an["co_hoi"]) + len(an["ctr_thap"]) + len(an["tranh"])
     n_dc = len(decay_res.get("trang") or [])
     gsc_tabs = [f"Việc cần làm ({len(all_iss)})", f"Suy giảm ({n_dc})", f"Cơ hội ({n_ch})", "Trang & từ khoá",
@@ -4213,6 +4235,8 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
         gsc_idx = sub_[pick_]
     if gsc_idx == 0:
         huong_dan("🔴 cần xử lý ngay · 🟡 nên xem · 🔵 cơ hội / ghi nhận. Mở rộng cột Chi tiết để xem từ khoá và việc nên làm.")
+        if _skip_en_gsc:
+            st.caption("Đang bật **Tạm gác bản tiếng Anh (/en/)**: cảnh báo Google của `/en/` được ẩn khỏi danh sách này (có thể tắt bất kỳ lúc nào trong *Cài đặt › Dự án & Website*).")
         show_issues(all_iss, "google", default_levels=("loi", "canh_bao", "thong_tin"))
     if gsc_idx == 1:
         huong_dan(f"Từ khoá ở vị trí 8–20 (cuối trang 1 – trang 2) có ≥ {gc['luot_hien_thi_toi_thieu']} lượt hiển thị: "
@@ -4335,7 +4359,8 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
             y_, m_ = (y_ - 1, 12) if m_ == 1 else (y_, m_ - 1)
         gc1, gc2 = st.columns([2.2, 2.8], vertical_alignment="center")
         mg = gc1.selectbox("Tháng phân tích", months_g, index=0, key="geo-month")
-        geo_en = gc2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="geo-inc-en") if la_da_ngon_ngu(cfg, _c_run_gsc) else True
+        _def_inc_en_geo = not _skip_en_gsc
+        geo_en = gc2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=_def_inc_en_geo, key=f"geo-inc-en-{int(_def_inc_en_geo)}") if la_da_ngon_ngu(cfg, _c_run_gsc) else True
         gd = geo.phan_tich_geo(cfg, month=mg, crawl_run=_c_run_gsc, bao_gom_en=geo_en)
         if gd["ghi_chu_ky"]:
             st.caption(f"⚠️ {gd['ghi_chu_ky']}")
@@ -4538,7 +4563,8 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
         dc_days = dc_col1.segmented_control("Độ dài mỗi chu kỳ so sánh", [7, 14, 28],
                                             format_func=lambda k: f"3 chu kỳ × {k} ngày",
                                             default=14, key="gsc-decay-days") or 14
-        dc_en = dc_col2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=False, key="gsc-decay-en") if la_da_ngon_ngu(cfg, _c_run_gsc) else True
+        _def_inc_en_dc = not _skip_en_gsc
+        dc_en = dc_col2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=_def_inc_en_dc, key=f"gsc-decay-en-{int(_def_inc_en_dc)}") if la_da_ngon_ngu(cfg, _c_run_gsc) else True
         dc_data = cached_decay(dc_days, str(cur[1]), _c_run_gsc["id"] if _c_run_gsc else 0, bao_gom_en=dc_en)
         if not dc_data["du_du_lieu"]:
             st.info("Kho dữ liệu Search Console chưa đủ số ngày lịch sử (cần tối thiểu 15 ngày) để phân tích 3 chu kỳ liên tiếp.")
@@ -5119,9 +5145,9 @@ elif page in ("🎯 Từ khoá", "Từ khoá"):
             "Google đang xếp cao nhất). 6 mục tính điểm, xếp theo mức quan trọng: H1 · meta description · 100 chữ đầu bài · "
             "anchor link nội bộ trỏ về · alt ảnh · không có trang khác nhắm cùng từ.\n\n"
             "✅ có nguyên cụm từ khoá · 🟡 có đủ các chữ nhưng không liền cụm · 🔴 chưa có · ⚪ chưa có dữ liệu.\n\n"
-            "**Title và URL chỉ ghi nhận** – giữ nguyên title SEO, không đổi URL đã index. Trang **EN** chấm riêng ở tab EN "
-            "(EN đang tạm gác – không đưa vào việc cần làm). Bấm một dòng để xem đủ nội dung; chọn từ khoá bên dưới để xem "
-            "từng mục và việc nên làm.")
+            "**Title và URL chỉ ghi nhận** – giữ nguyên title SEO, không đổi URL đã index. Trang **EN** chấm riêng ở tab EN"
+            + (" (EN đang tạm gác – không đưa vào việc cần làm)." if tam_gac_en(cfg, op_run) else ".")
+            + " Bấm một dòng để xem đủ nội dung; chọn từ khoá bên dưới để xem từng mục và việc nên làm.")
         if not op_run:
             st.info("Chưa có lần quét toàn site nào – vào Quét & lịch sử để quét.")
         elif not op_all:
@@ -6460,8 +6486,8 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
                        "nhật** và được tính lại mỗi sáng (ghi đè), đủ ngày thì chuyển **Đã chốt** và không đổi nữa: "
                        "tuần đủ từ sáng thứ Tư, tháng đủ ngay sáng ngày 3.\n\n"
                        "**Báo cáo ngày**: GA4 của **hôm qua** + Search Console của ngày gần nhất **đã đủ số liệu** "
-                       "(thường 3 ngày trước) – mỗi số ghi rõ ngày, so cùng thứ tuần trước.\n\n"
-                       "Trang EN đang tạm gác: vẫn có số liệu riêng nhưng không đưa vào Việc nên làm.",
+                       "(thường 3 ngày trước) – mỗi số ghi rõ ngày, so cùng thứ tuần trước."
+                       + ("\n\nTrang EN đang tạm gác: vẫn có số liệu riêng nhưng không đưa vào Việc nên làm (bật/tắt trong *Cài đặt › Dự án & Website*)." if TAM_GAC_EN else ""),
             tom_tat="Chọn một dòng trong danh sách để xem báo cáo · tuần chốt sáng thứ Tư, tháng chốt ngày 3")
     LOAI_MAU = {"ngay": "gray", "tuan": "blue", "thang": "violet"}
     THU = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
@@ -6922,7 +6948,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
             nn = g["ngon_ngu"]
             st.markdown("**Tách VI / EN** (Search Console + GA4, cùng ngày)")
             show_table(pd.DataFrame([{
-                "Bản": lang + (" (tạm gác – chỉ ghi nhận)" if lang == "EN" else ""),
+                "Bản": lang + (" (tạm gác – chỉ ghi nhận)" if (lang == "EN" and TAM_GAC_EN) else ""),
                 "Nhấp (GSC)": f"{x['clicks_truoc']} → {x['clicks']}",
                 "Hiển thị (GSC)": f"{x['impressions_truoc']} → {x['impressions']}",
                 "Vị trí TB (GSC)": _vt(x["position"]), "Phiên từ Google (GA4)": f"{x['phien_truoc']} → {x['phien']}",
@@ -7135,6 +7161,7 @@ else:
                     ga4_val = ga4_raw_p or "Chưa điền"
                 sk_val = g_pi.get("su_kien_chinh_ga4") or g_pi.get("su_kien_chinh") or p_item.get("su_kien_chinh_ga4") or "cta_click"
                 loc_val = ((p_cfg_i.get("sites") or {}).get("local") or {}).get("base") or p_item.get("local_base") or ""
+                tgen_val = tam_gac_en(p_cfg_i) if p_cfg_i else bool(p_item.get("tam_gac_en", bool(p_item.get("dung_goc"))))
                 scan_summary = (
                     f"{tk_p['so_ban_quet']} bản quét · lần cuối {ngay_than_thien(tk_p['lan_quet_cuoi'])} ({tk_p['so_url']} URL) · {tk_p['db_mb']:.1f} MB"
                     if tk_p["so_ban_quet"] else "Chưa quét lần nào"
@@ -7157,6 +7184,7 @@ else:
                         f'<span><b>GSC:</b> {html_escape(gsc_val)}</span>'
                         f'<span><b>GA4:</b> {html_escape(ga4_val)}</span>'
                         f'<span><b>Sự kiện:</b> {html_escape(sk_val)}</span>'
+                        + ('<span><b>EN:</b> Đang tạm gác</span>' if tgen_val else '')
                         + (f'<span><b>Local:</b> {html_escape(loc_val)}</span>' if loc_val else '')
                         + f'<span><b>Dữ liệu:</b> {html_escape(scan_summary)}</span>'
                         f'</div>'
@@ -7225,20 +7253,31 @@ else:
                 )
                 e_local = d8.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
                                         value=_cur_local_base, key=f"cd-da-local-{_da_sfx}")
+                _cur_tgen_open = tam_gac_en(cfg)
+                e_tgen_open = st.toggle(
+                    "Tạm gác bản tiếng Anh (/en/) khỏi \"Việc cần làm\" (tắt nút này khi bắt đầu triển khai SEO bản EN)",
+                    value=_cur_tgen_open,
+                    disabled=(e_nn_open in ("vi", "en")),
+                    key=f"cd-da-tgen-{_da_sfx}",
+                    help="Khi BẬT: công cụ vẫn theo dõi đầy đủ số liệu Search Console, GA4 & quét kỹ thuật của /en/, nhưng KHÔNG đưa cảnh báo Google / Suy giảm / GEO của /en/ vào Việc cần làm & Báo cáo. Khi bạn bắt đầu làm bản EN, chỉ cần TẮT nút này rồi bấm Lưu.",
+                )
                 if st.button("Lưu thông tin Website đang mở", type="primary", key=f"cd-da-save-{_da_sfx}"):
                     old_sk = g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click"
+                    eff_tgen_open = False if e_nn_open in ("vi", "en") else bool(e_tgen_open)
                     proj_saved = None
                     if cur_p.get("ma"):
                         proj_saved, err = du_an.cap_nhat(
                             cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
                             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
+                            tam_gac_en=eff_tgen_open,
                         )
                     else:
                         proj_saved, err = du_an.tao_moi(
                             ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
                             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
+                            tam_gac_en=eff_tgen_open,
                         )
                     if err:
                         st.error(err)
@@ -7391,6 +7430,13 @@ else:
         ai = st.text_input("Nguồn tính là công cụ AI trong GA4 (regex)", gg.get("nguon_ai", ""), key=f"cd-g-ai-{cd_ver}")
         bq = st.text_input("Trang không báo \"chưa có lượt hiển thị\" (regex đường dẫn)", gg.get("bo_qua_chua_hien_thi", ""),
                            key=f"cd-g-bq-{cd_ver}")
+        tgen_ng = st.toggle(
+            "Tạm gác bản tiếng Anh (/en/) khỏi \"Việc cần làm\" (chỉ áp dụng khi website song ngữ VI + EN)",
+            value=tam_gac_en(cfg),
+            disabled=(not DA_NGON_NGU),
+            key=f"cd-g-tgen-{cd_ver}",
+            help="Khi BẬT: vẫn thu thập đầy đủ số liệu Search Console, GA4 & quét lỗi cho /en/, nhưng tạm ẩn cảnh báo Google / Suy giảm / GEO của /en/ khỏi Việc cần làm & Báo cáo. Khi bắt đầu triển khai SEO bản EN, bạn chỉ cần TẮT công tắc này.",
+        )
         st.markdown("**Tên thương hiệu trong schema**")
         s1, s2 = st.columns(2)
         org = s1.text_input("Organization", sc.get("Organization", ""), key=f"cd-s-org-{cd_ver}")
@@ -7410,6 +7456,15 @@ else:
                        ("google", "bo_qua_chua_hien_thi"): (gg.get("bo_qua_chua_hien_thi"), bq.strip()),
                        ("schema", "ten_mong_doi", "Organization"): (sc.get("Organization"), org.strip()),
                        ("schema", "ten_mong_doi", "SoftwareApplication"): (sc.get("SoftwareApplication"), app_.strip())})
+            if DA_NGON_NGU:
+                ch[("tam_gac_en",)] = (tam_gac_en(cfg), bool(tgen_ng))
+                if not errs and tam_gac_en(cfg) != bool(tgen_ng):
+                    _reg_ng = du_an._read_registry()
+                    if _reg_ng.get("danh_sach") and (cur_p_ng := du_an.dang_chon()):
+                        for _it in _reg_ng["danh_sach"]:
+                            if _it.get("ma") == cur_p_ng["ma"]:
+                                _it["tam_gac_en"] = bool(tgen_ng)
+                        du_an._write_registry(_reg_ng)
             cd_luu(ch, errs, "nguong-google")
 
     elif tab == "Quét & tốc độ":

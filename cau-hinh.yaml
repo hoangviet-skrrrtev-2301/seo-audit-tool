@@ -109,6 +109,10 @@ luu_tru:
   giu_moi_ban_ngay: 30
   sau_do: tuan
 
+# ---------- Chế độ tạm gác bản tiếng Anh (/en/) (chỉ áp dụng khi website song ngữ VI + EN) ----------
+# Bật/tắt trực tiếp trên giao diện (⚙️ Cài đặt › Dự án & Website hoặc Ngưỡng & Google)
+# tam_gac_en: false
+
 # ---------- Cặp trang VI ↔ EN (khi trang không có hreflang) ----------
 cap_vi_en:
   "/": "/en/"

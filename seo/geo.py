@@ -24,7 +24,7 @@ from . import lien_ket, store
 from .checks import is_indexable
 from .config import DATA_DIR, site_base
 from .google_sync import build_data, data_bounds
-from .phan_loai import che_do_ngon_ngu, loai_trang, ngon_ngu
+from .phan_loai import che_do_ngon_ngu, loai_trang, ngon_ngu, tam_gac_en
 
 GEO_DIR = DATA_DIR / "geo"
 
@@ -493,12 +493,14 @@ def tao_mau_llms_txt(cfg: dict, crawl_run: dict = None) -> str:
     return "\n".join(lines).strip() + "\n"
 
 
-def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_en: bool = False) -> dict:
+def phan_tich_geo(cfg: dict, month: str = None, crawl_run: dict = None, bao_gom_en: bool = None) -> dict:
     """Phân tích & Kiểm toán GEO toàn diện (hoàn toàn độc lập, dùng dữ liệu đã lưu trên máy).
     Trả về đầy đủ cả cấu trúc kiểm toán mới (`checklist_rows`, `rows_trang`, `viec_can_lam`, `ai_bots`, `ai_trang`)
     lẫn các trường tương thích ngược (`metrics`, `items`, `chi_tiet`, `notes_goi_y`).
-    Với website thuần Tiếng Anh ('en'), tự động bao gồm toàn bộ trang tiếng Anh làm ngôn ngữ chính.
+    Nếu `bao_gom_en=None`, tự động lấy theo tuỳ chọn `not tam_gac_en(cfg, crawl_run)`.
     """
+    if bao_gom_en is None:
+        bao_gom_en = not tam_gac_en(cfg, crawl_run)
     if che_do_ngon_ngu(cfg, crawl_run) == "en":
         bao_gom_en = True
     first, last = data_bounds()

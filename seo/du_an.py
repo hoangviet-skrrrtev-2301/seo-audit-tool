@@ -285,6 +285,10 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_m
     doc["quet"]["user_agent"] = f"Mozilla/5.0 (compatible; SEOMonitorBot/1.0; +{base}/)" if base else "Mozilla/5.0 (compatible; SEOMonitorBot/1.0)"
     if "ngon_ngu_site" in proj and proj.get("ngon_ngu_site"):
         doc["ngon_ngu_site"] = str(proj["ngon_ngu_site"]).strip().lower()
+    if "tam_gac_en" in proj and proj.get("tam_gac_en") is not None:
+        doc["tam_gac_en"] = bool(proj["tam_gac_en"])
+    elif is_clean_init:
+        doc["tam_gac_en"] = False
 
     if is_clean_init:
         doc["trang_co_y_noindex"] = []
@@ -336,7 +340,8 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_m
 
 
 def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
-            su_kien_chinh_ga4="cta_click", tu_khoa_thuong_hieu="", trang_chinh=None, ngon_ngu_site="tu_dong"):
+            su_kien_chinh_ga4="cta_click", tu_khoa_thuong_hieu="", trang_chinh=None, ngon_ngu_site="tu_dong",
+            tam_gac_en=False):
     """Tạo một dự án website mới, khởi tạo cau-hinh.yaml riêng và kích hoạt ngay.
     Trả về (proj_dict, loi_str)."""
     base_clean = chuan_base_url(base)
@@ -379,6 +384,7 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
         "su_kien_chinh_ga4": sk_clean,
         "tu_khoa_thuong_hieu": brand_clean,
         "ngon_ngu_site": str(ngon_ngu_site or "tu_dong").strip().lower(),
+        "tam_gac_en": bool(tam_gac_en),
         "tao_luc": datetime.now().isoformat(timespec="seconds"),
     }
     d_dir, cfg_path, rep_dir = duong_dan_du_an(ma)
@@ -415,6 +421,8 @@ def cap_nhat(ma, **fields):
     for k in ("ten", "gsc_site_url", "ga4_property_id", "su_kien_chinh_ga4", "tu_khoa_thuong_hieu", "ngon_ngu_site"):
         if k in fields and fields[k] is not None:
             proj[k] = str(fields[k]).strip()
+    if "tam_gac_en" in fields and fields["tam_gac_en"] is not None:
+        proj["tam_gac_en"] = bool(fields["tam_gac_en"])
     reg["danh_sach"] = ds
     if not reg.get("dang_chon"):
         reg["dang_chon"] = ma

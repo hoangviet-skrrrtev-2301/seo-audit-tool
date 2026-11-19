@@ -335,13 +335,13 @@ def _nguon_ky(d, a, b):
 
 def _viec_nen_lam(d, cfg=None):
     """Danh sách việc ưu tiên rút ra từ báo cáo (tối đa 10).
-    Với site song ngữ (vi_en), trang EN chỉ ghi nhận – không đưa vào việc cần làm.
-    Với site thuần Tiếng Anh ('en') hoặc thuần Tiếng Việt ('vi'), giữ đầy đủ ngôn ngữ chính của site."""
-    from .phan_loai import che_do_ngon_ngu
-    is_pure_en = che_do_ngon_ngu(cfg) == "en"
+    Khi tuỳ chọn `tam_gac_en` đang BẬT trên site song ngữ (vi_en), trang EN chỉ ghi nhận – không đưa vào việc cần làm.
+    Khi `tam_gac_en` TẮT (hoặc site 1 ngôn ngữ), đưa đầy đủ cả trang EN vào việc cần làm."""
+    from .phan_loai import tam_gac_en
+    skip_en = tam_gac_en(cfg)
 
     def _is_main_lang(u):
-        return True if is_pure_en else (_lang(u, cfg=cfg) == "VI")
+        return not (skip_en and _lang(u, cfg=cfg) == "EN")
 
     viec = []
 

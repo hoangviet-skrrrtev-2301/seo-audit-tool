@@ -19,7 +19,7 @@ from .checks import CANH_BAO, LOI, THONG_TIN
 from .google_sync import _con
 
 
-from .phan_loai import che_do_ngon_ngu, ngon_ngu
+from .phan_loai import che_do_ngon_ngu, ngon_ngu, tam_gac_en
 
 
 def _path(url):
@@ -72,11 +72,11 @@ def _agg_queries(con, a, b):
     return res
 
 
-def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_gom_en=False):
+def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_gom_en=None):
     """Phân tích xu hướng suy giảm qua 3 chu kỳ liên tiếp (mỗi chu kỳ `so_ngay_moi_ky` ngày, mặc định 14 ngày).
     Nếu kho dữ liệu chưa đủ 3 chu kỳ 14 ngày (42 ngày), tự động co xuống chu kỳ ngắn hơn (tối thiểu 5 ngày/chu kỳ)
     để phát hiện sớm ngay trên dữ liệu hiện có.
-    Với website thuần Tiếng Anh ('en'), tự động bao gồm toàn bộ trang tiếng Anh làm ngôn ngữ chính.
+    Nếu `bao_gom_en=None`, tự động lấy theo tuỳ chọn `not tam_gac_en(cfg, crawl_run)`.
 
     Trả về:
       {
@@ -90,6 +90,8 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
         'issues': list[dict],
       }
     """
+    if bao_gom_en is None:
+        bao_gom_en = not tam_gac_en(cfg, crawl_run)
     is_pure_en = che_do_ngon_ngu(cfg, crawl_run) == "en"
     if is_pure_en:
         bao_gom_en = True
@@ -211,7 +213,7 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
             "goi_y": goi_y,
         }
         trang_decay.append(item)
-        if is_pure_en or _lang(p, cfg, crawl_run) == "vi":
+        if bao_gom_en or _lang(p, cfg, crawl_run) == "vi":
             issues.append({
                 "url": p,
                 "muc_do": item["muc_do"],

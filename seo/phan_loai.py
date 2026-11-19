@@ -314,6 +314,26 @@ def la_da_ngon_ngu(cfg: dict = None, run: dict = None) -> bool:
     return che_do_ngon_ngu(cfg=cfg, run=run) == "vi_en"
 
 
+def tam_gac_en(cfg: dict = None, run: dict = None) -> bool:
+    """True nếu dự án là website song ngữ (VI + EN) VÀ đang bật tuỳ chọn 'Tạm gác bản tiếng Anh (/en/)'
+    (vẫn thu thập đầy đủ số liệu EN nhưng không đưa cảnh báo Google / Suy giảm / GEO của /en/ vào Việc cần làm).
+    Khi người dùng tắt tuỳ chọn này (hoặc website chỉ có 1 ngôn ngữ), hàm trả về False."""
+    if cfg is None:
+        try:
+            from . import config
+            cfg = config.load_config()
+        except Exception:
+            cfg = {}
+    if not la_da_ngon_ngu(cfg=cfg, run=run):
+        return False
+    val = (cfg or {}).get("tam_gac_en")
+    if val is None:
+        return True
+    if isinstance(val, str):
+        return val.strip().lower() in ("true", "1", "yes", "on", "bat")
+    return bool(val)
+
+
 def ngon_ngu(url, rec: dict = None, cfg: dict = None, run: dict = None) -> str:
     """Trả về 'vi' hoặc 'en' cho một URL / đường dẫn (tương thích cả web song ngữ VI+EN, thuần Việt và thuần Anh)."""
     p = path_of(url)

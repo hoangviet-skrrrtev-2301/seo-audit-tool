@@ -760,17 +760,25 @@ try:
         _cfg_en_exp["ngon_ngu_site"] = "en"
         _cfg_bi_exp = copy.deepcopy(cfg)
         _cfg_bi_exp["ngon_ngu_site"] = "vi_en"
+        _cfg_bi_exp["tam_gac_en"] = True
+        _cfg_bi_active_en = copy.deepcopy(_cfg_bi_exp)
+        _cfg_bi_active_en["tam_gac_en"] = False
         _fake_rep_bi_en = {
             "google": {
                 "canh_bao": [{"ma": "gsc-trang-giam", "muc_do": "canh_bao", "url": "/en/pricing/", "mo_ta": "Giảm 40% nhấp"}],
-                "co_hoi": [],
+                "co_hoi": [{"tu_khoa": "ai sky replacement", "position": 10.5, "trang": "/en/products/sky-replacement/"}],
                 "ctr_thap": [],
             },
         }
+        from seo.phan_loai import tam_gac_en as _tam_gac_en_t
         expect(
-            len(_bc_t._viec_nen_lam(_fake_rep_en, cfg=_cfg_en_exp)) == 3
-            and len(_bc_t._viec_nen_lam(_fake_rep_bi_en, cfg=_cfg_bi_exp)) == 0,
-            "báo cáo tuần/tháng: giữ đủ Việc nên làm cho site thuần Tiếng Anh ('en') nhưng vẫn tạm gác bản EN trên site song ngữ ('vi_en')",
+            _tam_gac_en_t(_cfg_bi_exp) is True
+            and _tam_gac_en_t(_cfg_bi_active_en) is False
+            and _tam_gac_en_t(_cfg_en_exp) is False
+            and len(_bc_t._viec_nen_lam(_fake_rep_en, cfg=_cfg_en_exp)) == 3
+            and len(_bc_t._viec_nen_lam(_fake_rep_bi_en, cfg=_cfg_bi_exp)) == 0
+            and len(_bc_t._viec_nen_lam(_fake_rep_bi_en, cfg=_cfg_bi_active_en)) == 2,
+            "công tắc tam_gac_en hoạt động hai chiều: khi BẬT thì tạm gác /en/ khỏi Việc nên làm, khi TẮT thì đưa đầy đủ /en/ vào Việc nên làm",
         )
 
         with _patch("seo.du_an.dang_chon", return_value={"ma": "web-b", "dung_goc": False}), \
