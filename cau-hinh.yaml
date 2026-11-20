@@ -109,6 +109,11 @@ luu_tru:
   giu_moi_ban_ngay: 30
   sau_do: tuan
 
+# ---------- Lịch quét tự động & Tạo/Gửi báo cáo định kỳ riêng của dự án ----------
+# che_do: mac_dinh (chạy đầy đủ hằng ngày) · tuy_chinh (tuỳ biến tần suất & hạng mục) · tat (chỉ chạy thủ công khi bấm tay)
+lich_tu_dong:
+  che_do: mac_dinh
+
 # ---------- Chế độ tạm gác bản tiếng Anh (/en/) (chỉ áp dụng khi website song ngữ VI + EN) ----------
 # Bật/tắt trực tiếp trên giao diện (⚙️ Cài đặt › Dự án & Website hoặc Ngưỡng & Google)
 # tam_gac_en: false

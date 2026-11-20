@@ -986,24 +986,27 @@ def ket_noi_google_ui(mo=False):
 
 
 def auto_panel():
-    """Khung lịch tự động ở Tổng quan: lần chạy gần nhất + kết quả từng việc."""
+    """Khung lịch tự động ở Tổng quan & Quét & lịch sử: chế độ lịch của dự án + lần chạy gần nhất + kết quả từng việc."""
     info = task_info()
     hist = tu_dong.history(limit=10)
-    if not info and not hist:
-        st.caption("Chưa cài lịch tự động – vào Cài đặt → **Cài lịch tự động** để công cụ tự quét mỗi sáng.")
-        return
+    lich_cur = tu_dong.get_lich_config(cfg)
     with st.container(border=True, key="card-auto"):
-        head = "**Lịch tự động**"
-        if info:
+        head = f"**Lịch tự động của dự án:** {tu_dong.nhan_lich_ngan(cfg)}"
+        if info and lich_cur["che_do"] != "tat":
             nxt = info.get("lan_sau")
-            head += f" – mỗi sáng · lần tiếp theo {fmt_time(nxt) if nxt else '–'}"
+            head += f" · Giờ chạy Windows: lần tiếp theo {fmt_time(nxt) if nxt else '–'}"
             if info.get("trang_thai") == "Disabled":
-                head += " · đang TẮT"
-        else:
-            head += " – lịch đã bị gỡ (có lịch sử chạy cũ)"
+                head += " · (Task Windows đang TẮT)"
+        elif not info and lich_cur["che_do"] != "tat":
+            head += " · (Chưa cài lịch Windows – cài tại Cài đặt › Lịch & lưu trữ)"
         st.markdown(head)
+        st.caption(tu_dong.mo_ta_lich(cfg))
+        if lich_cur["che_do"] == "tat":
+            st.info("Dự án này đang đặt chế độ **Thủ công 100%** (chỉ quét website & tạo báo cáo khi bấm tay, bỏ qua khi lịch sáng chạy). "
+                    "Bạn có thể đổi sang chạy tự động định kỳ bất kỳ lúc nào tại mục **Cài đặt › Lịch & lưu trữ**.")
         if not hist:
-            st.caption("Chưa chạy lần nào.")
+            if lich_cur["che_do"] != "tat":
+                st.caption("Chưa có lịch sử chạy tự động cho dự án này.")
             return
         last = hist[0]
         bad = [r for r in last["viec"] if r["ket_qua"] != "ok"]
@@ -1016,8 +1019,8 @@ def auto_panel():
         else:
             st.success(msg + " – mọi việc chạy xong, không có lỗi đỏ")
         age = (datetime.now() - datetime.fromisoformat(last["bat_dau"])).days
-        if info and age >= 3:
-            st.warning(f"Đã {age} ngày lịch chưa chạy – máy có tắt nhiều ngày không? Mở Cài đặt kiểm tra lịch.")
+        if info and lich_cur["che_do"] != "tat" and age >= 3:
+            st.warning(f"Đã {age} ngày lịch chưa chạy – máy có tắt nhiều ngày không? Mở Cài đặt › Lịch & lưu trữ để kiểm tra.")
         for r in last["viec"]:
             ok = r["ket_qua"] == "ok"
             line = f"{'✅' if ok else '❌'} **{r['ten']}** – " + md_escape(r.get("tom_tat") if ok else r.get("loi_chay", ""))
@@ -2263,6 +2266,14 @@ def them_du_an_dialog():
                              placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="dlg-da-brand")
     nn_da = c7.selectbox("Ngôn ngữ website", list(CHE_DO_NGON_NGU_TEN), format_func=CHE_DO_NGON_NGU_TEN.get, key="dlg-da-nn",
                          help="Tự động nhận diện sẽ tự phân biệt web Song ngữ (VI+EN), Thuần Việt hoặc Thuần Tiếng Anh ngay sau lần quét đầu tiên.")
+    cd_lich_da = st.selectbox(
+        "Lịch quét & Báo cáo định kỳ tự động",
+        list(tu_dong.CHE_DO_LICH),
+        index=0,
+        format_func=tu_dong.CHE_DO_LICH.get,
+        key="dlg-da-lich",
+        help="Chọn 'Thủ công 100%' cho dự án chỉ cần Audit ban đầu (chỉ quét khi bấm tay). Chọn 'Tuỳ chỉnh chi tiết' hoặc 'Đầy đủ hằng ngày' cho dự án theo dõi thường xuyên (chỉnh chi tiết tại Cài đặt › Lịch & lưu trữ).",
+    )
     tg_en_da = st.toggle(
         "Tạm gác bản tiếng Anh (/en/) khỏi \"Việc cần làm\" (chỉ áp dụng khi web song ngữ VI + EN)",
         value=False,
@@ -2276,7 +2287,7 @@ def them_du_an_dialog():
         proj, err = du_an.tao_moi(
             ten=ten_da, base=base_da, gsc_site_url=gsc_da, ga4_property_id=ga4_da,
             su_kien_chinh_ga4=sk_da, tu_khoa_thuong_hieu=brand_da, trang_chinh=tc_list, ngon_ngu_site=nn_da,
-            tam_gac_en=tg_en_da,
+            tam_gac_en=tg_en_da, che_do_lich=cd_lich_da,
         )
         if err:
             st.error(err)
@@ -2343,6 +2354,15 @@ def sua_du_an_dialog(ma_da):
         value=cur_loc,
         key=f"dlg-ed-loc-{ma_da}",
     )
+    cur_cd_lich_p = tu_dong.get_lich_config(p_cfg)["che_do"]
+    e_cd_lich = st.selectbox(
+        "Lịch quét & Báo cáo định kỳ tự động",
+        list(tu_dong.CHE_DO_LICH),
+        index=list(tu_dong.CHE_DO_LICH).index(cur_cd_lich_p) if cur_cd_lich_p in tu_dong.CHE_DO_LICH else 0,
+        format_func=tu_dong.CHE_DO_LICH.get,
+        key=f"dlg-ed-lich-{ma_da}",
+        help="Tuỳ chỉnh chi tiết từng hạng mục quét & ngày tạo báo cáo tại tab Cài đặt › Lịch & lưu trữ.",
+    )
     _cur_tgen_p = bool(p_cfg.get("tam_gac_en") if "tam_gac_en" in p_cfg else p_info.get("tam_gac_en", bool(p_info.get("dung_goc"))))
     e_tgen = st.toggle(
         "Tạm gác bản tiếng Anh (/en/) khỏi \"Việc cần làm\" (chỉ áp dụng khi website song ngữ VI + EN)",
@@ -2357,6 +2377,7 @@ def sua_du_an_dialog(ma_da):
             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn,
             tam_gac_en=(False if e_nn in ("vi", "en") else e_tgen),
+            che_do_lich=e_cd_lich,
         )
         if err:
             st.error(err)
@@ -2672,6 +2693,7 @@ if page in ("🏠 Tổng quan", "Tổng quan"):
 # ============================================================== Quét & lịch sử
 elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
     _info = task_info() if site == "live" else None
+    _lich_qls = tu_dong.get_lich_config(cfg)
     tieu_de("Quét & lịch sử", "Công cụ **chỉ đọc** website (tải từng trang như Google), không sửa gì trên server.\n\n"
                                "- **Quét toàn bộ site**: mọi URL trong sitemap + URL tìm thấy qua link.\n"
                                "- **Phạm vi kiểm tra linh hoạt (tái sử dụng bất kỳ lúc nào)**: Chọn **Quét nhanh cấu trúc & nội dung** "
@@ -2683,7 +2705,8 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                                "gì, và bản có ghi chú không bị tự dọn.\n\n" + HD_NGUON,
             tom_tat=" · ".join(x for x in (
                 f"Bản mới nhất: {ten_ban_quet(runs[0], ngan=True)}" if runs else "Chưa có bản quét nào",
-                f"Lịch tự động lần tới: {fmt_time(_info['lan_sau'])}" if _info and _info.get("lan_sau") else "") if x))
+                f"Lịch dự án: {tu_dong.nhan_lich_ngan(cfg)}",
+                f"Lịch Windows lần tới: {fmt_time(_info['lan_sau'])}" if (_info and _info.get("lan_sau") and _lich_qls["che_do"] != "tat") else "") if x))
     q_cfg_cur = cfg.get("quet") or {}
     is_first_scan = len(runs) == 0
     with st.container(border=True, key="card-scan"):
@@ -7162,6 +7185,7 @@ else:
                 sk_val = g_pi.get("su_kien_chinh_ga4") or g_pi.get("su_kien_chinh") or p_item.get("su_kien_chinh_ga4") or "cta_click"
                 loc_val = ((p_cfg_i.get("sites") or {}).get("local") or {}).get("base") or p_item.get("local_base") or ""
                 tgen_val = tam_gac_en(p_cfg_i) if p_cfg_i else bool(p_item.get("tam_gac_en", bool(p_item.get("dung_goc"))))
+                lich_lbl_p = tu_dong.nhan_lich_ngan(p_cfg_i) if p_cfg_i else tu_dong.CHE_DO_LICH_NGAN.get(p_item.get("che_do_lich", "mac_dinh"), "🟢 Tự động hằng ngày")
                 scan_summary = (
                     f"{tk_p['so_ban_quet']} bản quét · lần cuối {ngay_than_thien(tk_p['lan_quet_cuoi'])} ({tk_p['so_url']} URL) · {tk_p['db_mb']:.1f} MB"
                     if tk_p["so_ban_quet"] else "Chưa quét lần nào"
@@ -7181,6 +7205,7 @@ else:
                         f'{html_escape(p_item.get("base") or "–")} ↗</a>'
                         f'</div>'
                         f'<div class="hdr-proj-meta">'
+                        f'<span><b>Lịch:</b> {html_escape(lich_lbl_p)}</span>'
                         f'<span><b>GSC:</b> {html_escape(gsc_val)}</span>'
                         f'<span><b>GA4:</b> {html_escape(ga4_val)}</span>'
                         f'<span><b>Sự kiện:</b> {html_escape(sk_val)}</span>'
@@ -7253,6 +7278,14 @@ else:
                 )
                 e_local = d8.text_input("URL bản thử nghiệm (Local / Staging – để trống nếu không dùng)",
                                         value=_cur_local_base, key=f"cd-da-local-{_da_sfx}")
+                _cur_cd_lich_open = tu_dong.get_lich_config(cfg)["che_do"]
+                e_cd_lich_open = st.selectbox(
+                    "Lịch quét & Báo cáo định kỳ tự động (tuỳ chỉnh chi tiết từng việc tại tab 'Lịch & lưu trữ')",
+                    list(tu_dong.CHE_DO_LICH),
+                    index=list(tu_dong.CHE_DO_LICH).index(_cur_cd_lich_open) if _cur_cd_lich_open in tu_dong.CHE_DO_LICH else 0,
+                    format_func=tu_dong.CHE_DO_LICH.get,
+                    key=f"cd-da-lich-{_da_sfx}",
+                )
                 _cur_tgen_open = tam_gac_en(cfg)
                 e_tgen_open = st.toggle(
                     "Tạm gác bản tiếng Anh (/en/) khỏi \"Việc cần làm\" (tắt nút này khi bắt đầu triển khai SEO bản EN)",
@@ -7270,14 +7303,14 @@ else:
                             cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
                             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
-                            tam_gac_en=eff_tgen_open,
+                            tam_gac_en=eff_tgen_open, che_do_lich=e_cd_lich_open,
                         )
                     else:
                         proj_saved, err = du_an.tao_moi(
                             ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
                             su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
-                            tam_gac_en=eff_tgen_open,
+                            tam_gac_en=eff_tgen_open, che_do_lich=e_cd_lich_open,
                         )
                     if err:
                         st.error(err)
@@ -7515,58 +7548,266 @@ else:
     elif tab == "Lịch & lưu trữ":
         info = task_info()
         gio_cu = (info or {}).get("lan_sau", "")[11:16] or "08:30"
-        huong_dan(f"Mỗi ngày lúc **{gio_cu}** quét toàn site (cả thứ Bảy, Chủ nhật). Lần chạy đầu mỗi tuần thêm **Search "
-                  "Console + GA4, kiểm tra index, đo tốc độ**. Từ **ngày 3** hằng tháng: **báo cáo tháng trước** (Excel "
-                  "trong thư mục báo cáo); lần chạy đầu tháng đo tốc độ toàn bộ trang.\n\nMáy tắt đúng giờ → Windows "
-                  "**chạy bù ngay khi bật máy**. Việc tuần / tháng tính theo lần chạy thành công gần nhất nên không bị "
-                  "mất. Chạy ẩn, chỉ ĐỌC website.\n\n**Lưu trữ bản quét**: trong N ngày gần nhất giữ mọi bản; cũ hơn "
-                  "giữ 1 bản mỗi tuần (hoặc mỗi tháng). Luôn giữ bản có ghi chú và 2 bản mới nhất. Số liệu Search "
-                  "Console / GA4 theo ngày **không bao giờ bị xoá**.")
-        st.markdown("**Lịch tự động**")
-        if info:
-            st.success(f"Đã cài · trạng thái {info.get('trang_thai')} · lần trước {fmt_time(info.get('lan_truoc')) or '–'} · "
-                       f"lần tiếp theo {fmt_time(info.get('lan_sau')) or '–'}")
-        else:
-            st.info("Chưa cài lịch tự động.")
-        from datetime import time as dtime
-        l0, l1, l2, l3 = st.columns([1, 1, 1, 1], vertical_alignment="bottom")
-        hh, mm = (int(x) for x in gio_cu.split(":"))
-        gio = l0.time_input("Giờ chạy mỗi ngày", dtime(hh, mm), step=900, key="cd-gio")
-        ps1 = str(Path(__file__).with_name("lich-tu-dong.ps1"))
-        if l1.button("Cài lịch tự động" if not info else "Cài lại lịch (đổi giờ)", type="primary" if not info else "secondary",
-                     width="stretch"):
-            out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "cai",
-                                  gio.strftime("%H:%M")],
-                                 capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            task_info.clear()
-            (st.success if out.returncode == 0 else st.error)((out.stdout + out.stderr).strip()[-600:])
-        if info and l2.button("Gỡ lịch tự động", width="stretch"):
-            out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "go"],
-                                 capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            task_info.clear()
-            st.info(out.stdout.strip())
-        if l3.button("Mở nhật ký chạy", width="stretch"):
-            d = tu_dong.DATA_DIR / "nhat-ky"
-            d.mkdir(parents=True, exist_ok=True)
-            os.startfile(d)
-        st.caption("Việc đến hạn ở lần chạy tới: " + ", ".join(tu_dong.TEN[j] for j in tu_dong.due_jobs()))
+        huong_dan(
+            f"Tách rõ **Giờ chạy chung trên máy tính (Windows Task Scheduler)** và **Lịch quét & Báo cáo định kỳ riêng của từng Website**:\n\n"
+            f"- **Giờ chạy trên Windows (mặc định {gio_cu})**: Mỗi sáng đúng giờ này, Windows gọi công cụ kiểm tra qua danh sách các dự án. "
+            "Nếu máy đang tắt lúc đó, Windows sẽ **tự chạy bù ngay khi bật máy**.\n"
+            "- **Chế độ chạy riêng cho từng Dự án Website**:\n"
+            "  1. **Đầy đủ hằng ngày**: Quét toàn site, đồng bộ GSC/GA4 mỗi sáng; đầu tuần phân tích GSC 28 ngày, kiểm tra Index, đo CWV; tự động tạo Báo cáo Ngày / Tuần (chốt Thứ Tư) / Tháng (ngày 3).\n"
+            "  2. **Tuỳ chỉnh chi tiết**: Dành cho dự án duy trì nhẹ / vệ tinh — tự chọn tần suất quét (hằng ngày / hằng tuần theo thứ / các thứ chỉ định / hằng tháng / tắt quét), chọn kiểu quét (đầy đủ / nhanh cấu trúc bỏ ảnh & link ngoài / trang chính), bật/tắt từng việc và chọn thứ/ngày tạo báo cáo.\n"
+            "  3. **Thủ công 100%**: Dành cho dự án chỉ cần Audit ban đầu — hoàn toàn không tự quét hay sinh báo cáo vào buổi sáng, chỉ chạy khi bạn chủ động bấm tay.\n\n"
+            "- **Lưu trữ bản quét**: Trong N ngày gần nhất giữ mọi bản; cũ hơn giữ 1 bản mỗi tuần (hoặc mỗi tháng). Luôn giữ bản có ghi chú, bản gắn với báo cáo tuần/tháng và 2 bản mới nhất."
+        )
 
-        st.markdown("**Lưu trữ bản quét cũ**")
-        lt = cfg.get("luu_tru") or {}
-        SAU = {"tuan": "Mỗi tuần giữ 1 bản", "thang": "Mỗi tháng giữ 1 bản", "tat_ca": "Không xoá bản nào"}
-        r1, r2, r3 = st.columns([1, 1, 2], vertical_alignment="bottom")
-        giu = r1.number_input("Giữ mọi bản trong (ngày)", 7, 365, int(lt.get("giu_moi_ban_ngay", 30)), key=f"cd-lt-n-{cd_ver}")
-        sau = r2.selectbox("Cũ hơn thì", list(SAU), format_func=SAU.get,
-                           index=list(SAU).index(lt.get("sau_do", "tuan")) if lt.get("sau_do") in SAU else 0,
-                           key=f"cd-lt-s-{cd_ver}")
-        if r3.button("Lưu quy tắc lưu trữ", type="primary", key="cd-save-5"):
-            cd_luu({("luu_tru", "giu_moi_ban_ngay"): (lt.get("giu_moi_ban_ngay"), int(giu)),
-                    ("luu_tru", "sau_do"): (lt.get("sau_do"), sau)}, [], "luu-tru")
-        n_xoa = len(store.prune_plan({"giu_moi_ban_ngay": int(giu), "sau_do": sau}))
-        st.caption(f"Theo quy tắc đang chọn, lần dọn tới sẽ xoá **{n_xoa}** bản quét" +
-                   (" (xem trước ở Quét & lịch sử › Dọn theo quy tắc lưu trữ)." if n_xoa else "."))
-        c1, _ = st.columns([1, 3])
-        if c1.button("Mở thư mục báo cáo", width="stretch"):
+        with st.container(border=True, key="card-cd-win-task"):
+            st.markdown("#### 1. Giờ chạy tự động chung trên máy tính (Windows Task Scheduler)")
+            if info:
+                st.success(f"Đã cài lịch Windows · trạng thái **{info.get('trang_thai')}** · lần chạy trước: **{fmt_time(info.get('lan_truoc')) or '–'}** · "
+                           f"lần tiếp theo: **{fmt_time(info.get('lan_sau')) or '–'}**")
+            else:
+                st.info("Chưa cài lịch tự động trên Windows (bấm nút **Cài lịch tự động** bên dưới để công cụ tự động kiểm tra các dự án mỗi sáng).")
+            from datetime import time as dtime
+            l0, l1, l2, l3 = st.columns([1.1, 1.2, 1.1, 1.1], vertical_alignment="bottom")
+            hh, mm = (int(x) for x in gio_cu.split(":"))
+            gio = l0.time_input("Giờ chạy mỗi ngày", dtime(hh, mm), step=900, key="cd-gio")
+            ps1 = str(Path(__file__).with_name("lich-tu-dong.ps1"))
+            if l1.button("Cài lịch tự động" if not info else "Cài lại lịch (đổi giờ)", type="primary" if not info else "secondary",
+                         width="stretch"):
+                out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "cai",
+                                      gio.strftime("%H:%M")],
+                                     capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                task_info.clear()
+                (st.success if out.returncode == 0 else st.error)((out.stdout + out.stderr).strip()[-600:])
+            if info and l2.button("Gỡ lịch Windows", width="stretch"):
+                out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "go"],
+                                     capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                task_info.clear()
+                st.info(out.stdout.strip())
+            if l3.button("Mở nhật ký chạy", width="stretch"):
+                d = tu_dong.DATA_DIR / "nhat-ky"
+                d.mkdir(parents=True, exist_ok=True)
+                os.startfile(d)
+
+        lich_cfg = tu_dong.get_lich_config(cfg)
+        raw_lich_old = cfg.get("lich_tu_dong") or {}
+        with st.container(border=True, key="card-cd-lich-proj"):
+            st.markdown(f"#### 2. Lịch quét & Báo cáo định kỳ riêng của: {_cd_ten} (`{ACTIVE_HOST}`)")
+            che_do_keys = list(tu_dong.CHE_DO_LICH)
+            cur_cd_idx = che_do_keys.index(lich_cfg["che_do"]) if lich_cfg["che_do"] in che_do_keys else 0
+            sel_che_do = st.radio(
+                "Chế độ vận hành tự động của dự án này",
+                che_do_keys,
+                index=cur_cd_idx,
+                format_func=tu_dong.CHE_DO_LICH.get,
+                key=f"cd-lich-chedo-{cd_ver}",
+            )
+
+            new_lich_dict = dict(lich_cfg)
+            new_lich_dict["che_do"] = sel_che_do
+
+            if sel_che_do == "tat":
+                st.info(
+                    f"Dự án **{_cd_ten}** sẽ ở chế độ **Thủ công 100%**: Khi lịch Windows chạy mỗi sáng, công cụ sẽ bỏ qua dự án này "
+                    "(không tự quét trang, không tự tạo báo cáo định kỳ). Bạn vẫn có thể bấm quét website, đồng bộ Google và xuất báo cáo bất kỳ lúc nào."
+                )
+            elif sel_che_do == "mac_dinh":
+                st.caption(
+                    "**Lịch mặc định đang áp dụng:** Quét toàn site + Đồng bộ Search Console & GA4 + Kiểm tra URL mới mỗi sáng · "
+                    "Đầu tuần thêm Phân tích GSC 28 ngày, Kiểm tra Index toàn site & Đo tốc độ trang chính · "
+                    "Tự động tạo Báo cáo Ngày, Báo cáo Tuần (chốt sáng Thứ Tư khi đủ số GSC), Báo cáo Tháng & Kiểm toán GEO (từ ngày 3 hằng tháng)."
+                )
+            else:
+                st.markdown("**A. Tần suất & Phạm vi Quét Website tự động**")
+                q_c1, q_c2, q_c3 = st.columns([1.6, 1.8, 2.0])
+                ts_keys = list(tu_dong.TAN_SUAT_QUET)
+                cur_ts = lich_cfg["tan_suat_quet"] if lich_cfg["tan_suat_quet"] in ts_keys else "hang_ngay"
+                sel_ts = q_c1.selectbox(
+                    "Tần suất quét website",
+                    ts_keys,
+                    index=ts_keys.index(cur_ts),
+                    format_func=tu_dong.TAN_SUAT_QUET.get,
+                    key=f"cd-lich-ts-{cd_ver}",
+                )
+                new_lich_dict["tan_suat_quet"] = sel_ts
+
+                if sel_ts == "hang_tuan":
+                    cur_w0 = lich_cfg["thu_quet"][0] if lich_cfg["thu_quet"] else 0
+                    sel_w0 = q_c2.selectbox(
+                        "Thứ quét trong tuần",
+                        list(tu_dong.THU_TRONG_TUAN),
+                        index=list(tu_dong.THU_TRONG_TUAN).index(cur_w0) if cur_w0 in tu_dong.THU_TRONG_TUAN else 0,
+                        format_func=tu_dong.THU_TRONG_TUAN.get,
+                        key=f"cd-lich-thu1-{cd_ver}",
+                    )
+                    new_lich_dict["thu_quet"] = [int(sel_w0)]
+                elif sel_ts == "cac_thu":
+                    sel_w_multi = q_c2.multiselect(
+                        "Chọn các thứ quét trong tuần",
+                        list(tu_dong.THU_TRONG_TUAN),
+                        default=[x for x in lich_cfg["thu_quet"] if x in tu_dong.THU_TRONG_TUAN] or [0],
+                        format_func=tu_dong.THU_TRONG_TUAN.get,
+                        key=f"cd-lich-thun-{cd_ver}",
+                    )
+                    new_lich_dict["thu_quet"] = sorted(int(x) for x in (sel_w_multi or [0]))
+                elif sel_ts == "hang_thang":
+                    sel_dom_q = q_c2.number_input(
+                        "Ngày quét trong tháng (1–28)",
+                        min_value=1, max_value=28, value=int(lich_cfg["ngay_quet_thang"]),
+                        key=f"cd-lich-ngayq-{cd_ver}",
+                    )
+                    new_lich_dict["ngay_quet_thang"] = int(sel_dom_q)
+                else:
+                    q_c2.caption("Quét đều đặn mỗi sáng." if sel_ts == "hang_ngay" else "Đã tắt tự động quét HTML (vẫn có thể đồng bộ GSC/GA4 bên dưới).")
+
+                pv_keys = list(tu_dong.PHAM_VI_QUET_TU_DONG)
+                cur_pv = lich_cfg["pham_vi_quet"] if lich_cfg["pham_vi_quet"] in pv_keys else "day_du"
+                sel_pv = q_c3.selectbox(
+                    "Phạm vi mỗi lần quét tự động",
+                    pv_keys,
+                    index=pv_keys.index(cur_pv),
+                    format_func=tu_dong.PHAM_VI_QUET_TU_DONG.get,
+                    disabled=(sel_ts == "tat"),
+                    key=f"cd-lich-pv-{cd_ver}",
+                )
+                new_lich_dict["pham_vi_quet"] = sel_pv
+
+                st.markdown("**B. Các hạng mục Đồng bộ Google, Kiểm tra Index & Đo tốc độ (CWV)**")
+                hm1, hm2, hm3 = st.columns(3)
+                new_lich_dict["dong_bo_google"] = hm1.toggle(
+                    "Đồng bộ Search Console + GA4 hằng ngày",
+                    value=bool(lich_cfg["dong_bo_google"]),
+                    key=f"cd-lich-dbgg-{cd_ver}",
+                )
+                new_lich_dict["kiem_index_url_moi"] = hm1.toggle(
+                    "Kiểm tra Index URL mới trong Sitemap",
+                    value=bool(lich_cfg["kiem_index_url_moi"]),
+                    key=f"cd-lich-urlmoi-{cd_ver}",
+                )
+                new_lich_dict["phan_tich_google_tuan"] = hm2.toggle(
+                    "Phân tích GSC + GA4 (28 ngày) & xuất Excel mỗi tuần",
+                    value=bool(lich_cfg["phan_tich_google_tuan"]),
+                    key=f"cd-lich-ggtuan-{cd_ver}",
+                )
+                new_lich_dict["kiem_index_tuan"] = hm2.toggle(
+                    "Kiểm tra Index toàn bộ URL mỗi tuần",
+                    value=bool(lich_cfg["kiem_index_tuan"]),
+                    key=f"cd-lich-idxtuan-{cd_ver}",
+                )
+                new_lich_dict["do_cwv_tuan"] = hm3.toggle(
+                    "Đo tốc độ (CWV) trang chính mỗi tuần (+ trang mới)",
+                    value=bool(lich_cfg["do_cwv_tuan"]),
+                    key=f"cd-lich-cwvtuan-{cd_ver}",
+                )
+                new_lich_dict["do_cwv_thang"] = hm3.toggle(
+                    "Đo tốc độ (CWV) toàn bộ trang mỗi tháng",
+                    value=bool(lich_cfg["do_cwv_thang"]),
+                    key=f"cd-lich-cwvthang-{cd_ver}",
+                )
+
+                st.markdown("**C. Tạo Báo cáo định kỳ & Gửi thông báo tự động**")
+                bc1, bc2, bc3 = st.columns(3)
+                with bc1:
+                    new_lich_dict["bao_cao_ngay"] = st.toggle(
+                        "Tự động tạo Báo cáo Ngày",
+                        value=bool(lich_cfg["bao_cao_ngay"]),
+                        key=f"cd-lich-bcngay-{cd_ver}",
+                        help="Tạo báo cáo ngày sau mỗi ngày có bản quét toàn site (giữ 90 ngày).",
+                    )
+                    new_lich_dict["gui_thong_bao"] = st.toggle(
+                        "Gửi Email / Telegram sau khi chạy xong",
+                        value=bool(lich_cfg["gui_thong_bao"]),
+                        key=f"cd-lich-guitb-{cd_ver}",
+                        help="Áp dụng khi đã bật Email hoặc Telegram ở tab 'Thông báo Email / Telegram'.",
+                    )
+                with bc2:
+                    new_lich_dict["bao_cao_tuan"] = st.toggle(
+                        "Tự động tạo & chốt Báo cáo Tuần",
+                        value=bool(lich_cfg["bao_cao_tuan"]),
+                        key=f"cd-lich-bctuan-{cd_ver}",
+                    )
+                    cur_thu_bct = int(lich_cfg.get("thu_bao_cao_tuan", 2))
+                    new_lich_dict["thu_bao_cao_tuan"] = int(st.selectbox(
+                        "Thứ tạo / chốt Báo cáo Tuần",
+                        list(tu_dong.THU_TRONG_TUAN),
+                        index=list(tu_dong.THU_TRONG_TUAN).index(cur_thu_bct) if cur_thu_bct in tu_dong.THU_TRONG_TUAN else 2,
+                        format_func=lambda k: f"{tu_dong.THU_TRONG_TUAN[k]}" + (" (Khuyên dùng – đủ số GSC cả tuần)" if k == 2 else ""),
+                        disabled=not new_lich_dict["bao_cao_tuan"],
+                        key=f"cd-lich-thubct-{cd_ver}",
+                    ))
+                with bc3:
+                    new_lich_dict["bao_cao_thang"] = st.toggle(
+                        "Tự động tạo Báo cáo Tháng & GEO",
+                        value=bool(lich_cfg["bao_cao_thang"]),
+                        key=f"cd-lich-bcthang-{cd_ver}",
+                    )
+                    new_lich_dict["ngay_bao_cao_thang"] = int(st.number_input(
+                        "Ngày tạo Báo cáo Tháng (1–28)",
+                        min_value=1, max_value=28, value=int(lich_cfg.get("ngay_bao_cao_thang", 3)),
+                        disabled=not new_lich_dict["bao_cao_thang"],
+                        key=f"cd-lich-ngaybcth-{cd_ver}",
+                        help="Mặc định ngày 3 hằng tháng (khi Search Console đã trả đủ số liệu tới ngày cuối cùng của tháng trước).",
+                    ))
+
+            preview_cfg = dict(cfg)
+            preview_cfg["lich_tu_dong"] = new_lich_dict
+            due_preview = [tu_dong.TEN.get(j, j) for j in tu_dong.due_jobs(cfg=preview_cfg)]
+            st.caption(
+                f"**Tóm tắt lịch của {_cd_ten}:** {tu_dong.mo_ta_lich(preview_cfg)}  \n"
+                + ("**Việc đến hạn ở lần chạy tới:** " + ", ".join(due_preview) if due_preview else "**Việc đến hạn ở lần chạy tới:** Không có việc tự động (hoặc đã xong trong kỳ).")
+            )
+
+        with st.container(border=True, key="card-cd-luu-tru"):
+            st.markdown("#### 3. Lưu trữ bản quét cũ của dự án này")
+            lt = cfg.get("luu_tru") or {}
+            SAU = {"tuan": "Mỗi tuần giữ 1 bản", "thang": "Mỗi tháng giữ 1 bản", "tat_ca": "Không xoá bản nào"}
+            r1, r2 = st.columns(2)
+            giu = r1.number_input("Giữ mọi bản trong (ngày)", 7, 365, int(lt.get("giu_moi_ban_ngay", 30)), key=f"cd-lt-n-{cd_ver}")
+            sau = r2.selectbox("Cũ hơn thì", list(SAU), format_func=SAU.get,
+                               index=list(SAU).index(lt.get("sau_do", "tuan")) if lt.get("sau_do") in SAU else 0,
+                               key=f"cd-lt-s-{cd_ver}")
+            n_xoa = len(store.prune_plan({"giu_moi_ban_ngay": int(giu), "sau_do": sau}))
+            st.caption(f"Theo quy tắc đang chọn, lần dọn tới sẽ xoá **{n_xoa}** bản quét" +
+                       (" (xem trước ở Quét & lịch sử › Dọn theo quy tắc lưu trữ)." if n_xoa else "."))
+
+        b_l1, b_l2 = st.columns([1.8, 1.6])
+        if b_l1.button("Lưu lịch chạy & quy tắc lưu trữ", type="primary", width="stretch", key="cd-save-5"):
+            if sel_che_do in ("mac_dinh", "tat"):
+                lich_to_save = {"che_do": sel_che_do}
+            else:
+                lich_to_save = {
+                    "che_do": "tuy_chinh",
+                    "tan_suat_quet": new_lich_dict["tan_suat_quet"],
+                    "thu_quet": list(new_lich_dict["thu_quet"]),
+                    "ngay_quet_thang": int(new_lich_dict["ngay_quet_thang"]),
+                    "pham_vi_quet": new_lich_dict["pham_vi_quet"],
+                    "dong_bo_google": bool(new_lich_dict["dong_bo_google"]),
+                    "kiem_index_url_moi": bool(new_lich_dict["kiem_index_url_moi"]),
+                    "phan_tich_google_tuan": bool(new_lich_dict["phan_tich_google_tuan"]),
+                    "kiem_index_tuan": bool(new_lich_dict["kiem_index_tuan"]),
+                    "do_cwv_tuan": bool(new_lich_dict["do_cwv_tuan"]),
+                    "do_cwv_thang": bool(new_lich_dict["do_cwv_thang"]),
+                    "bao_cao_ngay": bool(new_lich_dict["bao_cao_ngay"]),
+                    "bao_cao_tuan": bool(new_lich_dict["bao_cao_tuan"]),
+                    "thu_bao_cao_tuan": int(new_lich_dict["thu_bao_cao_tuan"]),
+                    "bao_cao_thang": bool(new_lich_dict["bao_cao_thang"]),
+                    "ngay_bao_cao_thang": int(new_lich_dict["ngay_bao_cao_thang"]),
+                    "gui_thong_bao": bool(new_lich_dict["gui_thong_bao"]),
+                }
+            ch_lt = {
+                ("luu_tru", "giu_moi_ban_ngay"): (lt.get("giu_moi_ban_ngay"), int(giu)),
+                ("luu_tru", "sau_do"): (lt.get("sau_do"), sau),
+                ("lich_tu_dong",): (raw_lich_old, lich_to_save),
+            }
+            if sel_che_do == "tuy_chinh":
+                ch_lt[("cwv", "do_toan_bo_hang_thang")] = (cwv_cfg.get("do_toan_bo_hang_thang", True), bool(new_lich_dict["do_cwv_thang"]))
+            _reg_l = du_an._read_registry()
+            if _reg_l.get("danh_sach") and (cur_p_l := du_an.dang_chon()):
+                for _it in _reg_l["danh_sach"]:
+                    if _it.get("ma") == cur_p_l["ma"]:
+                        _it["che_do_lich"] = sel_che_do
+                du_an._write_registry(_reg_l)
+            cd_luu(ch_lt, [], "lich-luu-tru")
+        if b_l2.button("Mở thư mục báo cáo Excel", width="stretch"):
             REPORT_DIR.mkdir(parents=True, exist_ok=True)
             os.startfile(REPORT_DIR)
 
@@ -7740,7 +7981,8 @@ else:
             st.caption("Chưa có bản sao lưu nào – bản đầu tiên được tạo ở lần bấm Lưu đầu tiên.")
         else:
             LD = {"trang-theo-doi": "Trang theo dõi", "quy-tac": "Quy tắc nội dung", "nguong-google": "Ngưỡng & Google",
-                  "quet-toc-do": "Quét & tốc độ", "luu-tru": "Lưu trữ", "thong-bao": "Thông báo Email / Telegram",
+                  "quet-toc-do": "Quét & tốc độ", "luu-tru": "Lưu trữ", "lich-luu-tru": "Lịch & lưu trữ",
+                  "thong-bao": "Thông báo Email / Telegram",
                   "them-quy-tac-nhanh": "Thêm quy tắc nhanh", "truoc-khoi-phuc": "Trước khi khôi phục"}
             opts = {p.name: p for p in ds}
 

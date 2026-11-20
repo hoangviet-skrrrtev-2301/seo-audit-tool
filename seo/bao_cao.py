@@ -614,56 +614,82 @@ def _ky_can_cap_nhat_lai(loai, today):
     return sorted(out)
 
 
-def cap_nhat(today=None, log=print):
+def cap_nhat(today=None, log=print, cfg=None, tu_dong_chay=False):
     """Gọi sau mỗi lần chạy tự động (và nút "Cập nhật báo cáo"): tạo báo cáo hôm nay, kiểm tra & ghi đè các báo cáo
     ngày / tuần / tháng đang cập nhật ('tam_tinh') khi dữ liệu GA4/GSC đã về đủ (không tạo bản mới), tạo bù lần đầu,
-    dọn báo cáo ngày quá 90 ngày. → danh sách việc đã làm."""
+    dọn báo cáo ngày quá 90 ngày. → danh sách việc đã làm.
+    Khi `tu_dong_chay=True`: tôn trọng cấu hình bật/tắt từng loại báo cáo và thứ/ngày tạo báo cáo trong `lich_tu_dong`."""
+    from . import tu_dong
     from .google_sync import data_bounds
     today = today or date.today()
-    cfg = load_config()
+    cfg = cfg if isinstance(cfg, dict) else load_config()
+    lich = tu_dong.get_lich_config(cfg)
+    if tu_dong_chay and lich["che_do"] == "tat":
+        return []
+    do_ngay = True if not tu_dong_chay else bool(lich.get("bao_cao_ngay", True))
+    do_tuan = True if not tu_dong_chay else bool(lich.get("bao_cao_tuan", True))
+    do_thang = True if not tu_dong_chay else bool(lich.get("bao_cao_thang", True))
+    is_custom_auto = bool(tu_dong_chay and lich["che_do"] == "tuy_chinh")
+
     first, last = data_bounds()
     done = []
     lan_dau = not danh_sach()
     # ngày: hôm nay + các ngày gần đây còn đang cập nhật dữ liệu GA4/GSC (ghi đè tại chỗ, không tạo bản mới)
-    if lan_dau:
-        cut = str(today - timedelta(days=GIU_BAO_CAO_NGAY))
-        days = sorted({date.fromisoformat(r["started"][:10]) for r in _runs_full() if r["started"][:10] >= cut})
-    else:
-        days = sorted({today, *_ky_can_cap_nhat_lai("ngay", today)})
-    for dd in days:
-        if tao_ngay(dd, cfg):
-            st_d = _co("ngay", dd)
-            done.append(f"ngày {dd:%d/%m}" + (" (đang cập nhật)" if st_d == "tam_tinh" else ""))
+    if do_ngay:
+        if lan_dau:
+            cut = str(today - timedelta(days=GIU_BAO_CAO_NGAY))
+            days = sorted({date.fromisoformat(r["started"][:10]) for r in _runs_full() if r["started"][:10] >= cut})
+        else:
+            days = sorted({today, *_ky_can_cap_nhat_lai("ngay", today)})
+        for dd in days:
+            if tao_ngay(dd, cfg):
+                st_d = _co("ngay", dd)
+                done.append(f"ngày {dd:%d/%m}" + (" (đang cập nhật)" if st_d == "tam_tinh" else ""))
     # tuần: tuần đã trọn gần nhất + mọi tuần còn 'tam_tinh' (+ bù lần đầu)
-    tuan_nay, _ = tuan_cua(today)
-    w_set = {tuan_nay - timedelta(days=7 * i) for i in range(1, (TUAN_BU if lan_dau else 1) + 1)}
-    w_set |= set(_ky_can_cap_nhat_lai("tuan", today))
-    for a in sorted(w_set, reverse=True):
-        if first and a + timedelta(days=6) < first:
-            continue
-        if _co("tuan", a) != "da_chot":
-            st_, _ = tao_ky("tuan", a, cfg, last, bo_qua_rong=lan_dau)
-            if st_ is None:
+    if do_tuan:
+        tuan_nay, _ = tuan_cua(today)
+        thu_bc_tuan = int(lich.get("thu_bao_cao_tuan", 2) or 0)
+        if is_custom_auto and not lan_dau and today.weekday() < thu_bc_tuan:
+            # Chờ tới đúng thứ chỉ định trong tuần mới khởi tạo báo cáo tuần vừa qua (vẫn cập nhật các tuần cũ đang tam_tinh)
+            w_set = set(_ky_can_cap_nhat_lai("tuan", today))
+            prev_2w = tuan_nay - timedelta(days=14)
+            if _co("tuan", prev_2w) is None:
+                w_set.add(prev_2w)
+        else:
+            w_set = {tuan_nay - timedelta(days=7 * i) for i in range(1, (TUAN_BU if lan_dau else 1) + 1)}
+            w_set |= set(_ky_can_cap_nhat_lai("tuan", today))
+        for a in sorted(w_set, reverse=True):
+            if first and a + timedelta(days=6) < first:
                 continue
-            done.append(f"tuần {a:%d/%m}" + (" (tạm tính)" if st_ == "tam_tinh" else ""))
-    # tháng: tháng vừa trọn (tạo ngay từ đầu tháng, cập nhật ghi đè mỗi sáng tới khi đủ 30/31 ngày) + mọi tháng còn 'tam_tinh'
-    m_a, _ = thang_cua(thang_cua(today)[0] - timedelta(days=1))          # tháng trước
-    m_set = {m_a, *_ky_can_cap_nhat_lai("thang", today)} if (today.day >= 1 or lan_dau) else set(_ky_can_cap_nhat_lai("thang", today))
-    if lan_dau and first:
-        x = m_a
-        while True:
-            x, _ = thang_cua(x - timedelta(days=1))
-            if thang_cua(x)[1] < first:
-                break
-            m_set.add(x)
-    for a in sorted(m_set, reverse=True):
-        if first and thang_cua(a)[1] < first:
-            continue
-        if _co("thang", a) != "da_chot":
-            st_, _ = tao_ky("thang", a, cfg, last, bo_qua_rong=lan_dau)
-            if st_ is None:
+            if _co("tuan", a) != "da_chot":
+                st_, _ = tao_ky("tuan", a, cfg, last, bo_qua_rong=lan_dau)
+                if st_ is None:
+                    continue
+                done.append(f"tuần {a:%d/%m}" + (" (tạm tính)" if st_ == "tam_tinh" else ""))
+    # tháng: tháng vừa trọn + mọi tháng còn 'tam_tinh'
+    if do_thang:
+        m_a, _ = thang_cua(thang_cua(today)[0] - timedelta(days=1))          # tháng trước
+        ngay_bc_thang = int(lich.get("ngay_bao_cao_thang", 3) or 1) if is_custom_auto else 1
+        m_set = (
+            {m_a, *_ky_can_cap_nhat_lai("thang", today)}
+            if (today.day >= ngay_bc_thang or lan_dau)
+            else set(_ky_can_cap_nhat_lai("thang", today))
+        )
+        if lan_dau and first:
+            x = m_a
+            while True:
+                x, _ = thang_cua(x - timedelta(days=1))
+                if thang_cua(x)[1] < first:
+                    break
+                m_set.add(x)
+        for a in sorted(m_set, reverse=True):
+            if first and thang_cua(a)[1] < first:
                 continue
-            done.append(f"tháng {a:%m/%Y}" + (" (tạm tính)" if st_ == "tam_tinh" else ""))
+            if _co("thang", a) != "da_chot":
+                st_, _ = tao_ky("thang", a, cfg, last, bo_qua_rong=lan_dau)
+                if st_ is None:
+                    continue
+                done.append(f"tháng {a:%m/%Y}" + (" (tạm tính)" if st_ == "tam_tinh" else ""))
     n = don_bao_cao_ngay(today)
     if n:
         done.append(f"dọn {n} báo cáo ngày quá {GIU_BAO_CAO_NGAY} ngày")

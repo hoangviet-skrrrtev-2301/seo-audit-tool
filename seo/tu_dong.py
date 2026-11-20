@@ -1,11 +1,14 @@
 """Chạy tự động theo lịch (Windows Task Scheduler gọi `seo.py tu-dong` mỗi sáng).
 
-Mỗi lần chạy:
-  - hằng ngày : quét toàn site (so lần trước) + kiểm tra index URL mới trong sitemap (seo/url_moi.py)
-  - mỗi tuần  : lần chạy đầu tiên của tuần → thêm Search Console 28 ngày + kiểm tra index + đo tốc độ
-  - mỗi tháng : từ ngày 3, nếu chưa có báo cáo tháng trước → báo cáo tháng (Excel)
-                lần chạy đầu tiên của tháng → đo tốc độ TOÀN BỘ trang index được (~30–60 phút, chạy ẩn)
-Việc tuần / tháng tính theo lần chạy THÀNH CÔNG gần nhất (lưu trong du-lieu/tu-dong.json), nên máy tắt hôm thứ Hai
+Hỗ trợ cấu hình lịch chạy & báo cáo định kỳ độc lập cho từng Dự án Website (mục `lich_tu_dong` trong `cau-hinh.yaml`):
+  - `mac_dinh`  : Đầy đủ hằng ngày (quét toàn site + index URL mới + đồng bộ GSC/GA4 mỗi sáng; đầu tuần phân tích
+                  GSC 28 ngày + kiểm tra index + đo tốc độ; từ ngày 3 báo cáo tháng + GEO; đầu tháng đo tốc độ toàn site).
+  - `tuy_chinh` : Tuỳ chỉnh chi tiết tần suất quét (hằng ngày / hằng tuần theo thứ / các thứ chỉ định / hằng tháng / tắt),
+                  phạm vi quét (đầy đủ / nhanh cấu trúc bỏ ảnh & link ngoài / chỉ trang chính), bật/tắt từng việc
+                  (đồng bộ Google, kiểm tra Index, đo CWV) và chọn ngày tạo Báo cáo Ngày / Tuần / Tháng.
+  - `tat`       : Thủ công 100% (chỉ quét & tạo báo cáo khi người dùng chủ động bấm tay – bỏ qua khi lịch sáng chạy).
+
+Việc tuần / tháng tính theo lần chạy THÀNH CÔNG gần nhất (lưu trong du-lieu/tu-dong.json của từng dự án), nên máy tắt
 thì lần bật máy sau vẫn chạy bù. Kết quả từng lần ghi vào du-lieu/tu-dong.jsonl (giao diện đọc file này).
 """
 import json
@@ -19,10 +22,219 @@ from .core import BusyError, compare_with_previous, google_index, google_search,
 
 STATE = DATA_DIR / "tu-dong.json"
 LOG = DATA_DIR / "tu-dong.jsonl"
-TEN = {"dong_bo": "Lấy số liệu Search Console + GA4", "quet": "Quét website", "url_moi": "Index URL mới (Google)",
-       "google": "Phân tích Search Console + GA4 (28 ngày)", "index": "Kiểm tra index mọi URL (Google)",
-       "cwv": "Đo tốc độ trang chính (PageSpeed)", "cwv_moi": "Đo tốc độ trang mới phát hiện (PageSpeed)",
-       "cwv_all": "Đo tốc độ toàn bộ trang (PageSpeed)", "thang": "Báo cáo tháng (Excel)"}
+TEN = {
+    "dong_bo": "Lấy số liệu Search Console + GA4",
+    "quet": "Quét website",
+    "url_moi": "Index URL mới (Google)",
+    "google": "Phân tích Search Console + GA4 (28 ngày)",
+    "index": "Kiểm tra index mọi URL (Google)",
+    "cwv": "Đo tốc độ trang chính (PageSpeed)",
+    "cwv_moi": "Đo tốc độ trang mới phát hiện (PageSpeed)",
+    "cwv_all": "Đo tốc độ toàn bộ trang (PageSpeed)",
+    "thang": "Báo cáo tháng (Excel)",
+    "bao_cao": "Cập nhật báo cáo định kỳ",
+}
+
+CHE_DO_LICH = {
+    "mac_dinh": "Đầy đủ hằng ngày (Quét site, đồng bộ Google & báo cáo tự động)",
+    "tuy_chinh": "Tuỳ chỉnh chi tiết (Chọn tần suất quét, hạng mục & ngày báo cáo)",
+    "tat": "Thủ công 100% (Chỉ chạy khi bấm tay – bỏ qua khi lịch sáng chạy)",
+}
+
+CHE_DO_LICH_NGAN = {
+    "mac_dinh": "🟢 Tự động hằng ngày",
+    "tuy_chinh": "🔵 Lịch tuỳ chỉnh",
+    "tat": "⚪ Chỉ chạy thủ công",
+}
+
+TAN_SUAT_QUET = {
+    "hang_ngay": "Hằng ngày (mỗi sáng)",
+    "hang_tuan": "Hằng tuần (1 lần/tuần vào thứ chỉ định)",
+    "cac_thu": "Các thứ chỉ định trong tuần",
+    "hang_thang": "Hằng tháng (1 lần/tháng từ ngày chỉ định)",
+    "tat": "Tắt tự động quét website",
+}
+
+PHAM_VI_QUET_TU_DONG = {
+    "day_du": "Đầy đủ tất cả hạng mục (HTML, Ảnh, CSS/JS, Link ngoài)",
+    "nhanh_cau_truc": "Nhanh cấu trúc & nội dung (bỏ Ảnh & Link ngoài)",
+    "trang_chinh": "Chỉ quét nhanh các Trang chính",
+}
+
+THU_TRONG_TUAN = {
+    0: "Thứ Hai",
+    1: "Thứ Ba",
+    2: "Thứ Tư",
+    3: "Thứ Năm",
+    4: "Thứ Sáu",
+    5: "Thứ Bảy",
+    6: "Chủ nhật",
+}
+
+THU_NGAN = {0: "T2", 1: "T3", 2: "T4", 3: "T5", 4: "T6", 5: "T7", 6: "CN"}
+
+MAC_DINH_LICH = {
+    "che_do": "mac_dinh",
+    "tan_suat_quet": "hang_ngay",
+    "thu_quet": [0],
+    "ngay_quet_thang": 1,
+    "pham_vi_quet": "day_du",
+    "dong_bo_google": True,
+    "kiem_index_url_moi": True,
+    "phan_tich_google_tuan": True,
+    "kiem_index_tuan": True,
+    "do_cwv_tuan": True,
+    "do_cwv_thang": True,
+    "bao_cao_ngay": True,
+    "bao_cao_tuan": True,
+    "thu_bao_cao_tuan": 2,
+    "bao_cao_thang": True,
+    "ngay_bao_cao_thang": 3,
+    "gui_thong_bao": True,
+}
+
+
+def get_lich_config(cfg=None) -> dict:
+    """Đọc và chuẩn hoá cấu hình `lich_tu_dong` của dự án (tương thích ngược 100% khi file cấu hình chưa có mục này)."""
+    cfg = cfg if isinstance(cfg, dict) else load_config()
+    raw = cfg.get("lich_tu_dong")
+    if isinstance(raw, str):
+        raw = {"che_do": raw.strip().lower()}
+    elif not isinstance(raw, dict):
+        raw = {}
+
+    out = dict(MAC_DINH_LICH)
+    out["do_cwv_thang"] = bool((cfg.get("cwv") or {}).get("do_toan_bo_hang_thang", True))
+    for k, default_val in MAC_DINH_LICH.items():
+        if k in raw and raw[k] is not None:
+            if isinstance(default_val, bool):
+                out[k] = bool(raw[k])
+            elif isinstance(default_val, int):
+                try:
+                    out[k] = int(raw[k])
+                except (TypeError, ValueError):
+                    out[k] = default_val
+            else:
+                out[k] = raw[k]
+
+    che_do = str(out.get("che_do") or "mac_dinh").strip().lower()
+    if che_do not in CHE_DO_LICH:
+        che_do = "mac_dinh"
+    out["che_do"] = che_do
+
+    ts = str(out.get("tan_suat_quet") or "hang_ngay").strip().lower()
+    if ts not in TAN_SUAT_QUET:
+        ts = "hang_ngay"
+    out["tan_suat_quet"] = ts
+
+    pv = str(out.get("pham_vi_quet") or "day_du").strip().lower()
+    if pv not in PHAM_VI_QUET_TU_DONG:
+        pv = "day_du"
+    out["pham_vi_quet"] = pv
+
+    raw_thu = out.get("thu_quet")
+    if isinstance(raw_thu, int):
+        thu_list = [raw_thu]
+    elif isinstance(raw_thu, (list, tuple)):
+        thu_list = []
+        for x in raw_thu:
+            try:
+                v = int(x)
+                if 0 <= v <= 6 and v not in thu_list:
+                    thu_list.append(v)
+            except (TypeError, ValueError):
+                pass
+    else:
+        thu_list = [0]
+    out["thu_quet"] = sorted(thu_list) if thu_list else [0]
+    out["ngay_quet_thang"] = max(1, min(28, int(out.get("ngay_quet_thang") or 1)))
+    out["thu_bao_cao_tuan"] = max(0, min(6, int(out.get("thu_bao_cao_tuan") if out.get("thu_bao_cao_tuan") is not None else 2)))
+    out["ngay_bao_cao_thang"] = max(1, min(28, int(out.get("ngay_bao_cao_thang") or 3)))
+
+    if che_do == "mac_dinh":
+        out.update(
+            tan_suat_quet="hang_ngay",
+            pham_vi_quet="day_du",
+            dong_bo_google=True,
+            kiem_index_url_moi=True,
+            phan_tich_google_tuan=True,
+            kiem_index_tuan=True,
+            do_cwv_tuan=True,
+            do_cwv_thang=bool((cfg.get("cwv") or {}).get("do_toan_bo_hang_thang", True)),
+            bao_cao_ngay=True,
+            bao_cao_tuan=True,
+            thu_bao_cao_tuan=2,
+            bao_cao_thang=True,
+            ngay_bao_cao_thang=3,
+            gui_thong_bao=True,
+        )
+    return out
+
+
+def nhan_lich_ngan(cfg=None) -> str:
+    """Nhãn ngắn gọn hiển thị trên thẻ dự án & thanh tóm tắt."""
+    lich = get_lich_config(cfg)
+    cd = lich["che_do"]
+    if cd == "tat":
+        return CHE_DO_LICH_NGAN["tat"]
+    if cd == "mac_dinh":
+        return CHE_DO_LICH_NGAN["mac_dinh"]
+    ts = lich["tan_suat_quet"]
+    if ts == "hang_ngay":
+        q_lbl = "Quét hằng ngày"
+    elif ts == "hang_tuan":
+        q_lbl = f"Quét mỗi {THU_TRONG_TUAN.get(lich['thu_quet'][0], 'Thứ Hai')}"
+    elif ts == "cac_thu":
+        q_lbl = "Quét " + ",".join(THU_NGAN.get(t, "T2") for t in lich["thu_quet"])
+    elif ts == "hang_thang":
+        q_lbl = f"Quét ngày {lich['ngay_quet_thang']} hằng tháng"
+    else:
+        q_lbl = "Tắt quét tự động"
+    return f"🔵 Lịch tuỳ chỉnh ({q_lbl})"
+
+
+def mo_ta_lich(cfg=None) -> str:
+    """Câu mô tả chi tiết lịch chạy tự động & báo cáo định kỳ của dự án hiện tại."""
+    lich = get_lich_config(cfg)
+    cd = lich["che_do"]
+    if cd == "tat":
+        return "Thủ công 100% – chỉ quét website và tạo báo cáo khi bấm tay (bỏ qua khi lịch sáng Windows chạy)."
+    if cd == "mac_dinh":
+        return (
+            "Đầy đủ hằng ngày: Quét toàn site + Đồng bộ GSC/GA4 + Kiểm tra URL mới mỗi sáng · "
+            "Đầu tuần phân tích GSC 28 ngày, kiểm tra Index & đo tốc độ · "
+            "Báo cáo Ngày / Tuần (chốt Thứ Tư) / Tháng (ngày 3)."
+        )
+    parts = []
+    ts = lich["tan_suat_quet"]
+    pv_sfx = ""
+    if lich["pham_vi_quet"] == "nhanh_cau_truc":
+        pv_sfx = " (nhanh cấu trúc, bỏ Ảnh & Link ngoài)"
+    elif lich["pham_vi_quet"] == "trang_chinh":
+        pv_sfx = " (chỉ trang chính)"
+    if ts == "hang_ngay":
+        parts.append(f"Quét website hằng ngày{pv_sfx}")
+    elif ts == "hang_tuan":
+        parts.append(f"Quét website mỗi {THU_TRONG_TUAN.get(lich['thu_quet'][0], 'Thứ Hai')}{pv_sfx}")
+    elif ts == "cac_thu":
+        ds_t = ", ".join(THU_TRONG_TUAN.get(t, "Thứ Hai") for t in lich["thu_quet"])
+        parts.append(f"Quét website vào {ds_t}{pv_sfx}")
+    elif ts == "hang_thang":
+        parts.append(f"Quét website ngày {lich['ngay_quet_thang']} hằng tháng{pv_sfx}")
+    else:
+        parts.append("Tắt tự động quét website")
+
+    if lich["dong_bo_google"]:
+        parts.append("Đồng bộ GSC/GA4 mỗi sáng")
+    bc_parts = []
+    if lich["bao_cao_ngay"]:
+        bc_parts.append("Ngày")
+    if lich["bao_cao_tuan"]:
+        bc_parts.append(f"Tuần ({THU_TRONG_TUAN.get(lich['thu_bao_cao_tuan'], 'Thứ Tư')})")
+    if lich["bao_cao_thang"]:
+        bc_parts.append(f"Tháng (ngày {lich['ngay_bao_cao_thang']})")
+    parts.append("Báo cáo: " + (", ".join(bc_parts) if bc_parts else "Tắt tự động tạo"))
+    return " · ".join(parts)
 
 
 def _load_state():
@@ -37,18 +249,63 @@ def _prev_month(today):
     return (first - timedelta(days=1)).strftime("%Y-%m")
 
 
-def due_jobs(today=None, state=None):
-    """Việc cần chạy hôm nay → list tên việc."""
+def due_jobs(today=None, state=None, cfg=None):
+    """Việc cần chạy hôm nay theo cấu hình lịch của dự án → list tên việc."""
     today = today or date.today()
     state = _load_state() if state is None else state
-    jobs = ["quet", "url_moi", "dong_bo"]
+    cfg = cfg if isinstance(cfg, dict) else load_config()
+    lich = get_lich_config(cfg)
+    if lich["che_do"] == "tat":
+        return []
+
     week = "%d-W%02d" % today.isocalendar()[:2]
-    if state.get("tuan") != week:
-        jobs += ["google", "index", "cwv"]
-    if today.day >= 3 and state.get("thang") != _prev_month(today):
+    if lich["che_do"] == "mac_dinh":
+        jobs = ["quet", "url_moi", "dong_bo"]
+        if state.get("tuan") != week:
+            jobs += ["google", "index", "cwv"]
+        if today.day >= 3 and state.get("thang") != _prev_month(today):
+            jobs.append("thang")
+        if (cfg.get("cwv") or {}).get("do_toan_bo_hang_thang", True) and state.get("cwv_thang") != today.strftime("%Y-%m"):
+            jobs = [j for j in jobs if j != "cwv"] + ["cwv_all"]     # đo toàn bộ đã gồm trang chính
+        return jobs
+
+    # Chế độ tuỳ chỉnh chi tiết (tuy_chinh)
+    jobs = []
+    ts = lich["tan_suat_quet"]
+    should_quet = False
+    if ts == "hang_ngay":
+        should_quet = True
+    elif ts == "hang_tuan":
+        target_wd = lich["thu_quet"][0] if lich["thu_quet"] else 0
+        if today.weekday() >= target_wd and state.get("quet_tuan") != week:
+            should_quet = True
+    elif ts == "cac_thu":
+        if today.weekday() in lich["thu_quet"] and state.get("quet_ngay") != str(today):
+            should_quet = True
+    elif ts == "hang_thang":
+        if today.day >= lich["ngay_quet_thang"] and state.get("quet_thang") != today.strftime("%Y-%m"):
+            should_quet = True
+
+    if should_quet:
+        jobs.append("quet")
+    if lich["kiem_index_url_moi"]:
+        jobs.append("url_moi")
+    if lich["dong_bo_google"]:
+        jobs.append("dong_bo")
+
+    # Việc hằng tuần (tính theo từng hạng mục được bật để chạy bù nếu đầu tuần tắt máy)
+    w_done = (state.get("tuan") == week)
+    if lich["phan_tich_google_tuan"] and not (w_done or state.get("google_tuan") == week):
+        jobs.append("google")
+    if lich["kiem_index_tuan"] and not (w_done or state.get("index_tuan") == week):
+        jobs.append("index")
+    if lich["do_cwv_tuan"] and not (w_done or state.get("cwv_tuan") == week):
+        jobs.append("cwv")
+
+    if lich["bao_cao_thang"] and today.day >= lich["ngay_bao_cao_thang"] and state.get("thang") != _prev_month(today):
         jobs.append("thang")
-    if (load_config().get("cwv") or {}).get("do_toan_bo_hang_thang", True) and             state.get("cwv_thang") != today.strftime("%Y-%m"):
-        jobs = [j for j in jobs if j != "cwv"] + ["cwv_all"]     # đo toàn bộ đã gồm trang chính
+    if lich["do_cwv_thang"] and state.get("cwv_thang") != today.strftime("%Y-%m"):
+        jobs = [j for j in jobs if j != "cwv"] + ["cwv_all"]
     return jobs
 
 
@@ -65,29 +322,43 @@ def _retry_busy(fn, log, wait_min=30):
             time.sleep(120)
 
 
-def run(jobs=None, today=None, log=print):
+def run(jobs=None, today=None, log=print, cfg=None):
     """Chạy các việc đến hạn. Trả về bản ghi kết quả (đã ghi vào tu-dong.jsonl)."""
     today = today or date.today()
+    cfg = cfg if isinstance(cfg, dict) else load_config()
+    lich = get_lich_config(cfg)
     state = _load_state()
-    jobs = jobs or due_jobs(today, state)
     started = datetime.now().isoformat(timespec="seconds")
+    if jobs is None and lich["che_do"] == "tat":
+        log("Dự án đang đặt chế độ Thủ công 100% (tắt lịch tự động) → bỏ qua.")
+        return {"bat_dau": started, "ket_thuc": started, "viec": [], "bo_qua": True}
+
+    jobs = list(jobs) if jobs is not None else due_jobs(today, state, cfg=cfg)
     results = []
-    cfg = load_config()
     week = "%d-W%02d" % today.isocalendar()[:2]
     weekly_ok = True
     for job in jobs:
-        log(f"▶ {TEN[job]}")
+        log(f"▶ {TEN.get(job, job)}")
         t0 = time.time()
-        rec = {"viec": job, "ten": TEN[job]}
+        rec = {"viec": job, "ten": TEN.get(job, job)}
         try:
             if job == "quet":
-                run_id, run, issues = _retry_busy(lambda: scan("live", "full", nguon="tu_dong"), log)
+                pv_quet = lich.get("pham_vi_quet", "day_du") if lich["che_do"] == "tuy_chinh" else "day_du"
+                if pv_quet == "trang_chinh":
+                    run_id, run_data, issues = _retry_busy(lambda: scan("live", "nhanh", nguon="tu_dong"), log)
+                elif pv_quet == "nhanh_cau_truc":
+                    run_id, run_data, issues = _retry_busy(
+                        lambda: scan("live", "full", nguon="tu_dong", tuy_chon={"kiem_tra_anh": False, "kiem_tra_link_ngoai": False}),
+                        log,
+                    )
+                else:
+                    run_id, run_data, issues = _retry_busy(lambda: scan("live", "full", nguon="tu_dong"), log)
                 prev, res = compare_with_previous(run_id)
                 serious = [c for c in (res[0] if res else []) if c["muc_do"] == "nghiem_trong"]
                 rec.update(ma=f"quét #{run_id}", loi=sum(i["muc_do"] == "loi" for i in issues),
                            canh_bao=sum(i["muc_do"] == "canh_bao" for i in issues),
                            nghiem_trong=len(serious), moi=len(res[1]) if res else 0)
-                rec["tom_tat"] = (f"{len(run['pages'])} URL · 🔴 {rec['loi']} lỗi · 🟡 {rec['canh_bao']} · "
+                rec["tom_tat"] = (f"{len(run_data['pages'])} URL · 🔴 {rec['loi']} lỗi · 🟡 {rec['canh_bao']} · "
                                   f"{len(serious)} thay đổi nghiêm trọng · {rec['moi']} vấn đề mới so với #{prev}")
                 rec["chi_tiet"] = [f"{i['url']} – {i['mo_ta']}" for i in issues if i["muc_do"] == "loi"][:20] + \
                                   [f"{c['url']} – {c['loai']}" for c in serious][:20]
@@ -96,7 +367,7 @@ def run(jobs=None, today=None, log=print):
                     rec["excel"] = str(export_run(store.get_run(run_id), res[0] if res else None,
                                                   f"lần quét #{prev}" if prev else ""))
                 # Tự động phát hiện trang index được mới chưa có trong bảng CWV để đo bổ sung ngay sau khi quét
-                if "cwv_all" not in jobs and "cwv_moi" not in jobs:
+                if (lich.get("do_cwv_tuan", True) or lich.get("do_cwv_thang", True)) and "cwv_all" not in jobs and "cwv_moi" not in jobs:
                     from .core import cwv_missing_pages
                     if cwv_missing_pages("live"):
                         jobs.append("cwv_moi")
@@ -201,19 +472,54 @@ def run(jobs=None, today=None, log=print):
         log(f"  {'✓' if rec['ket_qua'] == 'ok' else '✗'} {rec.get('tom_tat') or rec.get('loi_chay')}")
         results.append(rec)
         # cập nhật trạng thái ngay sau mỗi việc (lỡ bị tắt ngang thì phần đã xong không chạy lại)
+        if job == "quet" and rec["ket_qua"] == "ok":
+            state["quet_ngay"] = str(today)
+            state["quet_tuan"] = week
+            state["quet_thang"] = today.strftime("%Y-%m")
+        if job == "google" and rec["ket_qua"] == "ok":
+            state["google_tuan"] = week
+        if job == "index" and rec["ket_qua"] == "ok":
+            state["index_tuan"] = week
+        if job in ("cwv", "cwv_all") and rec["ket_qua"] == "ok":
+            state["cwv_tuan"] = week
         if job == "thang" and rec["ket_qua"] == "ok":
             state["thang"] = _prev_month(today)
         if job == "cwv_all" and rec["ket_qua"] == "ok":
             state["cwv_thang"] = today.strftime("%Y-%m")
-        if job in ("cwv", "cwv_all") and weekly_ok and {"google", "index"} <= set(jobs):
-            state["tuan"] = week
+        if job in ("cwv", "cwv_all", "google", "index") and weekly_ok:
+            if lich["che_do"] == "mac_dinh":
+                if job in ("cwv", "cwv_all") and {"google", "index"} <= set(jobs):
+                    state["tuan"] = week
+            else:
+                w_req = []
+                if lich["phan_tich_google_tuan"]:
+                    w_req.append(state.get("google_tuan") == week)
+                if lich["kiem_index_tuan"]:
+                    w_req.append(state.get("index_tuan") == week)
+                if lich["do_cwv_tuan"]:
+                    w_req.append(state.get("cwv_tuan") == week)
+                if w_req and all(w_req):
+                    state["tuan"] = week
+        STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     # báo cáo ngày / tuần / tháng (ảnh chụp cố định – mục 📑 Báo cáo); làm TRƯỚC khi dọn bản quét để giữ bản cần dùng
+    done_bc = []
     try:
         from . import bao_cao
-        bao_cao.cap_nhat(today, log=log)
+        done_bc = bao_cao.cap_nhat(today, log=log, cfg=cfg, tu_dong_chay=True) or []
     except Exception as e:  # noqa: BLE001
         log(f"Tạo báo cáo lỗi: {e}")
+    if not results and done_bc:
+        results.append({
+            "viec": "bao_cao",
+            "ten": TEN["bao_cao"],
+            "ma": "báo cáo",
+            "ket_qua": "ok",
+            "loi": 0,
+            "canh_bao": 0,
+            "tom_tat": ", ".join(done_bc),
+            "giay": 0,
+        })
     # dọn bản quét cũ theo quy tắc trong cau-hinh.yaml (mục luu_tru)
     try:
         old = store.prune_plan(cfg.get("luu_tru"))
@@ -223,13 +529,16 @@ def run(jobs=None, today=None, log=print):
     except Exception as e:  # noqa: BLE001
         log(f"Dọn bản quét cũ lỗi: {e}")
     entry = {"bat_dau": started, "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": results}
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    try:
-        from . import thong_bao
-        thong_bao.gui_sau_tu_dong(entry, cfg=cfg, log=log)
-    except Exception as e:  # noqa: BLE001
-        log(f"Gửi thông báo tự động lỗi: {e}")
+    if results:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        if lich.get("gui_thong_bao", True):
+            try:
+                from . import thong_bao
+                thong_bao.gui_sau_tu_dong(entry, cfg=cfg, log=log)
+            except Exception as e:  # noqa: BLE001
+                log(f"Gửi thông báo tự động lỗi: {e}")
     return entry
 
 

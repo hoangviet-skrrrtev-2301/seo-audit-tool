@@ -4,16 +4,6 @@ Cập nhật gần nhất: **20/11/2026**
 
 ---
 
-## 0. Hạng mục ưu tiên cho phiên phát triển tiếp theo (Ghi chú 20/11/2026)
-
-- **Tuỳ biến linh hoạt Lịch quét tự động & Báo cáo định kỳ riêng cho từng Dự án Website (`seo/tu_dong.py`, `seo/bao_cao.py`, `seo/du_an.py`, `seo.py`, `app.py`)**:
-  - Cho phép mỗi dự án website tự chọn chế độ vận hành độc lập trong `cau-hinh.yaml` (`lich_tu_dong`):
-    + **Chỉ chạy thủ công (Tắt lịch tự động)**: Dành cho các dự án chỉ cần quét khám bệnh lúc đầu (Audit 1 lần) – không tự quét mỗi sáng và không tự sinh báo cáo định kỳ.
-    + **Tuỳ chỉnh chi tiết lịch quét & báo cáo**: Chọn tần suất quét (*Hằng ngày*, *Hằng tuần theo thứ chỉ định*, *Hằng tháng theo ngày*, hoặc *Tắt quét tự động*), bật/tắt độc lập từng tác vụ (*Đồng bộ GSC/GA4*, *Kiểm tra Index*, *Đo CWV*) và tuỳ chỉnh bật/tắt + ngày tạo/gửi của từng loại *Báo cáo Ngày / Tuần / Tháng* (thay vì cố định Thứ Tư & ngày 3 hằng tháng).
-  - Bổ sung giao diện thiết lập trực quan trong `⚙️ Cài đặt › Lịch & lưu trữ` và hộp thoại Thêm/Sửa Website, kèm nhãn trạng thái lịch trên thẻ dự án.
-
----
-
 ## 1. Trạng thái hiện tại
 
 - **Kiến trúc Đa dự án / Multi-Website (`seo/du_an.py`)**: hoạt động ổn định, tự động hiển thị màn hình chào mừng `Thiết lập Website đầu tiên` khi cài đặt trên máy mới, đồng thời cung cấp giao diện quản lý dạng thẻ trực quan tại `⚙️ Cài đặt › Dự án & Website` (thao tác trực tiếp `Mở dự án` · `Sửa` · `Gỡ` độc lập cho từng website).
@@ -26,7 +16,13 @@ Cập nhật gần nhất: **20/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Công tắc bật/tắt `"Tạm gác bản EN"`, Cô lập Cài đặt từng Website, Khởi tạo sạch Website mới & Xử lý 5 lỗi tiềm ẩn đa dự án (`19/11/2026`)**:
+1. **Tuỳ biến linh hoạt Lịch quét tự động & Tạo/Gửi Báo cáo định kỳ riêng cho từng Dự án Website (`20/11/2026`)**:
+   - **Cấu hình `lich_tu_dong:` riêng cho từng dự án trong `cau-hinh.yaml` (`seo/tu_dong.py`, `seo/bao_cao.py`, `seo/du_an.py`, `seo.py`)**:
+     + **`mac_dinh` (*Đầy đủ hằng ngày*)**: Quét toàn site, đồng bộ GSC/GA4 & kiểm tra URL mới mỗi sáng; đầu tuần phân tích GSC 28 ngày, kiểm tra Index & đo tốc độ CWV; tự động tạo Báo cáo Ngày / Tuần (chốt Thứ Tư) / Tháng (ngày 3) và gửi thông báo Email/Telegram.
+     + **`tuy_chinh` (*Tuỳ chỉnh chi tiết từng việc & tần suất*)**: Chọn tần suất quét (*Hằng ngày*, *Hằng tuần vào thứ chỉ định*, *Các thứ chỉ định trong tuần*, *Hằng tháng theo ngày 1–28*, hoặc *Tắt tự động quét*), chọn phạm vi mỗi lần quét tự động (*Đầy đủ*, *Nhanh cấu trúc bỏ Ảnh & Link ngoài*, hoặc *Chỉ trang chính*), bật/tắt độc lập từng hạng mục (*Đồng bộ GSC/GA4*, *Kiểm tra Index*, *Đo CWV tuần/tháng*) và tuỳ chọn thứ tạo Báo cáo Tuần + ngày tạo Báo cáo Tháng.
+     + **`tat` (*Thủ công 100% – chỉ chạy khi bấm tay*)**: Bỏ qua hoàn toàn khi lịch sáng Windows chạy (`due_jobs` trả `[]`, không tự quét và không tự sinh báo cáo định kỳ) — phù hợp cho các dự án chỉ cần Audit ban đầu hoặc kiểm tra theo đợt.
+   - **Giao diện cấu hình trực quan (`app.py`)**: Thiết kế mới tab `⚙️ Cài đặt › Lịch & lưu trữ` tách rõ *Giờ chạy tự động chung trên Windows* và *Lịch quét & Báo cáo định kỳ riêng của Website đang mở*; bổ sung ô chọn nhanh chế độ lịch ngay trong hộp thoại Thêm/Sửa Website và hiển thị huy hiệu trạng thái lịch trên thẻ dự án (`Dự án & Website`, `Quét & lịch sử`).
+2. **Công tắc bật/tắt `"Tạm gác bản EN"`, Cô lập Cài đặt từng Website, Khởi tạo sạch Website mới & Xử lý 5 lỗi tiềm ẩn đa dự án (`19/11/2026`)**:
    - **Công tắc hai chiều `"Tạm gác bản tiếng Anh (/en/)"` theo từng dự án (`seo/phan_loai.py`, `seo/du_an.py`, `seo/bao_cao.py`, `seo/suy_giam.py`, `seo/geo.py`, `app.py`)**: Bổ sung hàm `tam_gac_en(cfg, run)` và công tắc trực tiếp tại `⚙️ Cài đặt › Dự án & Website` + `Ngưỡng & Google` (cho phép tạm ẩn hoặc đưa đầy đủ các trang `/en/` vào `Search Console › Việc cần làm`, `Suy giảm Content Decay`, `GEO tháng`, `Báo cáo Tuần/Tháng` và `Trình ghép Báo cáo đa trang` bất kỳ lúc nào).
    - **Khởi tạo sạch 100% file `cau-hinh.yaml` khi thêm Website mới (`seo/du_an.py`)**: Khi bấm `+ Thêm Website mới` (`tao_moi` / `_ghi_cau_hinh_du_an(..., khoi_tao_moi=True)`), công cụ tự động làm sạch các trường đặc thù của dự án gốc (`trang_co_y_noindex = []`, `chuyen_huong_bat_buoc = []`, `quy_tac_noi_dung = []`, `cap_vi_en = {}`, `phan_loai_trang = []`, `schema.ten_mong_doi = {"Organization": "", "SoftwareApplication": ""}`, `google.tu_khoa_thuong_hieu = ""` nếu chưa điền) để Website mới luôn bắt đầu với bộ cài đặt trung lập, độc lập hoàn toàn.
    - **Cô lập khoá widget theo từng dự án trên toàn bộ các tab Cài đặt (`app.py`)**: Gắn mã dự án đang mở vào khoá phiên bản widget `cd_ver = f"{_cd_ma}-{cd_ver_num}"` cho tất cả các bảng và ô nhập trong `⚙️ Cài đặt` (*Trang theo dõi*, *Quy tắc nội dung*, *Ngưỡng & Google*, *Quét & tốc độ*, *Lịch & lưu trữ*, *Thông báo Email / Telegram*, *Sao lưu*) và hiển thị rõ dòng trạng thái `"Đang chỉnh cài đặt riêng của: <Tên dự án> (<Domain>)"` ngay đầu trang.

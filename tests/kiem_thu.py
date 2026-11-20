@@ -801,6 +801,87 @@ try:
             _raw_frag_fns == ["_wrapped"] and _app_src.count("@fragment_du_an") >= 7,
             "mọi @st.fragment trên giao diện đều bọc qua @fragment_du_an để cô lập dự án khi mở nhiều tab trình duyệt",
         )
+
+        # Kiểm thử Tuỳ biến Lịch quét tự động & Tạo/Gửi báo cáo định kỳ riêng cho từng Dự án Website:
+        print("\nTuỳ biến Lịch quét tự động & Báo cáo định kỳ riêng theo Dự án:")
+        from seo import tu_dong as _td_t
+
+        # 1. Chế độ 'tat' (Thủ công 100% - dự án chỉ cần Audit ban đầu)
+        _cfg_manual = copy.deepcopy(cfg)
+        _cfg_manual["lich_tu_dong"] = {"che_do": "tat"}
+        expect(
+            _td_t.due_jobs(date(2026, 11, 9), {}, cfg=_cfg_manual) == []
+            and "Chỉ chạy thủ công" in _td_t.nhan_lich_ngan(_cfg_manual)
+            and _td_t.run(today=date(2026, 11, 9), log=lambda *a: None, cfg=_cfg_manual).get("bo_qua") is True
+            and _bc_t.cap_nhat(date(2026, 11, 9), log=None, cfg=_cfg_manual, tu_dong_chay=True) == [],
+            "chế độ 'tat' (Thủ công 100%): bỏ qua hoàn toàn khi lịch sáng chạy, không tự quét và không tự sinh báo cáo",
+        )
+
+        # 2. Chế độ 'tuy_chinh' - Quét hằng tuần vào Thứ Tư (weekday=2), tắt CWV tháng, báo cáo tháng vào ngày 5
+        _cfg_weekly_wed = copy.deepcopy(cfg)
+        _cfg_weekly_wed["lich_tu_dong"] = {
+            "che_do": "tuy_chinh",
+            "tan_suat_quet": "hang_tuan",
+            "thu_quet": [2],          # Thứ Tư
+            "pham_vi_quet": "nhanh_cau_truc",
+            "dong_bo_google": True,
+            "kiem_index_url_moi": False,
+            "phan_tich_google_tuan": True,
+            "kiem_index_tuan": False,
+            "do_cwv_tuan": False,
+            "do_cwv_thang": False,
+            "bao_cao_ngay": False,
+            "bao_cao_tuan": True,
+            "thu_bao_cao_tuan": 2,
+            "bao_cao_thang": True,
+            "ngay_bao_cao_thang": 5,
+            "gui_thong_bao": False,
+        }
+        _st_w = {"tuan": "2026-W46", "thang": "2026-09"}
+        # Thứ Hai 09/11/2026 (weekday=0 < 2, ngày 9 >= 5 nên có báo cáo tháng, nhưng chưa tới Thứ Tư nên chưa quét)
+        _jobs_mon = _td_t.due_jobs(date(2026, 11, 9), _st_w, cfg=_cfg_weekly_wed)
+        # Thứ Tư 11/11/2026 (weekday=2 >= 2 và chưa có quet_tuan -> chạy quét; tháng đã xong 2026-10)
+        _jobs_wed = _td_t.due_jobs(date(2026, 11, 11), {"tuan": "2026-W46", "thang": "2026-10"}, cfg=_cfg_weekly_wed)
+        # Thứ Năm 12/11/2026 sau khi Thứ Tư đã quét xong (quet_tuan='2026-W46') -> không quét lại
+        _jobs_thu = _td_t.due_jobs(date(2026, 11, 12), {"tuan": "2026-W46", "quet_tuan": "2026-W46", "thang": "2026-10"}, cfg=_cfg_weekly_wed)
+        expect(
+            "quet" not in _jobs_mon and "thang" in _jobs_mon
+            and "quet" in _jobs_wed and "url_moi" not in _jobs_wed and "index" not in _jobs_wed and "cwv" not in _jobs_wed
+            and "quet" not in _jobs_thu,
+            "chế độ 'tuy_chinh' (quét hằng tuần vào Thứ Tư, bật/tắt độc lập từng việc & ngày báo cáo tháng) tính đúng việc đến hạn",
+        )
+
+        # 3. Chế độ 'tuy_chinh' - Quét vào các thứ chỉ định (Thứ Ba=1, Thứ Sáu=4) & Quét hằng tháng (ngày 15)
+        _cfg_days = copy.deepcopy(cfg)
+        _cfg_days["lich_tu_dong"] = {
+            "che_do": "tuy_chinh",
+            "tan_suat_quet": "cac_thu",
+            "thu_quet": [1, 4],
+            "dong_bo_google": False,
+            "kiem_index_url_moi": False,
+            "phan_tich_google_tuan": False,
+            "kiem_index_tuan": False,
+            "do_cwv_tuan": False,
+            "do_cwv_thang": False,
+            "bao_cao_thang": False,
+        }
+        expect(
+            _td_t.due_jobs(date(2026, 11, 9), {}, cfg=_cfg_days) == []       # Thứ Hai
+            and _td_t.due_jobs(date(2026, 11, 10), {}, cfg=_cfg_days) == ["quet"]  # Thứ Ba
+            and _td_t.due_jobs(date(2026, 11, 10), {"quet_ngay": "2026-11-10"}, cfg=_cfg_days) == []
+            and _td_t.due_jobs(date(2026, 11, 13), {}, cfg=_cfg_days) == ["quet"], # Thứ Sáu
+            "chế độ 'tuy_chinh' (quét theo các thứ chỉ định T3, T6 và tắt đồng bộ Google) hoạt động chính xác",
+        )
+
+        _cfg_monthly_q = copy.deepcopy(_cfg_days)
+        _cfg_monthly_q["lich_tu_dong"]["tan_suat_quet"] = "hang_thang"
+        _cfg_monthly_q["lich_tu_dong"]["ngay_quet_thang"] = 15
+        expect(
+            _td_t.due_jobs(date(2026, 11, 14), {}, cfg=_cfg_monthly_q) == []
+            and _td_t.due_jobs(date(2026, 11, 15), {}, cfg=_cfg_monthly_q) == ["quet"]
+            and _td_t.due_jobs(date(2026, 11, 20), {"quet_thang": "2026-11"}, cfg=_cfg_monthly_q) == [],
+            "chế độ 'tuy_chinh' (quét 1 lần/tháng từ ngày 15) hoạt động chính xác",
+        )
     finally:
         if _old_env_var is None:
             os.environ.pop("SEO_ENV_FILE", None)

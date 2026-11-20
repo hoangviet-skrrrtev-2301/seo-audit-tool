@@ -290,6 +290,16 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_m
     elif is_clean_init:
         doc["tam_gac_en"] = False
 
+    if isinstance(proj.get("lich_tu_dong"), dict):
+        doc.setdefault("lich_tu_dong", {})
+        for k_l, v_l in proj["lich_tu_dong"].items():
+            doc["lich_tu_dong"][k_l] = v_l
+    elif proj.get("che_do_lich"):
+        doc.setdefault("lich_tu_dong", {})
+        doc["lich_tu_dong"]["che_do"] = str(proj["che_do_lich"]).strip().lower()
+    elif is_clean_init and "lich_tu_dong" not in doc:
+        doc["lich_tu_dong"] = {"che_do": "mac_dinh"}
+
     if is_clean_init:
         doc["trang_co_y_noindex"] = []
         doc["chuyen_huong_bat_buoc"] = []
@@ -341,7 +351,7 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_m
 
 def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
             su_kien_chinh_ga4="cta_click", tu_khoa_thuong_hieu="", trang_chinh=None, ngon_ngu_site="tu_dong",
-            tam_gac_en=False):
+            tam_gac_en=False, che_do_lich="mac_dinh", lich_tu_dong=None):
     """Tạo một dự án website mới, khởi tạo cau-hinh.yaml riêng và kích hoạt ngay.
     Trả về (proj_dict, loi_str)."""
     base_clean = chuan_base_url(base)
@@ -374,6 +384,10 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
     if err_rx:
         return None, err_rx
 
+    cd_lich_clean = str(che_do_lich or "mac_dinh").strip().lower()
+    if cd_lich_clean not in ("mac_dinh", "tuy_chinh", "tat"):
+        cd_lich_clean = "mac_dinh"
+
     proj = {
         "ma": ma,
         "ten": ten_clean,
@@ -385,8 +399,13 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
         "tu_khoa_thuong_hieu": brand_clean,
         "ngon_ngu_site": str(ngon_ngu_site or "tu_dong").strip().lower(),
         "tam_gac_en": bool(tam_gac_en),
+        "che_do_lich": cd_lich_clean,
         "tao_luc": datetime.now().isoformat(timespec="seconds"),
     }
+    if isinstance(lich_tu_dong, dict):
+        proj["lich_tu_dong"] = dict(lich_tu_dong)
+        if proj["lich_tu_dong"].get("che_do") in ("mac_dinh", "tuy_chinh", "tat"):
+            proj["che_do_lich"] = proj["lich_tu_dong"]["che_do"]
     d_dir, cfg_path, rep_dir = duong_dan_du_an(ma)
     d_dir.mkdir(parents=True, exist_ok=True)
     rep_dir.mkdir(parents=True, exist_ok=True)
@@ -401,7 +420,7 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
 
 
 def cap_nhat(ma, **fields):
-    """Cập nhật thông tin dự án `ma` (ten, base, local_base, gsc_site_url, ga4_property_id, su_kien_chinh_ga4, tu_khoa_thuong_hieu)."""
+    """Cập nhật thông tin dự án `ma` (ten, base, local_base, gsc_site_url, ga4_property_id, su_kien_chinh_ga4, tu_khoa_thuong_hieu, che_do_lich)."""
     reg = _read_registry()
     ds = reg.get("danh_sach") or danh_sach()
     proj = next((x for x in ds if x["ma"] == ma), None)
@@ -423,6 +442,14 @@ def cap_nhat(ma, **fields):
             proj[k] = str(fields[k]).strip()
     if "tam_gac_en" in fields and fields["tam_gac_en"] is not None:
         proj["tam_gac_en"] = bool(fields["tam_gac_en"])
+    if "che_do_lich" in fields and fields["che_do_lich"] is not None:
+        cd_l = str(fields["che_do_lich"]).strip().lower()
+        if cd_l in ("mac_dinh", "tuy_chinh", "tat"):
+            proj["che_do_lich"] = cd_l
+    if "lich_tu_dong" in fields and isinstance(fields["lich_tu_dong"], dict):
+        proj["lich_tu_dong"] = dict(fields["lich_tu_dong"])
+        if proj["lich_tu_dong"].get("che_do") in ("mac_dinh", "tuy_chinh", "tat"):
+            proj["che_do_lich"] = proj["lich_tu_dong"]["che_do"]
     reg["danh_sach"] = ds
     if not reg.get("dang_chon"):
         reg["dang_chon"] = ma

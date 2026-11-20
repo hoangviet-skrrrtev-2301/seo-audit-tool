@@ -178,35 +178,55 @@ def cmd_tu_dong(args):
     from datetime import datetime
 
     from seo import du_an, tu_dong
-    from seo.config import DATA_DIR
+    orig_proj = du_an.dang_chon()
+    orig_ma = orig_proj["ma"] if orig_proj else None
     du_an.kich_hoat(getattr(args, "du_an", None))
-    if args.xem:
-        print("Việc đến hạn hôm nay:", ", ".join(tu_dong.TEN[j] for j in tu_dong.due_jobs()))
-        print("Lịch Windows:", tu_dong.task_status() or "chưa cài (chạy CAI-LICH-TU-DONG.bat)")
-        return 0
     projs = [p for p in du_an.danh_sach() if p.get("base")] if not getattr(args, "du_an", None) else [du_an.dang_chon()]
     projs = [p for p in projs if p]
+    if args.xem:
+        if len(projs) > 1 and not getattr(args, "du_an", None):
+            for proj in projs:
+                du_an.kich_hoat(proj["ma"], ghi_file=False)
+                due = [tu_dong.TEN.get(j, j) for j in tu_dong.due_jobs()]
+                print(f"[{proj['ten']}] Lịch: {tu_dong.mo_ta_lich()}")
+                print(f"  → Việc đến hạn hôm nay: {', '.join(due) if due else 'Không có (hoặc đang tắt lịch tự động)'}")
+            if orig_ma:
+                du_an.kich_hoat(orig_ma, ghi_file=False)
+        else:
+            due = [tu_dong.TEN.get(j, j) for j in tu_dong.due_jobs()]
+            print("Chế độ lịch:", tu_dong.mo_ta_lich())
+            print("Việc đến hạn hôm nay:", ", ".join(due) if due else "Không có (hoặc đang tắt lịch tự động)")
+        print("Lịch Windows:", tu_dong.task_status() or "chưa cài (chạy CAI-LICH-TU-DONG.bat)")
+        return 0
     if not projs:
         print("Chưa thiết lập website nào để chạy tự động.")
         return 0
     jobs = [j.strip() for j in args.viec.split(",")] if args.viec else None
     rc = 0
-    for proj in projs:
-        du_an.kich_hoat(proj["ma"])
-        log_dir = du_an.config.DATA_DIR / "nhat-ky"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        log_file = open(log_dir / f"tu-dong-{datetime.now():%Y-%m}.log", "a", encoding="utf-8")
+    try:
+        for proj in projs:
+            du_an.kich_hoat(proj["ma"], ghi_file=False)
+            lich = tu_dong.get_lich_config()
+            if not jobs and lich["che_do"] == "tat":
+                print(f"[{proj['ten']}] Đang ở chế độ Thủ công 100% (tắt lịch tự động) → bỏ qua.")
+                continue
+            log_dir = du_an.config.DATA_DIR / "nhat-ky"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_file = open(log_dir / f"tu-dong-{datetime.now():%Y-%m}.log", "a", encoding="utf-8")
 
-        def log(msg, _f=log_file, _ten=proj["ten"]):
-            line = f"{datetime.now():%Y-%m-%d %H:%M:%S}  [{_ten}] {msg}" if len(projs) > 1 else f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}"
-            _f.write(line + "\n")
-            _f.flush()
-            print(line)
+            def log(msg, _f=log_file, _ten=proj["ten"]):
+                line = f"{datetime.now():%Y-%m-%d %H:%M:%S}  [{_ten}] {msg}" if len(projs) > 1 else f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}"
+                _f.write(line + "\n")
+                _f.flush()
+                print(line)
 
-        entry = tu_dong.run(jobs=jobs, log=log)
-        log_file.close()
-        if any(r["ket_qua"] != "ok" or r.get("loi") for r in entry["viec"]):
-            rc = 1
+            entry = tu_dong.run(jobs=jobs, log=log)
+            log_file.close()
+            if any(r["ket_qua"] != "ok" or r.get("loi") for r in entry["viec"]):
+                rc = 1
+    finally:
+        if orig_ma:
+            du_an.kich_hoat(orig_ma, ghi_file=False)
     return rc
 
 
