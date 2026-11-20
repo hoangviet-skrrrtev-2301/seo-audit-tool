@@ -1,6 +1,16 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **19/11/2026**
+Cập nhật gần nhất: **20/11/2026**
+
+---
+
+## 0. Hạng mục ưu tiên cho phiên phát triển tiếp theo (Ghi chú 20/11/2026)
+
+- **Tuỳ biến linh hoạt Lịch quét tự động & Báo cáo định kỳ riêng cho từng Dự án Website (`seo/tu_dong.py`, `seo/bao_cao.py`, `seo/du_an.py`, `seo.py`, `app.py`)**:
+  - Cho phép mỗi dự án website tự chọn chế độ vận hành độc lập trong `cau-hinh.yaml` (`lich_tu_dong`):
+    + **Chỉ chạy thủ công (Tắt lịch tự động)**: Dành cho các dự án chỉ cần quét khám bệnh lúc đầu (Audit 1 lần) – không tự quét mỗi sáng và không tự sinh báo cáo định kỳ.
+    + **Tuỳ chỉnh chi tiết lịch quét & báo cáo**: Chọn tần suất quét (*Hằng ngày*, *Hằng tuần theo thứ chỉ định*, *Hằng tháng theo ngày*, hoặc *Tắt quét tự động*), bật/tắt độc lập từng tác vụ (*Đồng bộ GSC/GA4*, *Kiểm tra Index*, *Đo CWV*) và tuỳ chỉnh bật/tắt + ngày tạo/gửi của từng loại *Báo cáo Ngày / Tuần / Tháng* (thay vì cố định Thứ Tư & ngày 3 hằng tháng).
+  - Bổ sung giao diện thiết lập trực quan trong `⚙️ Cài đặt › Lịch & lưu trữ` và hộp thoại Thêm/Sửa Website, kèm nhãn trạng thái lịch trên thẻ dự án.
 
 ---
 
