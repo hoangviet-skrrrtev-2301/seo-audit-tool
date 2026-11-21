@@ -1,6 +1,6 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **20/11/2026**
+Cập nhật gần nhất: **21/11/2026**
 
 ---
 
@@ -16,7 +16,11 @@ Cập nhật gần nhất: **20/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Tuỳ biến linh hoạt Lịch quét tự động & Tạo/Gửi Báo cáo định kỳ riêng cho từng Dự án Website (`20/11/2026`)**:
+1. **Tinh chỉnh & Đồng bộ thẩm mỹ Giao diện 4 nhóm (`21/11/2026`)**:
+   - **Thẻ số liệu (`stMetric`) & Huy hiệu biến động tăng/giảm (`giao-dien.css`)**: Bổ sung hiệu ứng nổi nhẹ khi di chuột (`translateY(-1px)`) và định dạng huy hiệu biến động `[data-testid="stMetricDelta"] > div` cùng `.hdr-up` / `.hdr-down` / `.hdr-same` thành dạng **pill badge** bo góc nền màu dịu đồng bộ trên toàn công cụ.
+   - **Bảng dữ liệu (`stDataFrame`) & Khung lưới Chi tiết dòng đang chọn (`_render_row_detail_card` trong `app.py`, `giao-dien.css`)**: Đóng khung viền mảnh và bóng đổ nhẹ cho bảng dữ liệu; trình bày khung `Nội dung đầy đủ của dòng đang chọn` (`card-row-…`) và khung thông tin On-page (`page_detail`, `Hồ sơ trang`) theo cấu trúc lưới cặp **`Trường – Giá trị` (`.hdr-kv-grid` / `.hdr-kv-row`)** rõ ràng, dễ đối chiếu.
+   - **Nút lọc (`st.pills`, `st.segmented_control`) & Thanh bên (`Sidebar`) (`giao-dien.css`)**: Làm nổi bật trạng thái đang chọn của nút lọc với viền và nền màu nhấn thương hiệu; đồng bộ chiều cao nút `+` thêm dự án (`2.42rem`), nút chuyển Sáng/Tối bo tròn dạng pill và logo `SEO` nền gradient sắc nét.
+2. **Tuỳ biến linh hoạt Lịch quét tự động & Tạo/Gửi Báo cáo định kỳ riêng cho từng Dự án Website (`20/11/2026`)**:
    - **Cấu hình `lich_tu_dong:` riêng cho từng dự án trong `cau-hinh.yaml` (`seo/tu_dong.py`, `seo/bao_cao.py`, `seo/du_an.py`, `seo.py`)**:
      + **`mac_dinh` (*Đầy đủ hằng ngày*)**: Quét toàn site, đồng bộ GSC/GA4 & kiểm tra URL mới mỗi sáng; đầu tuần phân tích GSC 28 ngày, kiểm tra Index & đo tốc độ CWV; tự động tạo Báo cáo Ngày / Tuần (chốt Thứ Tư) / Tháng (ngày 3) và gửi thông báo Email/Telegram.
      + **`tuy_chinh` (*Tuỳ chỉnh chi tiết từng việc & tần suất*)**: Chọn tần suất quét (*Hằng ngày*, *Hằng tuần vào thứ chỉ định*, *Các thứ chỉ định trong tuần*, *Hằng tháng theo ngày 1–28*, hoặc *Tắt tự động quét*), chọn phạm vi mỗi lần quét tự động (*Đầy đủ*, *Nhanh cấu trúc bỏ Ảnh & Link ngoài*, hoặc *Chỉ trang chính*), bật/tắt độc lập từng hạng mục (*Đồng bộ GSC/GA4*, *Kiểm tra Index*, *Đo CWV tuần/tháng*) và tuỳ chọn thứ tạo Báo cáo Tuần + ngày tạo Báo cáo Tháng.

@@ -1592,6 +1592,45 @@ def set_saved_table_cols(key, picked_cols, all_cols=None):
         tdu.set_cot_hien_thi_url(grp_id, [] if picked_cols is None else picked_cols, all_cols)
 
 
+def _render_row_detail_card(rec, card_key, format_map=None):
+    """Hiển thị khung 'Nội dung đầy đủ của dòng đang chọn' dạng lưới cặp Trường – Giá trị đồng bộ, dễ đọc."""
+    with st.container(border=True, key=card_key):
+        links = []
+        for col, val in rec.items():
+            for lbl_u, full_u in trang_urls_multi(val):
+                links.append((col, lbl_u, full_u))
+        if links:
+            c1, c2 = st.columns([3.4, 1.1], vertical_alignment="center")
+            c1.html('<div class="hdr-row-head"><span class="hdr-row-badge">Nội dung đầy đủ của dòng đang chọn</span></div>')
+            c2.link_button("Mở trang ↗", links[0][2], width="stretch", help=links[0][2])
+        else:
+            st.html('<div class="hdr-row-head"><span class="hdr-row-badge">Nội dung đầy đủ của dòng đang chọn</span></div>')
+        kv_rows_html = []
+        for col, val in rec.items():
+            if val is None or (isinstance(val, (float, pd.Timestamp)) and pd.isna(val)) or str(val).strip() == "":
+                continue
+            col_esc = html_escape(str(col))
+            multi_u = trang_urls_multi(val)
+            if multi_u:
+                links_html = " <span class='hdr-muted'>·</span> ".join(
+                    f'<a class="hdr-kv-link" href="{html_escape(full_u)}" target="_blank" rel="noopener">{html_escape(lbl_u)} ↗</a>'
+                    for lbl_u, full_u in multi_u
+                )
+                kv_rows_html.append(
+                    f'<div class="hdr-kv-row"><div class="hdr-kv-key">{col_esc}</div><div class="hdr-kv-val">{links_html}</div></div>'
+                )
+                continue
+            disp_val = format_map[col](val) if (format_map and col in format_map) else (
+                val.strftime("%d/%m/%Y %H:%M") if isinstance(val, pd.Timestamp) else val
+            )
+            val_esc = html_escape(str(disp_val)).replace("\n", "<br>")
+            kv_rows_html.append(
+                f'<div class="hdr-kv-row"><div class="hdr-kv-key">{col_esc}</div><div class="hdr-kv-val">{val_esc}</div></div>'
+            )
+        if kv_rows_html:
+            st.html('<div class="hdr-kv-grid">' + "".join(kv_rows_html) + '</div>')
+
+
 def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False, format_map=None):
     """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới. Có lưu tuỳ chọn cột hiển thị."""
     full_raw_df = df.data if hasattr(df, "data") and isinstance(df.data, pd.DataFrame) else df
@@ -1667,31 +1706,7 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
         rec = full_raw_df.iloc[rows[0]]
         if return_selected:
             return rec
-        with st.container(border=True, key=f"card-row-{key}"):
-            links = []
-            for col, val in rec.items():
-                for lbl_u, full_u in trang_urls_multi(val):
-                    links.append((col, lbl_u, full_u))
-            if links:
-                c1, c2 = st.columns([3, 1.2], vertical_alignment="center")
-                c1.caption("Nội dung đầy đủ của dòng đang chọn")
-                c2.link_button("Mở trang ↗", links[0][2], width="stretch", help=links[0][2])
-            else:
-                st.caption("Nội dung đầy đủ của dòng đang chọn")
-            for col, val in rec.items():
-                if val is None or (isinstance(val, (float, pd.Timestamp)) and pd.isna(val)) or str(val).strip() == "":
-                    continue
-                multi_u = trang_urls_multi(val)
-                if multi_u:  # 1 hoặc nhiều đường dẫn / URL của site → bấm mở từng trang đích (tab mới)
-                    links_md = "  ·  ".join(f"[{md_escape(lbl_u)} ↗]({full_u})" for lbl_u, full_u in multi_u)
-                    st.markdown(f"**{md_escape(col)}:** {links_md}")
-                    continue
-                disp_val = format_map[col](val) if (format_map and col in format_map) else (
-                    val.strftime("%d/%m/%Y %H:%M") if isinstance(val, pd.Timestamp) else val
-                )
-                text = md_escape(disp_val).replace("\n", "  \n")
-                long = "\n" in str(disp_val) or len(str(disp_val)) > 90
-                st.markdown(f"**{md_escape(col)}:**  \n{text}" if long else f"**{md_escape(col)}:** {text}")
+        _render_row_detail_card(rec, f"card-row-{key}", format_map=format_map)
         return rec
     return None
 
@@ -1741,15 +1756,23 @@ def page_detail(rec):
     c3.metric("Số từ", rec.get("so_tu", 0))
     c4.metric("Link trỏ tới", rec.get("link_tro_toi", "–"),
               help="Số trang trên site có link tới trang này (chỉ có khi quét toàn bộ site)")
-    st.markdown(f"**Title** ({len(rec['title'] or '')} ký tự): {rec['title']}")
-    st.markdown(f"**Meta description** ({len(rec.get('meta_description') or '')} ký tự): "
-                f"{rec.get('meta_description') or '_(trống)_'}")
-    st.markdown(f"**H1:** {' | '.join(rec['h1']) or '_(không có)_'} · **Số H2:** {rec['h2_count']}")
-    st.markdown(f"**Canonical:** {rec.get('canonical') or '_(không có)_'}")
+    _meta_rows = [
+        (f"Title ({len(rec.get('title') or '')} ký tự)", html_escape(rec.get("title") or "—")),
+        (f"Meta description ({len(rec.get('meta_description') or '')} ký tự)", html_escape(rec.get("meta_description") or "(trống)")),
+        ("H1 · Số H2", f"{html_escape(' | '.join(rec.get('h1') or []) or '(không có)')}  <span class='hdr-muted'>·  Số H2: {rec.get('h2_count', 0)}</span>"),
+        ("Canonical", html_escape(rec.get("canonical") or "(không có)")),
+    ]
     if rec.get("hreflang"):
-        st.markdown("**Hreflang:** " + " · ".join(f"`{k}` {urlparse(v).path}" for k, v in sorted(rec["hreflang"].items())))
-    st.markdown(f"**Schema:** {', '.join(rec.get('schema_types', [])) or '_(không có)_'}")
-    st.markdown(f"**og:image:** {rec.get('og_image') or '_(không có)_'}")
+        _hl_txt = " · ".join(f"<code>{html_escape(k)}</code> {html_escape(urlparse(v).path)}" for k, v in sorted(rec["hreflang"].items()))
+        _meta_rows.append(("Hreflang", _hl_txt))
+    _meta_rows.append(("Schema JSON-LD", html_escape(", ".join(rec.get("schema_types", [])) or "(không có)")))
+    _meta_rows.append(("og:image", html_escape(rec.get("og_image") or "(không có)")))
+    with st.container(border=True, key=f"card-pmeta-{rec['path']}"):
+        st.html(
+            '<div class="hdr-kv-grid" style="border-top:none;margin-top:0">'
+            + "".join(f'<div class="hdr-kv-row"><div class="hdr-kv-key">{k_}</div><div class="hdr-kv-val">{v_}</div></div>' for k_, v_ in _meta_rows)
+            + '</div>'
+        )
     with st.expander(f"Ảnh trên trang ({len(rec['images'])})"):
         show_table(pd.DataFrame([{
             "Ảnh": urlparse(i["src"]).path,
@@ -3571,10 +3594,17 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
             render_types(tys, "hs", nguon=f"trang {path} · bản quét {ten_ban_quet(full_runs[0], ngan=True)}")
         else:
             st.success("Trang không có vấn đề nào.")
-        st.markdown(f"**Title** ({len(rec.get('title') or '')} ký tự): {md_escape(rec.get('title') or '–')}  \n"
-                    f"**Meta description** ({len(rec.get('meta_description') or '')} ký tự): "
-                    f"{md_escape(rec.get('meta_description') or '–')}  \n"
-                    f"**H1:** {md_escape(' | '.join(rec.get('h1') or []) or '–')}")
+        with st.container(border=True, key="card-hs-ov-meta"):
+            st.html(
+                '<div class="hdr-kv-grid" style="border-top:none;margin-top:0">'
+                f'<div class="hdr-kv-row"><div class="hdr-kv-key">Title ({len(rec.get("title") or "")} ký tự)</div>'
+                f'<div class="hdr-kv-val">{html_escape(rec.get("title") or "–")}</div></div>'
+                f'<div class="hdr-kv-row"><div class="hdr-kv-key">Meta description ({len(rec.get("meta_description") or "")} ký tự)</div>'
+                f'<div class="hdr-kv-val">{html_escape(rec.get("meta_description") or "–")}</div></div>'
+                f'<div class="hdr-kv-row"><div class="hdr-kv-key">H1</div>'
+                f'<div class="hdr-kv-val">{html_escape(" | ".join(rec.get("h1") or []) or "–")}</div></div>'
+                '</div>'
+            )
     elif tab == "Google":
         if not last:
             st.info("Chưa có dữ liệu Search Console – vào mục Search Console & GA4 bấm Cập nhật.")
@@ -3931,24 +3961,7 @@ elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
         )
         if diff_pick >= 0:
             rec_d = ed.iloc[diff_pick]
-            with st.container(border=True, key=f"card-row-diff-{old['id']}-{new['id']}"):
-                u_d = trang_url(rec_d["URL"])
-                if u_d:
-                    c_d1, c_d2 = st.columns([3, 1.2], vertical_alignment="center")
-                    c_d1.caption("Nội dung đầy đủ của dòng đang chọn")
-                    c_d2.link_button("Mở trang ↗", u_d, width="stretch", help=u_d)
-                else:
-                    st.caption("Nội dung đầy đủ của dòng đang chọn")
-                for col_d, val_d in rec_d.items():
-                    if val_d is None or (isinstance(val_d, float) and pd.isna(val_d)) or str(val_d).strip() == "":
-                        continue
-                    u_col = trang_url(val_d)
-                    if u_col:
-                        st.markdown(f"**{md_escape(col_d)}:** [{md_escape(val_d)} ↗]({u_col})")
-                        continue
-                    txt_d = md_escape(val_d).replace("\n", "  \n")
-                    long_d = "\n" in str(val_d) or len(str(val_d)) > 90
-                    st.markdown(f"**{md_escape(col_d)}:**  \n{txt_d}" if long_d else f"**{md_escape(col_d)}:** {txt_d}")
+            _render_row_detail_card(rec_d, f"card-row-diff-{old['id']}-{new['id']}")
     tieu_de(f"Vấn đề mới ({len(moi)})", sub=True)
     show_table(issues_table(moi), "diff-moi", empty="Không có vấn đề mới.")
     tieu_de(f"Vấn đề đã hết ({len(het)})", sub=True)

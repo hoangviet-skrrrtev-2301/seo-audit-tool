@@ -140,20 +140,21 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   border: 1px solid var(--hdr-line);
   border-top: 2.5px solid var(--hdr-accent-line);
   border-radius: 12px;
-  padding: .85rem 1.05rem .75rem;
+  padding: .85rem 1.05rem .78rem;
   box-shadow: var(--hdr-shadow);
   height: 100%;
-  min-height: 106px;
+  min-height: 108px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: .18rem;
+  gap: .22rem;
   box-sizing: border-box;
-  transition: border-color .15s ease, box-shadow .15s ease;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
 }
 [data-testid="stMetric"]:hover {
   border-top-color: var(--hdr-accent);
   box-shadow: var(--hdr-shadow-md);
+  transform: translateY(-1px);
 }
 [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]),
 [data-testid="stHorizontalBlock"]:has([class*="st-key-card-"]):not(:has([class*="st-key-card-ky-"])):not(:has([class*="st-key-loc-"])) {
@@ -194,9 +195,20 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   color: var(--hdr-text);
 }
 [data-testid="stMetricDelta"] {
-  font-size: .79rem;
-  font-weight: 550;
+  font-size: .77rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  margin-top: .08rem;
+}
+[data-testid="stMetricDelta"] > div {
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  padding: .1rem .46rem;
+  border-radius: 6px;
+  background: var(--hdr-filter);
+  border: 1px solid var(--hdr-line);
+  width: fit-content;
 }
 [data-testid="stMain"] [data-testid="stHeading"]:has(h1) { margin-bottom: .3rem; }
 
@@ -312,9 +324,67 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   color: var(--hdr-accent);
 }
 
-/* ---------- Bảng dữ liệu ---------- */
+/* ---------- Bảng dữ liệu & Khung chi tiết dòng ---------- */
 [data-testid="stDataFrame"] {
   border-radius: 10px;
+  border: 1px solid var(--hdr-line);
+  box-shadow: var(--hdr-shadow);
+  background: var(--hdr-card);
+}
+
+/* Lưới cặp Trường – Giá trị trong khung chi tiết dòng đang chọn (card-row-…) */
+.hdr-row-head {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .35rem;
+}
+.hdr-row-badge {
+  font-size: .76rem;
+  font-weight: 650;
+  letter-spacing: .02em;
+  padding: .14rem .6rem;
+  border-radius: 999px;
+  background: var(--hdr-accent-soft);
+  color: var(--hdr-accent);
+  border: 1px solid var(--hdr-accent-line);
+}
+.hdr-kv-grid {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hdr-line);
+  margin-top: .2rem;
+}
+.hdr-kv-row {
+  display: grid;
+  grid-template-columns: minmax(135px, 185px) 1fr;
+  gap: .4rem .9rem;
+  padding: .42rem .2rem;
+  border-bottom: 1px dashed var(--hdr-line);
+  font-size: .88rem;
+  line-height: 1.45;
+  align-items: baseline;
+}
+.hdr-kv-row:last-child {
+  border-bottom: none;
+  padding-bottom: .15rem;
+}
+.hdr-kv-key {
+  font-weight: 600;
+  color: var(--hdr-muted);
+  font-size: .83rem;
+}
+.hdr-kv-val {
+  color: var(--hdr-text);
+  word-break: break-word;
+}
+.hdr-kv-link {
+  color: var(--hdr-accent);
+  font-weight: 550;
+  text-decoration: none;
+}
+.hdr-kv-link:hover {
+  text-decoration: underline;
 }
 
 /* Nút ⓘ Hướng dẫn: nhỏ gọn, thanh lịch, nằm sát phải */
@@ -389,7 +459,7 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
 .st-key-web-tab [data-testid="stTab"] p { font-size: .94rem !important; }
 .st-key-web-tab { margin-bottom: .4rem; }
 
-/* ---------- Nút bấm ---------- */
+/* ---------- Nút bấm & Nút lọc (st.pills / segmented_control) ---------- */
 [data-testid^="stBaseButton-primary"] {
   box-shadow: 0 1px 2px rgba(37, 99, 235, .22);
   font-weight: 600;
@@ -402,12 +472,39 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   border-color: var(--hdr-line);
   border-radius: 8px;
   font-weight: 500;
+  transition: border-color .14s ease, color .14s ease, background .14s ease;
 }
 [data-testid^="stBaseButton-secondary"]:hover,
 [data-testid="stDownloadButton"] button:hover,
 [data-testid="stPopoverButton"]:hover {
   border-color: var(--hdr-accent);
   color: var(--hdr-accent);
+}
+[data-testid="stBaseButton-pills"],
+[data-testid="stBaseButton-segmented_control"] {
+  background: var(--hdr-card) !important;
+  border: 1px solid var(--hdr-line) !important;
+  border-radius: 8px !important;
+  color: var(--hdr-text) !important;
+  transition: all .14s ease !important;
+}
+[data-testid="stBaseButton-pills"]:hover,
+[data-testid="stBaseButton-segmented_control"]:hover {
+  border-color: var(--hdr-accent) !important;
+  color: var(--hdr-accent) !important;
+}
+[data-testid="stBaseButton-pillsActive"],
+[data-testid="stBaseButton-segmented_controlActive"] {
+  background: var(--hdr-accent-soft) !important;
+  border: 1px solid var(--hdr-accent) !important;
+  border-radius: 8px !important;
+  color: var(--hdr-accent) !important;
+  font-weight: 600 !important;
+}
+[data-testid="stBaseButton-pillsActive"] p,
+[data-testid="stBaseButton-segmented_controlActive"] p {
+  font-weight: 600 !important;
+  color: var(--hdr-accent) !important;
 }
 
 /* ---------- Thanh bên (Sidebar): Tối giản, sắc nét ---------- */
@@ -416,21 +513,29 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
 }
 [data-testid="stSidebarUserContent"] { padding-top: .6rem; }
 .st-key-btn-theme-toggle button {
-  padding: .2rem .55rem !important;
-  min-height: 2rem !important;
+  padding: .2rem .6rem !important;
+  min-height: 1.95rem !important;
   white-space: nowrap !important;
-  border-radius: 8px !important;
+  border-radius: 999px !important;
+  background: var(--hdr-card) !important;
+  border: 1px solid var(--hdr-line) !important;
 }
-.st-key-btn-theme-toggle button p { font-size: .81rem !important; font-weight: 550 !important; white-space: nowrap !important; }
+.st-key-btn-theme-toggle button p { font-size: .8rem !important; font-weight: 550 !important; white-space: nowrap !important; }
+.st-key-btn-add-proj-sb button {
+  min-height: 2.42rem !important;
+  height: 2.42rem !important;
+  border-radius: 8px !important;
+  font-weight: 650 !important;
+}
 .hdr-brand { display: flex; align-items: center; gap: .65rem; margin: 0 0 1.1rem; }
 .hdr-brand .logo {
-  width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
   font-size: .78rem; font-weight: 800; letter-spacing: .03em;
-  background: var(--hdr-accent); color: #ffffff !important;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff !important;
   box-shadow: 0 2px 6px rgba(37, 99, 235, .28);
 }
 html[data-hdr-theme="dark"] .hdr-brand .logo {
-  background: #2563eb;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
   color: #ffffff !important;
 }
 .hdr-brand b { display: block; font-size: .98rem; font-weight: 700; line-height: 1.2; color: var(--hdr-text); }
@@ -508,12 +613,19 @@ html[data-hdr-theme="dark"] .hdr-brand .logo {
 }
 .hdr-num { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
 .hdr-num small { font-weight: 400; color: var(--hdr-muted); }
-.hdr-delta { font-size: .8rem; text-align: right; font-variant-numeric: tabular-nums; }
-.hdr-up { color: #dc2626; font-weight: 600; }
-.hdr-down { color: #16a34a; font-weight: 600; }
-.hdr-same { color: var(--hdr-muted); }
-html[data-hdr-theme="dark"] .hdr-up { color: #f87171; }
-html[data-hdr-theme="dark"] .hdr-down { color: #4ade80; }
+.hdr-delta { font-size: .78rem; text-align: right; font-variant-numeric: tabular-nums; }
+.hdr-up, .hdr-down, .hdr-same {
+  display: inline-block;
+  padding: .08rem .44rem;
+  border-radius: 6px;
+  font-size: .75rem;
+  font-weight: 650;
+}
+.hdr-up { color: #dc2626; background: rgba(220, 38, 38, .1); }
+.hdr-down { color: #16a34a; background: rgba(22, 163, 74, .11); }
+.hdr-same { color: var(--hdr-muted); background: var(--hdr-filter); border: 1px solid var(--hdr-line); font-weight: 500; }
+html[data-hdr-theme="dark"] .hdr-up { color: #f87171; background: rgba(248, 113, 113, .14); }
+html[data-hdr-theme="dark"] .hdr-down { color: #4ade80; background: rgba(74, 222, 128, .14); }
 
 /* Nút tên vấn đề: căn trái, rõ ràng */
 [class*="st-key-bt-"] button { justify-content: flex-start; text-align: left; padding: .18rem 0; min-height: 0; }
