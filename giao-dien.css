@@ -195,20 +195,9 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   color: var(--hdr-text);
 }
 [data-testid="stMetricDelta"] {
-  font-size: .77rem;
+  font-size: .79rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  margin-top: .08rem;
-}
-[data-testid="stMetricDelta"] > div {
-  display: inline-flex;
-  align-items: center;
-  gap: .2rem;
-  padding: .1rem .46rem;
-  border-radius: 6px;
-  background: var(--hdr-filter);
-  border: 1px solid var(--hdr-line);
-  width: fit-content;
 }
 [data-testid="stMain"] [data-testid="stHeading"]:has(h1) { margin-bottom: .3rem; }
 
