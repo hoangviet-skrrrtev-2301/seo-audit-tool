@@ -75,6 +75,10 @@ ds = cd.danh_sach_sao_luu()
 expect(len(ds) == 2, "mỗi lần lưu có 1 bản sao lưu")
 expect(cd.khoi_phuc(ds[-1].name, path=tmp) == "" and tmp.read_bytes() == goc, "khôi phục bản đầu tiên = file gốc")
 expect(len(cd.danh_sach_sao_luu()) == 3, "khôi phục cũng sao lưu bản đang dùng trước")
+bk_tc = cd.sao_luu(tmp, ly_do="thu-cong-ban_chuan")
+t_tc, ld_tc = cd.thoi_diem_sao_luu(bk_tc.name)
+expect(bk_tc.exists() and t_tc is not None and ld_tc == "thu-cong-ban_chuan",
+       "tự tạo bản sao lưu thủ công kèm ghi chú (thu-cong-...)")
 
 print("Phân loại trang thông minh 2 lớp (Schema + Sitemap con + Quy tắc riêng):")
 from seo import config as seo_cfg, phan_loai, store  # noqa: E402

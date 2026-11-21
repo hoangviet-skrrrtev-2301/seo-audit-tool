@@ -7976,11 +7976,28 @@ else:
                 st.error(msg_tg)
 
     else:
-        huong_dan("Mỗi lần bấm **Lưu** ở các tab, công cụ chép file cài đặt cũ vào đây trước (giữ 50 bản gần nhất). "
-                  "**Khôi phục** một bản: file đang dùng cũng được sao lưu trước, nên luôn quay lại được.\n\n"
-                  "Người quen sửa file có thể mở thẳng `cau-hinh.yaml` bằng Notepad: sửa xong lưu file rồi bấm "
-                  "**Tải lại**.")
-        b1, b2, b3, _ = st.columns([1, 1, 1, 2])
+        huong_dan("- **Tự tạo bản sao lưu ngay**: Bấm bất kỳ lúc nào bạn muốn chủ động cất giữ một mốc cài đặt (có thể ghi chú tên mốc để dễ nhận biết sau này).\n"
+                  "- **Tự động sao lưu**: Mỗi lần bấm **Lưu** ở các tab, công cụ tự động chép file cài đặt cũ vào đây trước (giữ 50 bản gần nhất).\n"
+                  "- **Khôi phục** một bản: file đang dùng cũng được sao lưu trước, nên luôn quay lại được.\n\n"
+                  "Người quen sửa file có thể mở thẳng `cau-hinh.yaml` bằng Notepad: sửa xong lưu file rồi bấm **Tải lại**.")
+        with st.container(border=True, key="card-cd-bk-manual"):
+            m1, m2 = st.columns([3.2, 1.4], vertical_alignment="bottom")
+            bk_note_raw = m1.text_input(
+                "Tự tạo bản sao lưu cài đặt hiện tại (ghi chú tuỳ chọn)",
+                placeholder="VD: Bản chuẩn trước khi chỉnh quy tắc tháng 12 (để trống cũng được)",
+                key=f"cd-bk-note-{cd_ver}",
+            )
+            if m2.button("Tự tạo bản sao lưu ngay", type="primary", width="stretch", key=f"cd-bk-create-{cd_ver}"):
+                clean_note = re.sub(r'[\\/:*?"<>|\r\n]+', "", (bk_note_raw or "").strip()).strip().replace(" ", "_")[:40]
+                ly_do_tc = f"thu-cong-{clean_note}" if clean_note else "thu-cong"
+                bk_new = cd.sao_luu(CONFIG_PATH, ly_do=ly_do_tc)
+                st.session_state["cd-ver"] = cd_ver_num + 1
+                st.session_state["cd-msg"] = (
+                    f"Đã tạo bản sao lưu mới: `{bk_new.name}`"
+                    + (f" ({bk_note_raw.strip()})" if bk_note_raw.strip() else "")
+                )
+                st.rerun()
+        b1, b2, b3, _ = st.columns([1.1, 1.1, 1.2, 1.8])
         if b1.button("Mở file cài đặt", width="stretch"):
             os.startfile(CONFIG_PATH)
         if b2.button("Tải lại", width="stretch"):
@@ -7991,17 +8008,30 @@ else:
             os.startfile(cd.backup_dir())
         ds = cd.danh_sach_sao_luu()
         if not ds:
-            st.caption("Chưa có bản sao lưu nào – bản đầu tiên được tạo ở lần bấm Lưu đầu tiên.")
+            st.caption("Chưa có bản sao lưu nào – bấm **Tự tạo bản sao lưu ngay** ở trên hoặc bấm Lưu ở một tab cài đặt.")
         else:
             LD = {"trang-theo-doi": "Trang theo dõi", "quy-tac": "Quy tắc nội dung", "nguong-google": "Ngưỡng & Google",
                   "quet-toc-do": "Quét & tốc độ", "luu-tru": "Lưu trữ", "lich-luu-tru": "Lịch & lưu trữ",
                   "thong-bao": "Thông báo Email / Telegram",
-                  "them-quy-tac-nhanh": "Thêm quy tắc nhanh", "truoc-khoi-phuc": "Trước khi khôi phục"}
+                  "them-quy-tac-nhanh": "Thêm quy tắc nhanh", "truoc-khoi-phuc": "Trước khi khôi phục",
+                  "thu-cong": "Sao lưu thủ công"}
             opts = {p.name: p for p in ds}
 
             def nhan(n):
                 t, ld = cd.thoi_diem_sao_luu(n)
-                suffix = "" if not ld else (" · trước khi khôi phục" if ld == "truoc-khoi-phuc" else f" · trước khi lưu {LD.get(ld, ld)}")
+                if not ld:
+                    suffix = ""
+                elif ld == "truoc-khoi-phuc":
+                    suffix = " · trước khi khôi phục"
+                elif ld == "thu-cong":
+                    suffix = " · sao lưu thủ công"
+                elif ld.startswith("thu-cong-"):
+                    ghi_chu_tc = ld[len("thu-cong-"):].replace("_", " ")
+                    suffix = f" · sao lưu thủ công ({ghi_chu_tc})"
+                elif ld in LD:
+                    suffix = f" · trước khi lưu {LD[ld]}"
+                else:
+                    suffix = f" · {ld}"
                 return (t.strftime("%d/%m/%Y %H:%M:%S") if t else n) + suffix
             k1, k2, k3 = st.columns([3, 1.2, 1.2], vertical_alignment="bottom")
             chon = k1.selectbox(f"Bản sao lưu ({len(ds)})", list(opts), format_func=nhan, key=f"cd-bk-{cd_ver}")
