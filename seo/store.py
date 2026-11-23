@@ -134,6 +134,17 @@ def update_run_in_place(run_id, run, issues):
         con.execute("DELETE FROM images WHERE run_id = ?", (run_id,))
         con.executemany("INSERT INTO images VALUES (?,?,?)",
                         [(run_id, u, json.dumps(d, ensure_ascii=False)) for u, d in (run.get("images") or {}).items()])
+        src_rows = []
+        for u, r in run["pages"].items():
+            if "_html" in r or "_text" in r:
+                txt = r.get("_text") or ""
+                htm = r.get("_html") or ""
+                if txt or htm:
+                    src_rows.append((run_id, u,
+                                     zlib.compress(txt.encode("utf-8", errors="ignore")) if txt else None,
+                                     zlib.compress(htm.encode("utf-8", errors="ignore")) if htm else None))
+        if src_rows:
+            con.executemany("INSERT OR REPLACE INTO page_sources VALUES (?,?,?,?)", src_rows)
     return run_id
 
 

@@ -116,12 +116,137 @@ def trang_thai_phan_quet(run):
     return {"anh": has_anh, "tai_nguyen": has_res, "link_ngoai": has_ext, "con_thieu": missing}
 
 
+def _restore_page_sources_for_checks(pages, sources):
+    """Khôi phục các trường tạm (_text, _main_text, _meta_text, _schema_raw) từ page_sources để run_checks không mất cảnh báo cũ."""
+    from bs4 import BeautifulSoup
+    for u, rec in pages.items():
+        if rec.get("_text") and rec.get("_main_text") and "_schema_raw" in rec:
+            continue
+        src_info = (sources or {}).get(u) or {}
+        txt = rec.get("_text") or src_info.get("text") or ""
+        htm = rec.get("_html") or src_info.get("html") or ""
+        rec["_text"] = txt
+        if htm and "title" in rec:
+            try:
+                soup = BeautifulSoup(htm, "lxml")
+                body = soup.body or soup
+                for t_el in body.find_all(["script", "style", "noscript", "template", "svg"]):
+                    t_el.decompose()
+                main_el = soup.find("main") or soup.find("article") or body
+                rec["_main_text"] = " ".join(main_el.get_text(" ", strip=True).replace("\xa0", " ").split())
+            except Exception:
+                rec["_main_text"] = txt
+        else:
+            rec["_main_text"] = txt
+        rec["_meta_text"] = " ".join(filter(None, [
+            rec.get("meta_description"), rec.get("og_description"), rec.get("og_title")
+        ]))
+        raw_sc = [json.dumps(b, ensure_ascii=False) for b in (rec.get("schema") or [])]
+        rec["_schema_raw"] = "\n".join(raw_sc).replace("\xa0", " ").replace("\\u00a0", " ")
+
+
+def dong_bo_bao_cao_sau_quet(site="live", run_id=None):
+    """Tự động cập nhật lại Báo cáo Ngày và dòng tóm tắt Lịch tự động hôm nay ngay sau khi quét hoặc cập nhật bản quét."""
+    if site != "live":
+        return
+    try:
+        from . import bao_cao, tu_dong
+        cfg = load_config()
+        bao_cao.cap_nhat(log=None, cfg=cfg)
+        tu_dong.dong_bo_tom_tat_quet_hom_nay(run_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def cap_nhat_url_vao_ban_quet_full(site="live", partial_run=None, target_run_id=None):
+    """Gộp kết quả mới nhất của các URL vừa quét lại (từ Kiểm tra lại ngay, Quét danh sách URL hoặc Kiểm tra nhanh)
+    vào bản quét toàn site (`mode='full'`) mới nhất của `site`, tính lại toàn bộ `issues` và đồng bộ Báo cáo Ngày."""
+    from .cau_truc import click_depth
+    if not partial_run or not partial_run.get("pages"):
+        return None
+    cfg = load_config()
+    if target_run_id is None:
+        full_runs = [r for r in store.list_runs(site=site, limit=50) if r["mode"] == "full"]
+        if not full_runs:
+            return None
+        target_run_id = full_runs[0]["id"]
+    old_run = store.get_run(target_run_id)
+    if not old_run or old_run.get("mode") != "full":
+        return None
+
+    pages = dict(old_run["pages"])
+    meta = dict(old_run.get("meta") or {})
+    sources = store.get_page_sources(target_run_id)
+    _restore_page_sources_for_checks(pages, sources)
+
+    sitemap_set = set(meta.get("sitemap_urls") or [])
+    sitemap_sources = dict(meta.get("sitemap_sources") or {})
+    for u, new_rec in (partial_run.get("pages") or {}).items():
+        old_rec = pages.get(u) or {}
+        merged_rec = dict(new_rec)
+        if u in sitemap_set or old_rec.get("in_sitemap"):
+            merged_rec["in_sitemap"] = True
+        if not merged_rec.get("nguon_sitemap"):
+            p_u = merged_rec.get("path") or ""
+            merged_rec["nguon_sitemap"] = old_rec.get("nguon_sitemap") or sitemap_sources.get(p_u)
+        if merged_rec.get("do_sau") is None and old_rec.get("do_sau") is not None:
+            merged_rec["do_sau"] = old_rec.get("do_sau")
+        pages[u] = merged_rec
+    _restore_page_sources_for_checks(pages, sources)
+
+    base = old_run.get("base") or partial_run.get("base") or ""
+    if base:
+        for u, d in click_depth(pages, base).items():
+            if u in pages:
+                pages[u]["do_sau"] = d
+
+    images_data = dict(old_run.get("images") or {})
+    images_data.update(partial_run.get("images") or {})
+    link_status = dict(meta.get("link_status") or {})
+    link_status.update(partial_run.get("link_status") or {})
+    for u in pages:
+        link_status.pop(u, None)
+    resources_data = dict(meta.get("resources") or {})
+    resources_data.update(partial_run.get("resources") or {})
+    external_data = dict(meta.get("external_status") or {})
+    external_data.update(partial_run.get("external_status") or {})
+    redirects_data = partial_run.get("redirects") if partial_run.get("redirects") else (meta.get("redirects") or [])
+    robots_txt = partial_run.get("robots_text") if partial_run.get("robots_text") is not None else meta.get("robots_text")
+    llms_txt = partial_run.get("llms_text") if partial_run.get("llms_text") is not None else meta.get("llms_text")
+
+    rebuilt = {
+        "id": target_run_id,
+        "site": site,
+        "base": base,
+        "mode": "full",
+        "started": old_run["started"],
+        "finished": datetime.now().isoformat(timespec="seconds"),
+        "nguon": old_run.get("nguon", "thu_cong"),
+        "ghi_chu": old_run.get("ghi_chu", ""),
+        "meta": meta,
+        "pages": pages,
+        "images": images_data,
+        "link_status": link_status,
+        "sitemap_urls": meta.get("sitemap_urls") or [],
+        "sitemap_sources": sitemap_sources,
+        "sitemap_errors": meta.get("sitemap_errors") or [],
+        "redirects": redirects_data,
+        "resources": resources_data,
+        "external_status": external_data,
+        "robots_text": robots_txt,
+        "llms_text": llms_txt,
+        "da_quet": meta.get("da_quet"),
+    }
+    issues = run_checks(rebuilt, cfg)
+    store.update_run_in_place(target_run_id, rebuilt, issues)
+    dong_bo_bao_cao_sau_quet(site, target_run_id)
+    return target_run_id, store.get_run(target_run_id), issues
+
+
 def scan_bo_sung(run_id, cac_phan=None, progress=None):
     """Quét bổ sung các hạng mục còn thiếu ('anh', 'tai_nguyen', 'link_ngoai') cho một bản quét đã lưu,
     khôi phục dữ liệu chữ/HTML từ `page_sources` để tính lại toàn bộ `issues` chính xác 100% và lưu đè vào đúng `run_id`."""
-    import json
     from urllib.parse import urlparse
-    from bs4 import BeautifulSoup
 
     cfg = load_config()
     old_run = store.get_run(run_id)
@@ -174,28 +299,7 @@ def scan_bo_sung(run_id, cac_phan=None, progress=None):
 
         # 2. Khôi phục các trường tạm (_text, _main_text, _meta_text, _schema_raw) từ page_sources để run_checks không mất cảnh báo cũ
         sources = store.get_page_sources(run_id)
-        for u, rec in pages.items():
-            src_info = sources.get(u) or {}
-            txt = src_info.get("text") or ""
-            htm = src_info.get("html") or ""
-            rec["_text"] = txt
-            if htm and "title" in rec:
-                try:
-                    soup = BeautifulSoup(htm, "lxml")
-                    body = soup.body or soup
-                    for t_el in body.find_all(["script", "style", "noscript", "template", "svg"]):
-                        t_el.decompose()
-                    main_el = soup.find("main") or soup.find("article") or body
-                    rec["_main_text"] = " ".join(main_el.get_text(" ", strip=True).replace("\xa0", " ").split())
-                except Exception:
-                    rec["_main_text"] = txt
-            else:
-                rec["_main_text"] = txt
-            rec["_meta_text"] = " ".join(filter(None, [
-                rec.get("meta_description"), rec.get("og_description"), rec.get("og_title")
-            ]))
-            raw_sc = [json.dumps(b, ensure_ascii=False) for b in (rec.get("schema") or [])]
-            rec["_schema_raw"] = "\n".join(raw_sc)
+        _restore_page_sources_for_checks(pages, sources)
 
         robots_txt = meta.get("robots_text")
         if robots_txt is None and meta.get("co_robots") and mode in ("full", "nhanh"):
@@ -229,6 +333,7 @@ def scan_bo_sung(run_id, cac_phan=None, progress=None):
         }
         issues = run_checks(rebuilt, cfg)
         store.update_run_in_place(run_id, rebuilt, issues)
+        dong_bo_bao_cao_sau_quet(site, run_id)
     return run_id, store.get_run(run_id), issues
 
 

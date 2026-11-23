@@ -559,6 +559,25 @@ try:
                and ("/san-pham/demo/", "quy-tac") in _bs_codes,
                "scan_bo_sung phát hiện thêm ảnh nặng & link ngoài 404 đồng thời bảo toàn 100% cảnh báo quy tắc nội dung từ page_sources")
 
+        # Kiểm thử quét lại lẻ 1 URL sau khi sửa lỗi -> cap_nhat_url_vao_ban_quet_full tự động cập nhật bản quét full & xoá lỗi đã sửa
+        _fixed_demo_page = page(
+            "/san-pham/demo/",
+            images=[],
+            external_links=[],
+            _text="Nội dung trang sản phẩm demo đã sửa sạch không còn từ cũ",
+            _html="<html><body><main><p>Nội dung trang sản phẩm demo đã sửa sạch không còn từ cũ</p></main></body></html>",
+        )
+        _partial_rescan = {"site": "live", "base": B, "mode": "url", "pages": {B + "/san-pham/demo/": _fixed_demo_page}}
+        _up_id, _up_run, _up_iss = _core_t.cap_nhat_url_vao_ban_quet_full("live", _partial_rescan, target_run_id=_part_id)
+        _up_codes = {(i["url"], i["ma"]) for i in _up_iss}
+        expect(
+            _up_id == _part_id
+            and ("/san-pham/demo/", "quy-tac") not in _up_codes
+            and ("/san-pham/demo/", "link-ngoai-gay") not in _up_codes
+            and _up_run["pages"][B + "/san-pham/demo/"]["in_sitemap"] is True,
+            "cap_nhat_url_vao_ban_quet_full: sửa xong URL và quét lại thủ công tự động cập nhật trạng thái mới nhất vào bản quét toàn site",
+        )
+
         # Kiểm thử quản lý đa dự án: doc_cau_hinh_du_an, thong_ke_nhanh & khởi tạo sạch cau-hinh.yaml cho Website B mới
         from seo import du_an as _da_t
         expect(callable(_da_t.doc_cau_hinh_du_an) and callable(_da_t.thong_ke_nhanh),

@@ -16,8 +16,8 @@ import sys
 from seo import store
 from seo.checks import MUC_DO_TEN
 from seo.config import load_config
-from seo.core import (BusyError, compare_runs, compare_with_previous, google_index, google_search, measure_cwv,
-                      scan, scan_bo_sung)
+from seo.core import (BusyError, cap_nhat_url_vao_ban_quet_full, compare_runs, compare_with_previous,
+                      dong_bo_bao_cao_sau_quet, google_index, google_search, measure_cwv, scan, scan_bo_sung)
 from seo.cwv import THIET_BI, fmt
 from seo.diff import DIFF_TEN
 from seo.excel import export_cwv, export_google, export_run, index_table
@@ -75,6 +75,10 @@ def cmd_quet(args):
     if getattr(args, "bo_tai_nguyen", False):
         tuy_chon["kiem_tra_tai_nguyen"] = False
     run_id, run, issues = scan(args.site, mode, progress=progress, tuy_chon=tuy_chon or None)
+    if mode == "full":
+        dong_bo_bao_cao_sau_quet(args.site, run_id)
+    else:
+        cap_nhat_url_vao_ban_quet_full(args.site, run)
     print(f"\n\nĐã quét {len(run['pages'])} URL – lần quét #{run_id}")
     print_issues([i for i in issues if i["muc_do"] != "thong_tin"])
     prev, result = compare_with_previous(run_id)
@@ -97,6 +101,7 @@ def cmd_kiem_url(args):
     base = load_config()["sites"][args.site]["base"].rstrip("/")
     urls = [base + u if u.startswith("/") else u for u in args.urls]
     _, run, issues = scan(args.site, "url", urls=urls, progress=progress, save=False)
+    cap_nhat_url_vao_ban_quet_full(args.site, run)
     for u, r in run["pages"].items():
         print(f"\n\n== {u}  (mã {r['status']}, {r['ms']} ms)")
         if "title" in r:

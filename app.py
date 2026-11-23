@@ -51,7 +51,8 @@ from seo import du_an, store  # noqa: E402
 from seo.checks import MUC_DO_TEN  # noqa: E402
 from seo.config import CONFIG_PATH, REPORT_DIR, ROOT, load_config, site_base  # noqa: E402
 from seo.charts import daily_chart, history_chart  # noqa: E402
-from seo.core import (BusyError, compare_runs, cwv_all_pages, cwv_latest, google_index, google_index_one, google_index_paths, google_search,  # noqa: E402
+from seo.core import (BusyError, cap_nhat_url_vao_ban_quet_full, compare_runs, cwv_all_pages, cwv_latest,  # noqa: E402
+                      dong_bo_bao_cao_sau_quet, google_index, google_index_one, google_index_paths, google_search,
                       latest_full_crawl, measure_cwv, parse_url_list, scan, scan_bo_sung, trang_thai_phan_quet)
 from seo import url_moi  # noqa: E402
 from seo import van_de as vd  # noqa: E402
@@ -985,22 +986,66 @@ def ket_noi_google_ui(mo=False):
             (st.success if ok else st.error)(f"{'✓' if ok else '✗'} **{name}** – {note}")
 
 
-def auto_panel():
-    """Khung lịch tự động ở Tổng quan & Quét & lịch sử: chế độ lịch của dự án + lần chạy gần nhất + kết quả từng việc."""
+def _fmt_giay_ngan(s):
+    s = int(round(s or 0))
+    if s <= 0:
+        return "–"
+    if s < 60:
+        return f"{s}s"
+    m, sec = divmod(s, 60)
+    return f"{m}p {sec:02d}s" if sec else f"{m}p"
+
+
+def _gon_tom_tat_viec_tu_dong(r):
+    """Làm gọn câu tóm tắt của việc tự động (đặc biệt là 'dong_bo' có nhiều bảng con GSC_QG, GSC_TB, GA4_CTA...)."""
+    if r.get("ket_qua") != "ok":
+        return str(r.get("loi_chay") or "Lỗi khi chạy")
+    txt = str(r.get("tom_tat") or "").strip()
+    if not txt:
+        return "Đã hoàn thành"
+    if r.get("viec") == "dong_bo" or "GSC_QG" in txt or "GA4_CTA" in txt:
+        gsc_sum, ga4_sum = 0, 0
+        gsc_rng, ga4_rng = "", ""
+        for m in re.finditer(r"(GSC(?:_[A-Z]+)?|GA4(?:_[A-Z]+)?)\s+(\d{4}-\d{2}-\d{2})\s*→\s*(\d{4}-\d{2}-\d{2})\s*\((\d+)\s*dòng\)", txt):
+            kind, d1, d2, cnt = m.group(1), m.group(2), m.group(3), int(m.group(4))
+            rng_short = f"{d1[8:10]}/{d1[5:7]} → {d2[8:10]}/{d2[5:7]}"
+            if kind.startswith("GSC"):
+                gsc_sum += cnt
+                gsc_rng = gsc_rng or rng_short
+            else:
+                ga4_sum += cnt
+                ga4_rng = ga4_rng or rng_short
+        if gsc_rng or ga4_rng:
+            parts = []
+            if gsc_rng:
+                parts.append(f"Search Console ({gsc_rng}): {gsc_sum:,} dòng")
+            if ga4_rng:
+                parts.append(f"GA4 ({ga4_rng}): {ga4_sum:,} dòng")
+            return " · ".join(parts)
+    # Chuẩn hoá khoảng ngày YYYY-MM-DD → YYYY-MM-DD ở đầu câu thành DD/MM → DD/MM cho gọn
+    txt = re.sub(
+        r"(\d{4})-(\d{2})-(\d{2})\s*→\s*(\d{4})-(\d{2})-(\d{2})",
+        lambda m: f"{m.group(3)}/{m.group(2)} → {m.group(6)}/{m.group(5)}/{m.group(4)}",
+        txt,
+    )
+    return txt
+
+
+def auto_panel(key_prefix="auto"):
+    """Khung lịch tự động ở Tổng quan & Quét & lịch sử: chế độ lịch của dự án + bảng kết quả gọn gàng."""
     info = task_info()
     hist = tu_dong.history(limit=10)
     lich_cur = tu_dong.get_lich_config(cfg)
-    with st.container(border=True, key="card-auto"):
+    with st.container(border=True, key=f"card-{key_prefix}"):
         head = f"**Lịch tự động của dự án:** {tu_dong.nhan_lich_ngan(cfg)}"
         if info and lich_cur["che_do"] != "tat":
             nxt = info.get("lan_sau")
-            head += f" · Giờ chạy Windows: lần tiếp theo {fmt_time(nxt) if nxt else '–'}"
+            head += f" · Giờ chạy Windows: lần tiếp theo **{fmt_time(nxt) if nxt else '–'}**"
             if info.get("trang_thai") == "Disabled":
                 head += " · (Task Windows đang TẮT)"
         elif not info and lich_cur["che_do"] != "tat":
             head += " · (Chưa cài lịch Windows – cài tại Cài đặt › Lịch & lưu trữ)"
         st.markdown(head)
-        st.caption(tu_dong.mo_ta_lich(cfg))
         if lich_cur["che_do"] == "tat":
             st.info("Dự án này đang đặt chế độ **Thủ công 100%** (chỉ quét website & tạo báo cáo khi bấm tay, bỏ qua khi lịch sáng chạy). "
                     "Bạn có thể đổi sang chạy tự động định kỳ bất kỳ lúc nào tại mục **Cài đặt › Lịch & lưu trữ**.")
@@ -1011,34 +1056,100 @@ def auto_panel():
         last = hist[0]
         bad = [r for r in last["viec"] if r["ket_qua"] != "ok"]
         red = [r for r in last["viec"] if r.get("loi") or r.get("nghiem_trong")]
-        msg = f"Lần chạy gần nhất: {fmt_time(last['bat_dau'])}"
+        msg = f"Lần chạy gần nhất: **{fmt_time(last['bat_dau'])}** ({len(last['viec'])} hạng mục)"
         if bad:
-            st.error(msg + f" – {len(bad)} việc KHÔNG chạy được (xem bên dưới)")
+            st.error(msg + f" – {len(bad)} việc KHÔNG chạy được (xem bảng bên dưới)")
         elif red:
-            st.warning(msg + " – có 🔴 lỗi / thay đổi nghiêm trọng")
+            st.warning(msg + " – có 🔴 lỗi / thay đổi nghiêm trọng cần kiểm tra")
         else:
             st.success(msg + " – mọi việc chạy xong, không có lỗi đỏ")
         age = (datetime.now() - datetime.fromisoformat(last["bat_dau"])).days
         if info and lich_cur["che_do"] != "tat" and age >= 3:
             st.warning(f"Đã {age} ngày lịch chưa chạy – máy có tắt nhiều ngày không? Mở Cài đặt › Lịch & lưu trữ để kiểm tra.")
+
+        job_rows = []
+        ct_rows = []
         for r in last["viec"]:
             ok = r["ket_qua"] == "ok"
-            line = f"{'✅' if ok else '❌'} **{r['ten']}** – " + md_escape(r.get("tom_tat") if ok else r.get("loi_chay", ""))
-            line += f" <span class='hdr-muted'>({r.get('giay', 0)} giây"
-            line += f" · Excel {md_escape(Path(r['excel']).name)})</span>" if r.get("excel") else ")</span>"
-            st.markdown(line, unsafe_allow_html=True)
-            if r.get("chi_tiet"):
-                with st.expander(f"Cần xem ({len(r['chi_tiet'])})"):
-                    st.markdown("\n".join("- " + md_escape(x) for x in r["chi_tiet"]))
+            ct_list = r.get("chi_tiet") or []
+            if not ok:
+                st_lbl = "🔴 Lỗi chạy"
+            elif r.get("loi") or r.get("nghiem_trong"):
+                st_lbl = "🔴 Có lỗi / thay đổi"
+            elif ct_list or r.get("canh_bao"):
+                st_lbl = "🟡 Có lưu ý"
+            else:
+                st_lbl = "✅ Xong"
+            job_rows.append({
+                "Hạng mục": r["ten"],
+                "Trạng thái": st_lbl,
+                "Kết quả tóm tắt": _gon_tom_tat_viec_tu_dong(r),
+                "Thời gian": _fmt_giay_ngan(r.get("giay")),
+                "Cần xem": f"{len(ct_list)} mục" if ct_list else "–",
+                "File Excel": Path(r["excel"]).name if r.get("excel") else "–",
+            })
+            for item_txt in ct_list:
+                s_item = str(item_txt).strip()
+                if " – " in s_item:
+                    u_part, note_part = s_item.split(" – ", 1)
+                else:
+                    u_part, note_part = "", s_item
+                ct_rows.append({
+                    "Hạng mục": r["ten"],
+                    "URL / Đối tượng": u_part.strip() or "–",
+                    "Nội dung cần kiểm tra": note_part.strip(),
+                })
+        show_table(
+            pd.DataFrame(job_rows),
+            f"{key_prefix}-jobs",
+            hint=False,
+            column_config={
+                "Hạng mục": st.column_config.TextColumn(width="medium"),
+                "Trạng thái": st.column_config.TextColumn(width="small"),
+                "Kết quả tóm tắt": st.column_config.TextColumn(width="large"),
+                "Thời gian": st.column_config.TextColumn(width="small"),
+                "Cần xem": st.column_config.TextColumn(width="small"),
+            },
+        )
+        if ct_rows:
+            with st.expander(f"Chi tiết các mục cần xem trong lần chạy này ({len(ct_rows)} mục)", expanded=False):
+                show_table(
+                    pd.DataFrame(ct_rows),
+                    f"{key_prefix}-ct",
+                    hint=False,
+                    column_config={
+                        "Hạng mục": st.column_config.TextColumn(width="medium"),
+                        "URL / Đối tượng": st.column_config.TextColumn(width="medium"),
+                        "Nội dung cần kiểm tra": st.column_config.TextColumn(width="large"),
+                    },
+                )
         if len(hist) > 1:
             with st.expander(f"Các lần chạy trước ({len(hist) - 1})"):
+                prev_rows = []
                 for h in hist[1:]:
-                    st.markdown(f"**{fmt_time(h['bat_dau'])}** – " + " · ".join(
-                        ("✅ " if r["ket_qua"] == "ok" else "❌ ") + r["ten"] for r in h["viec"])
-                        + f" · 🔴 {sum(r.get('loi') or 0 for r in h['viec'])}")
+                    v_list = h.get("viec") or []
+                    n_ok = sum(1 for r in v_list if r.get("ket_qua") == "ok")
+                    n_red = sum(int(r.get("loi") or 0) for r in v_list)
+                    prev_rows.append({
+                        "Thời điểm": fmt_time(h["bat_dau"]),
+                        "Kết quả": f"✅ {n_ok}/{len(v_list)} việc xong" if n_ok == len(v_list) else f"⚠️ {n_ok}/{len(v_list)} việc xong",
+                        "Lỗi đỏ": n_red,
+                        "Các hạng mục đã chạy": " · ".join(r["ten"] for r in v_list),
+                    })
+                show_table(
+                    pd.DataFrame(prev_rows),
+                    f"{key_prefix}-hist",
+                    hint=False,
+                    column_config={
+                        "Thời điểm": st.column_config.TextColumn(width="small"),
+                        "Kết quả": st.column_config.TextColumn(width="small"),
+                        "Lỗi đỏ": st.column_config.NumberColumn(format="%d", width="small"),
+                        "Các hạng mục đã chạy": st.column_config.TextColumn(width="large"),
+                    },
+                )
 
 
-def do_scan(site, mode, urls=None, save=True, ghi_chu="", tuy_chon=None):
+def do_scan(site, mode, urls=None, save=True, ghi_chu="", tuy_chon=None, cap_nhat_full=True):
     bar = st.progress(0.0, text="Đang bắt đầu…")
 
     def progress(done, total, msg):
@@ -1046,7 +1157,11 @@ def do_scan(site, mode, urls=None, save=True, ghi_chu="", tuy_chon=None):
 
     try:
         with st.spinner("Đang quét – vui lòng giữ nguyên trang này…"):
-            result = scan(site, mode, urls=urls, progress=progress, save=save, ghi_chu=ghi_chu, tuy_chon=tuy_chon)
+            run_id, run_data, issues = scan(site, mode, urls=urls, progress=progress, save=save, ghi_chu=ghi_chu, tuy_chon=tuy_chon)
+            if mode == "full" and save and run_id:
+                dong_bo_bao_cao_sau_quet(site, run_id)
+            elif cap_nhat_full and mode in ("url", "nhanh"):
+                cap_nhat_url_vao_ban_quet_full(site, run_data)
     except BusyError as e:
         bar.empty()
         st.warning(f"{e}")
@@ -1054,7 +1169,7 @@ def do_scan(site, mode, urls=None, save=True, ghi_chu="", tuy_chon=None):
     bar.empty()
     cached_run.clear()
     run_counts.clear()
-    return result
+    return run_id, run_data, issues
 
 
 def do_scan_bo_sung(run_id, cac_phan=None):
@@ -2707,7 +2822,7 @@ if page in ("🏠 Tổng quan", "Tổng quan"):
             thanh_xuat_nhanh_trang("tong_quan", "ov-xbc")
         if site == "live":
             with st.expander("Lịch tự động – lần chạy gần nhất"):
-                auto_panel()
+                auto_panel("auto-ov")
 
     # ---- Dòng nguồn dữ liệu (thu gọn, bấm được)
     if site == "live":
@@ -2829,7 +2944,8 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                     st.rerun()
     with st.expander("Quét danh sách URL – sau khi sửa vài trang"):
         huong_dan("Dán tối đa 50 URL (mỗi dòng một URL hoặc đường dẫn /…). Công cụ quét riêng các trang này, lưu thành "
-                   "một bản quét kiểu **Danh sách URL** trong lịch sử, và so với lần quét toàn bộ gần nhất.")
+                   "một bản quét kiểu **Danh sách URL** trong lịch sử, so với lần quét toàn bộ gần nhất và **tự động cập nhật "
+                   "trạng thái mới nhất của các URL này vào bản quét toàn site hiện tại & Báo cáo Ngày**.")
         ltxt = st.text_area("Danh sách URL", key="scan-list", height=120, label_visibility="collapsed",
                             placeholder=f"{ACTIVE_BASE}/bang-gia/\n/blog/bai-vua-sua/")
         l_ok, l_bad = parse_url_list(ltxt or "", cfg["sites"][site]["base"])
@@ -2837,17 +2953,34 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
             st.warning(f"Bỏ qua {len(l_bad)} dòng không thuộc website đang chọn: " + ", ".join(l_bad[:5]))
         if st.button(f"Quét {min(len(l_ok), 50)} URL", disabled=not l_ok, key="scan-list-btn"):
             base_ = cfg["sites"][site]["base"].rstrip("/")
-            rid_, _, _ = do_scan(site, "url", urls=[base_ + x for x in l_ok[:50]], ghi_chu=note)
+            lfull_before = next((r for r in runs if r["mode"] == "full"), None)
+            rid_, lrun_new, _ = do_scan(site, "url", urls=[base_ + x for x in l_ok[:50]], ghi_chu=note, cap_nhat_full=False)
+            if lfull_before:
+                ch_, moi_, het_ = compare_runs(lfull_before["id"], rid_)
+                st.session_state["scan-list-diff"] = {
+                    "rid": rid_,
+                    "full_id": lfull_before["id"],
+                    "ch": ch_,
+                    "moi": moi_,
+                    "het": het_,
+                }
+                cap_nhat_url_vao_ban_quet_full(site, lrun_new, target_run_id=lfull_before["id"])
+                cached_run.clear()
+                run_counts.clear()
             st.session_state["scan-list-res"] = rid_
-            run_counts.clear()
-            st.toast(f"Đã quét {min(len(l_ok), 50)} URL (lần #{rid_})")
+            st.toast(f"Đã quét & cập nhật trạng thái mới nhất cho {min(len(l_ok), 50)} URL (lần #{rid_})")
+            st.rerun()
         lres = st.session_state.get("scan-list-res")
         lfull = next((r for r in runs if r["mode"] == "full" and (not lres or r["id"] < lres)), None)
         if lres and lfull and any(r["id"] == lres for r in runs):
-            ch_, moi_, het_ = compare_runs(lfull["id"], lres)
+            saved_diff = st.session_state.get("scan-list-diff")
+            if saved_diff and saved_diff.get("rid") == lres:
+                ch_, moi_, het_ = saved_diff["ch"], saved_diff["moi"], saved_diff["het"]
+            else:
+                ch_, moi_, het_ = compare_runs(lfull["id"], lres)
             _lr_meta = next(r for r in runs if r["id"] == lres)
             st.markdown(f"**Kết quả:** {md_escape(ten_ban_quet(_lr_meta, ngan=True))}  \n"
-                        f"so với {md_escape(ten_ban_quet(lfull, ngan=True))}  \n"
+                        f"so với {md_escape(ten_ban_quet(lfull, ngan=True))} · **Đã cập nhật trạng thái mới vào bản quét #{lfull['id']} & Báo cáo Ngày**  \n"
                         f"{len(ch_)} thay đổi · {len(moi_)} vấn đề mới · {len(het_)} vấn đề đã hết")
             if ch_:
                 show_table(changes_table(ch_), "scan-list-ch", hint=False)
@@ -2951,7 +3084,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
         tieu_de("Lịch tự động", sub=True, guide="Lịch Windows chạy mỗi sáng: quét website, index URL mới, lấy số liệu "
                 "Google; đầu tuần thêm Search Console 28 ngày, index mọi URL, tốc độ trang chính; đầu tháng tốc độ toàn "
                 "bộ trang; ngày 3 báo cáo tháng. Đổi giờ ở Cài đặt › Lịch & lưu trữ.")
-        auto_panel()
+        auto_panel("auto-qls")
         nguon_dong_cuoi("scan")
     _db_sz_mb = (store.DB_PATH.stat().st_size / 1e6) if store.DB_PATH.exists() else 0.0
     st.caption(f"Dữ liệu lưu tại {store.DB_PATH} ({_db_sz_mb:.1f} MB)  \n"
@@ -3558,19 +3691,23 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
     )
     a1.caption(f"{loai_trang(path)}{twin_note} · [mở trang trên web ↗]({base}{path})  \nBản quét: {ten_ban_quet(full_runs[0], ngan=True)}")
     if a2.button("Kiểm tra lại ngay", width="stretch", key="hs-live-btn",
-                 help="Tải trang ngay bây giờ (không lưu) và so với lần quét – dùng sau khi vừa sửa trang"):
-        _, lrun_, liss = do_scan(site, "url", urls=[base + path], save=False)
+                 help="Tải lại trang này ngay bây giờ, đối chiếu trước/sau và tự động cập nhật trạng thái mới nhất vào bản quét toàn site & Báo cáo Ngày"):
+        old_rec_snap = copy.deepcopy(rec)
+        old_own_snap = copy.deepcopy(own)
+        _, lrun_, liss = do_scan(site, "url", urls=[base + path], save=False, cap_nhat_full=True)
         st.session_state["hs-live"] = {"path": path, "luc": datetime.now().isoformat(timespec="seconds"),
+                                       "old_rec": old_rec_snap, "old_issues": old_own_snap,
                                        "rec": next(iter(lrun_["pages"].values())), "issues": liss}
+        st.toast(f"Đã kiểm tra & cập nhật trạng thái mới nhất của {path} vào bản quét #{full_runs[0]['id']}")
+        st.rerun()
     live = st.session_state.get("hs-live")
     if live and live["path"] == path:
         with st.container(border=True, key="card-hs-live"):
             from seo.diff import compare as diff_compare
-            old_r = {"mode": "url", "pages": {base + path: rec}, "issues": own}
+            old_r = {"mode": "url", "pages": {base + path: live.get("old_rec", rec)}, "issues": live.get("old_issues", own)}
             new_r = {"mode": "url", "pages": {base + path: live["rec"]}, "issues": vd.loc(live["issues"])}
             ch, moi_, het_ = diff_compare(old_r, new_r, cfg.get("trang_co_y_noindex", []))
-            st.markdown(f"**Kiểm tra lại lúc {ngay_than_thien(live['luc'])}**  \n"
-                        f"so với bản quét {md_escape(ten_ban_quet(full_runs[0], ngan=True))}  \n"
+            st.markdown(f"**Kiểm tra lại lúc {ngay_than_thien(live['luc'])}** · **Đã cập nhật trạng thái mới vào bản quét #{full_runs[0]['id']} & Báo cáo Ngày**  \n"
                         f"{len(ch)} thay đổi · {len(moi_)} vấn đề mới · {len(het_)} vấn đề đã hết")
             if ch:
                 show_table(changes_table(ch), "hs-live-ch", hint=False)
@@ -6821,7 +6958,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
             else:
                 st.info("Bản quét gốc đã được dọn theo quy tắc lưu trữ; bấm nút trên để mở trang Vấn đề.")
 
-    def render_bc_quet_metrics(q_info, rep_id, ky_txt):
+    def render_bc_quet_metrics(q_info, rep_id, ky_txt, sub_note=""):
         k = st.columns(4)
         with k[0].container(border=True, key=f"card-bc-url-{rep_id}"):
             st.metric("URL đã quét", q_info["so_url"])
@@ -6833,7 +6970,8 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
                           help="Bấm vào thẻ này để mở popup xem nhanh các vấn đề và chuyển tới trang báo cáo chi tiết.")
                 if st.button(f"Xem nhanh {MUC_DO_TEN[lv]}", key=f"bclvbtn-{rep_id}-{lv}"):
                     bc_issues_dialog(q_info, lv, ky_txt)
-        st.caption("Bấm vào thẻ **🔴 Lỗi**, **🟡 Cảnh báo** hoặc **🔵 Ghi nhận** ở trên để mở popup xem nhanh vấn đề & chuyển tới trang chi tiết.")
+        note_prefix = (f"{sub_note} · " if sub_note else "")
+        st.caption(note_prefix + "Bấm vào thẻ **🔴 Lỗi**, **🟡 Cảnh báo** hoặc **🔵 Ghi nhận** ở trên để mở popup xem nhanh vấn đề & chuyển tới trang chi tiết.")
 
     if rep["loai"] == "ngay":
         q = d.get("quet")
@@ -6841,20 +6979,55 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
             st.success("Không có thay đổi so với hôm trước." if q and q.get("run_truoc") else
                        "Lần quét đầu tiên – chưa có hôm trước để so.")
         if q:
-            render_bc_quet_metrics(q, rep["id"], ky_nhan(meta))
             if d.get("tao_bu"):
-                st.caption(f"Dùng trạng thái bản quét gần nhất trước đó: {ngay_than_thien(q['run_luc'])} (#{q['run_id']}) · không quét mới trong ngày do tắt máy")
+                q_sub_note = f"Dùng trạng thái bản quét gần nhất trước đó: {ngay_than_thien(q['run_luc'])} (#{q['run_id']})"
             elif q.get("run_truoc"):
-                st.caption(f"Bản quét {ngay_than_thien(q['run_luc'])} (#{q['run_id']})  \n"
-                           f"so với {ngay_than_thien(q['run_truoc_luc'])} (#{q['run_truoc']})")
+                q_sub_note = f"Bản quét {ngay_than_thien(q['run_luc'])} (#{q['run_id']}) so với {ngay_than_thien(q['run_truoc_luc'])} (#{q['run_truoc']})"
+            else:
+                q_sub_note = f"Bản quét {ngay_than_thien(q['run_luc'])} (#{q['run_id']})"
+            render_bc_quet_metrics(q, rep["id"], ky_nhan(meta), sub_note=q_sub_note)
             if q["moi"]:
-                st.markdown("**Vấn đề mới**")
-                for t in q["moi"]:
-                    st.markdown(f"- {MUC_ICON[t['muc_do']]} **{md_escape(t['ten'])}** – {md_escape(ds_url(t['urls']))}")
+                n_u_moi = sum(len(t["urls"]) for t in q["moi"])
+                st.markdown(f"**Vấn đề mới ({len(q['moi'])} loại · {n_u_moi} lượt URL)**")
+                show_table(
+                    pd.DataFrame([{
+                        "Mức độ": MUC_DO_TEN.get(t["muc_do"], t["muc_do"]),
+                        "Nhóm": t.get("nhom") or "",
+                        "Vấn đề mới": t["ten"],
+                        "Số URL": len(t["urls"]),
+                        "URL bị ảnh hưởng": ", ".join(t["urls"]),
+                    } for t in q["moi"]]),
+                    f"bc-moi-{rep['id']}",
+                    hint=False,
+                    column_config={
+                        "Mức độ": st.column_config.TextColumn(width="small"),
+                        "Nhóm": st.column_config.TextColumn(width="small"),
+                        "Vấn đề mới": st.column_config.TextColumn(width="medium"),
+                        "Số URL": st.column_config.NumberColumn(format="%d", width="small"),
+                        "URL bị ảnh hưởng": st.column_config.TextColumn(width="large"),
+                    },
+                )
             if q["het"]:
-                st.markdown("**Đã hết**")
-                for t in q["het"]:
-                    st.markdown(f"- ✅ {md_escape(t['ten'])} – {md_escape(ds_url(t['urls']))}")
+                n_u_het = sum(len(t["urls"]) for t in q["het"])
+                st.markdown(f"**Vấn đề đã hết ({len(q['het'])} loại · {n_u_het} lượt URL)**")
+                show_table(
+                    pd.DataFrame([{
+                        "Trạng thái": "✅ Đã hết",
+                        "Nhóm": t.get("nhom") or "",
+                        "Vấn đề đã xử lý": t["ten"],
+                        "Số URL": len(t["urls"]),
+                        "URL đã hết lỗi": ", ".join(t["urls"]),
+                    } for t in q["het"]]),
+                    f"bc-het-{rep['id']}",
+                    hint=False,
+                    column_config={
+                        "Trạng thái": st.column_config.TextColumn(width="small"),
+                        "Nhóm": st.column_config.TextColumn(width="small"),
+                        "Vấn đề đã xử lý": st.column_config.TextColumn(width="medium"),
+                        "Số URL": st.column_config.NumberColumn(format="%d", width="small"),
+                        "URL đã hết lỗi": st.column_config.TextColumn(width="large"),
+                    },
+                )
         if d.get("nghiem_trong"):
             st.markdown("**Thay đổi nghiêm trọng trên trang**")
             show_table(pd.DataFrame([{"URL": c["url"], "Thay đổi": c["loai"], "Trước": c["truoc"], "Sau": c["sau"]}

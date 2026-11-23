@@ -357,14 +357,17 @@ def run(jobs=None, today=None, log=print, cfg=None):
                     )
                 else:
                     run_id, run_data, issues = _retry_busy(lambda: scan("live", "full", nguon="tu_dong"), log)
+                from . import van_de as vd
                 prev, res = compare_with_previous(run_id)
                 serious = [c for c in (res[0] if res else []) if c["muc_do"] == "nghiem_trong"]
-                rec.update(ma=f"quét #{run_id}", loi=sum(i["muc_do"] == "loi" for i in issues),
-                           canh_bao=sum(i["muc_do"] == "canh_bao" for i in issues),
-                           nghiem_trong=len(serious), moi=len(res[1]) if res else 0)
-                rec["tom_tat"] = (f"{len(run_data['pages'])} URL · 🔴 {rec['loi']} lỗi · 🟡 {rec['canh_bao']} · "
+                issues_loc = vd.loc(issues)
+                moi_loc = vd.loc(res[1]) if res else []
+                rec.update(ma=f"quét #{run_id}", loi=sum(i["muc_do"] == "loi" for i in issues_loc),
+                           canh_bao=sum(i["muc_do"] == "canh_bao" for i in issues_loc),
+                           nghiem_trong=len(serious), moi=len(moi_loc))
+                rec["tom_tat"] = (f"{len(run_data['pages'])} URL · 🔴 {rec['loi']} lỗi · 🟡 {rec['canh_bao']} cảnh báo · "
                                   f"{len(serious)} thay đổi nghiêm trọng · {rec['moi']} vấn đề mới so với #{prev}")
-                rec["chi_tiet"] = [f"{i['url']} – {i['mo_ta']}" for i in issues if i["muc_do"] == "loi"][:20] + \
+                rec["chi_tiet"] = [f"{i['url']} – {i['mo_ta']}" for i in issues_loc if i["muc_do"] == "loi"][:20] + \
                                   [f"{c['url']} – {c['loai']}" for c in serious][:20]
                 if rec["loi"] or serious:
                     from .excel import export_run
@@ -417,9 +420,21 @@ def run(jobs=None, today=None, log=print, cfg=None):
             elif job == "dong_bo":
                 from .google_sync import sync
                 res = sync(cfg)
+                gsc_rows = sum(v[2] for k, v in res.items() if isinstance(v, tuple) and k.startswith("gsc"))
+                ga4_rows = sum(v[2] for k, v in res.items() if isinstance(v, tuple) and k.startswith("ga4"))
+                gsc_rng = next((f"{str(v[0])[8:10]}/{str(v[0])[5:7]} → {str(v[1])[8:10]}/{str(v[1])[5:7]}"
+                                for k, v in res.items() if isinstance(v, tuple) and k.startswith("gsc")), "")
+                ga4_rng = next((f"{str(v[0])[8:10]}/{str(v[0])[5:7]} → {str(v[1])[8:10]}/{str(v[1])[5:7]}"
+                                for k, v in res.items() if isinstance(v, tuple) and k.startswith("ga4")), "")
+                parts_db = []
+                if gsc_rng:
+                    parts_db.append(f"Search Console ({gsc_rng}): {gsc_rows:,} dòng")
+                if ga4_rng:
+                    parts_db.append(f"GA4 ({ga4_rng}): {ga4_rows:,} dòng")
+                if "ga4_loi" in res:
+                    parts_db.append(f"GA4 lỗi: {res['ga4_loi']}")
                 rec.update(ma="đồng bộ", loi=0, canh_bao=0,
-                           tom_tat=" · ".join(f"{k.upper()} {v[0]} → {v[1]} ({v[2]} dòng)" for k, v in res.items()
-                                              if isinstance(v, tuple)) + (f" · GA4 lỗi: {res['ga4_loi']}" if "ga4_loi" in res else ""))
+                           tom_tat=" · ".join(parts_db) or "Đã kiểm tra đồng bộ Google")
             elif job == "index":
                 run_id, irun, ii = google_index()
                 ok = sum(1 for r in irun["results"] if r.get("verdict") == "PASS")
@@ -544,6 +559,56 @@ def run(jobs=None, today=None, log=print, cfg=None):
             except Exception as e:  # noqa: BLE001
                 log(f"Gửi thông báo tự động lỗi: {e}")
     return entry
+
+
+def dong_bo_tom_tat_quet_hom_nay(run_id=None):
+    """Khi người dùng quét lại (toàn site, bổ sung hoặc quét lại các URL vừa sửa) trong cùng ngày với lần chạy tự động
+    gần nhất, cập nhật lại dòng tóm tắt 'Quét website' trong du-lieu/tu-dong.jsonl để khung Lịch tự động phản ánh
+    đúng tình trạng mới nhất sau khi đã sửa lỗi."""
+    if not LOG.exists():
+        return False
+    try:
+        from . import van_de as vd
+        lines = LOG.read_text(encoding="utf-8").splitlines()
+        if not lines:
+            return False
+        last_entry = json.loads(lines[-1])
+        entry_day = (last_entry.get("bat_dau") or "")[:10]
+        full_runs = [r for r in store.list_runs("live", limit=20) if r["mode"] == "full"]
+        if not full_runs:
+            return False
+        cur_meta = next((r for r in full_runs if r["id"] == run_id), full_runs[0])
+        if cur_meta["started"][:10] != entry_day and str(date.today()) != entry_day:
+            return False
+        q_viec = next((v for v in (last_entry.get("viec") or []) if v.get("viec") == "quet"), None)
+        if not q_viec:
+            return False
+        run_obj = store.get_run(cur_meta["id"])
+        if not run_obj:
+            return False
+        issues_loc = vd.loc(run_obj["issues"])
+        prev, res = compare_with_previous(cur_meta["id"])
+        serious = [c for c in (res[0] if res else []) if c["muc_do"] == "nghiem_trong"]
+        moi_loc = vd.loc(res[1]) if res else []
+        n_loi = sum(i["muc_do"] == "loi" for i in issues_loc)
+        n_cb = sum(i["muc_do"] == "canh_bao" for i in issues_loc)
+        q_viec.update(
+            ma=f"quét #{cur_meta['id']}",
+            loi=n_loi,
+            canh_bao=n_cb,
+            nghiem_trong=len(serious),
+            moi=len(moi_loc),
+            tom_tat=(f"{len(run_obj['pages'])} URL · 🔴 {n_loi} lỗi · 🟡 {n_cb} cảnh báo · "
+                     f"{len(serious)} thay đổi nghiêm trọng · {len(moi_loc)} vấn đề mới"
+                     + (f" so với #{prev}" if prev else "")),
+            chi_tiet=([f"{i['url']} – {i['mo_ta']}" for i in issues_loc if i["muc_do"] == "loi"][:20]
+                      + [f"{c['url']} – {c['loai']}" for c in serious][:20]),
+        )
+        lines[-1] = json.dumps(last_entry, ensure_ascii=False)
+        LOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def history(limit=30):
