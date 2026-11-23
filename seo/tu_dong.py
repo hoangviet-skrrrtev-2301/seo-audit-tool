@@ -86,6 +86,7 @@ MAC_DINH_LICH = {
     "do_cwv_tuan": True,
     "do_cwv_thang": True,
     "bao_cao_ngay": True,
+    "tao_bu_bao_cao_ngay": True,
     "bao_cao_tuan": True,
     "thu_bao_cao_tuan": 2,
     "bao_cao_thang": True,
@@ -152,6 +153,7 @@ def get_lich_config(cfg=None) -> dict:
     out["ngay_bao_cao_thang"] = max(1, min(28, int(out.get("ngay_bao_cao_thang") or 3)))
 
     if che_do == "mac_dinh":
+        tao_bu_ngay = bool(out.get("tao_bu_bao_cao_ngay", True))
         out.update(
             tan_suat_quet="hang_ngay",
             pham_vi_quet="day_du",
@@ -162,6 +164,7 @@ def get_lich_config(cfg=None) -> dict:
             do_cwv_tuan=True,
             do_cwv_thang=bool((cfg.get("cwv") or {}).get("do_toan_bo_hang_thang", True)),
             bao_cao_ngay=True,
+            tao_bu_bao_cao_ngay=tao_bu_ngay,
             bao_cao_tuan=True,
             thu_bao_cao_tuan=2,
             bao_cao_thang=True,
@@ -200,10 +203,11 @@ def mo_ta_lich(cfg=None) -> str:
     if cd == "tat":
         return "Thủ công 100% – chỉ quét website và tạo báo cáo khi bấm tay (bỏ qua khi lịch sáng Windows chạy)."
     if cd == "mac_dinh":
+        bu_sfx = " (có tạo bù ngày tắt máy)" if lich.get("tao_bu_bao_cao_ngay", True) else ""
         return (
             "Đầy đủ hằng ngày: Quét toàn site + Đồng bộ GSC/GA4 + Kiểm tra URL mới mỗi sáng · "
             "Đầu tuần phân tích GSC 28 ngày, kiểm tra Index & đo tốc độ · "
-            "Báo cáo Ngày / Tuần (chốt Thứ Tư) / Tháng (ngày 3)."
+            f"Báo cáo Ngày{bu_sfx} / Tuần (chốt Thứ Tư) / Tháng (ngày 3)."
         )
     parts = []
     ts = lich["tan_suat_quet"]
@@ -228,7 +232,7 @@ def mo_ta_lich(cfg=None) -> str:
         parts.append("Đồng bộ GSC/GA4 mỗi sáng")
     bc_parts = []
     if lich["bao_cao_ngay"]:
-        bc_parts.append("Ngày")
+        bc_parts.append("Ngày" + (" (tạo bù ngày tắt máy)" if lich.get("tao_bu_bao_cao_ngay", True) else ""))
     if lich["bao_cao_tuan"]:
         bc_parts.append(f"Tuần ({THU_TRONG_TUAN.get(lich['thu_bao_cao_tuan'], 'Thứ Tư')})")
     if lich["bao_cao_thang"]:

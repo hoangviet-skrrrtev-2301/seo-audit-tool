@@ -94,6 +94,25 @@ expect(len(b08_list) == 1 and b08_list[0]["id"] == b08_truoc["id"] and b08_list[
        "phiên sau đủ dữ liệu → ghi đè tại chỗ báo cáo ngày (giữ nguyên ID, không tạo bản mới) và chuyển sang Đã chốt")
 expect(bc.lay(b08_list[0]["id"])["du_lieu"]["google"]["ngay"] == "2026-11-07",
        "báo cáo ngày thống kê đúng dữ liệu Google của ngày hôm qua (07/11)")
+b07_bu = [x for x in bc.danh_sach(["ngay"]) if x["ky_tu"] == "2026-11-07"]
+expect(
+    len(b07_bu) == 1
+    and bc.lay(b07_bu[0]["id"])["du_lieu"].get("tao_bu") is True
+    and "Tạo bù" in b07_bu[0]["tom_tat"]
+    and bc.lay(b07_bu[0]["id"])["du_lieu"]["google"]["ngay"] == "2026-11-06",
+    "tự động tạo bù Báo cáo Ngày cho ngày tắt máy (07/11) với đầy đủ số liệu Google ngày 06/11 và giữ trạng thái bản quét #3",
+)
+# Khi tắt công tắc tao_bu_bao_cao_ngay -> ẩn/xoá báo cáo ngày tạo bù; khi bật lại -> tự động tạo bù lại
+bc.cap_nhat(date(2026, 11, 9), log=None, cfg={"lich_tu_dong": {"che_do": "mac_dinh", "tao_bu_bao_cao_ngay": False}})
+expect(
+    not any(x["ky_tu"] == "2026-11-07" for x in bc.danh_sach(["ngay"])),
+    "khi TẮT công tắc tao_bu_bao_cao_ngay → không tạo bù và tự ẩn báo cáo của ngày tắt máy",
+)
+bc.cap_nhat(date(2026, 11, 9), log=None, cfg={"lich_tu_dong": {"che_do": "mac_dinh", "tao_bu_bao_cao_ngay": True}})
+expect(
+    any(x["ky_tu"] == "2026-11-07" for x in bc.danh_sach(["ngay"])),
+    "khi BẬT lại công tắc tao_bu_bao_cao_ngay → tự động tạo bù lại báo cáo ngày tắt máy",
+)
 # Kiểm tra báo cáo ngày đã chốt nhưng lúc đó GA4 tạm thiếu ('chua_co'), sau đó ga4_ngay đồng bộ bù → tự động ghi đè bổ sung GA4 🟢 Đủ
 with _con() as con:
     con.execute("INSERT OR REPLACE INTO dong_bo VALUES ('ga4', '2026-10-26', '2026-11-09', '2026-11-10T08:30:00', '123456')")

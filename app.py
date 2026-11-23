@@ -6538,31 +6538,52 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
 
     with st.container(key="loc-bc"):
         f1, f2, f3 = st.columns([3.4, 1.3, 1.7], vertical_alignment="bottom")
-    loai = f1.pills("Loại báo cáo", list(bc.LOAI_TEN), selection_mode="multi", default=list(bc.LOAI_TEN),
-                    format_func=bc.LOAI_TEN.get, key="bc-loai") or list(bc.LOAI_TEN)
-    if f2.button("Cập nhật báo cáo", width="stretch",
-                 help="Tạo báo cáo hôm nay (nếu đã quét), tính lại các báo cáo ngày / tuần / tháng còn đang cập nhật "
-                      "từ số liệu đã lưu trên máy"):
-        with st.spinner("Đang cập nhật báo cáo…"):
-            done = bc.cap_nhat(log=None)
-        st.toast("Đã cập nhật: " + (", ".join(done) if done else "không có gì mới"))
-    if f3.button("Đồng bộ Google & Cập nhật", type="primary", width="stretch",
-                 disabled=not gsettings().get("email"),
-                 help="Lấy dữ liệu mới nhất từ Google (GSC + GA4) ngay lúc này rồi ghi đè lại các báo cáo Đang cập nhật "
-                      "(dùng khi kiểm tra lại vào buổi chiều/tối mà không cần chờ sáng hôm sau)"):
-        bar = st.progress(0.0, text="Đang đồng bộ dữ liệu từ Google…")
-        try:
-            google_sync(cfg, progress=lambda d_, t_, m_: bar.progress(min(d_ / max(t_, 1), 1.0), text=m_))
-        except GoogleError as e:
+        loai = f1.pills("Loại báo cáo", list(bc.LOAI_TEN), selection_mode="multi", default=list(bc.LOAI_TEN),
+                        format_func=bc.LOAI_TEN.get, key="bc-loai") or list(bc.LOAI_TEN)
+        if f2.button("Cập nhật báo cáo", width="stretch",
+                     help="Tạo báo cáo hôm nay (nếu đã quét), tạo bù các ngày tắt máy (nếu bật) và tính lại các báo cáo "
+                          "ngày / tuần / tháng còn đang cập nhật từ số liệu đã lưu trên máy"):
+            with st.spinner("Đang cập nhật báo cáo…"):
+                done = bc.cap_nhat(log=None, cfg=cfg)
+            st.toast("Đã cập nhật: " + (", ".join(done) if done else "không có gì mới"))
+        if f3.button("Đồng bộ Google & Cập nhật", type="primary", width="stretch",
+                     disabled=not gsettings().get("email"),
+                     help="Lấy dữ liệu mới nhất từ Google (GSC + GA4) ngay lúc này rồi ghi đè lại các báo cáo Đang cập nhật "
+                          "(dùng khi kiểm tra lại vào buổi chiều/tối mà không cần chờ sáng hôm sau)"):
+            bar = st.progress(0.0, text="Đang đồng bộ dữ liệu từ Google…")
+            try:
+                google_sync(cfg, progress=lambda d_, t_, m_: bar.progress(min(d_ / max(t_, 1), 1.0), text=m_))
+            except GoogleError as e:
+                bar.empty()
+                st.error(str(e))
+                st.stop()
+            bar.progress(0.95, text="Đang ghi đè các báo cáo còn thiếu dữ liệu…")
+            done = bc.cap_nhat(log=None, cfg=cfg)
             bar.empty()
-            st.error(str(e))
-            st.stop()
-        bar.progress(0.95, text="Đang ghi đè các báo cáo còn thiếu dữ liệu…")
-        done = bc.cap_nhat(log=None)
-        bar.empty()
-        period_data.clear()
-        st.toast("Đã đồng bộ Google & cập nhật: " + (", ".join(done) if done else "đã kiểm tra đầy đủ"))
-        st.rerun()
+            period_data.clear()
+            st.toast("Đã đồng bộ Google & cập nhật: " + (", ".join(done) if done else "đã kiểm tra đầy đủ"))
+            st.rerun()
+        _cur_taobu_bc = bc.cho_phep_tao_bu_ngay(cfg)
+        _bc_proj_ma = (du_an.dang_chon() or {}).get("ma") or "root"
+        _new_taobu_bc = st.toggle(
+            "Tự động tạo bù Báo cáo Ngày cho những ngày tắt máy (tổng hợp đủ số liệu GA4 & Search Console của ngày đó)",
+            value=_cur_taobu_bc,
+            key=f"bc-taobu-ngay-{_bc_proj_ma}-{st.session_state.get('cd-ver', 0)}",
+            help="Khi BẬT: nếu có ngày tắt máy không quét website (vd. Chủ nhật), lần mở máy tiếp theo công cụ tự động tạo bù Báo cáo Ngày cho ngày đó với đầy đủ số liệu GA4 & Search Console từ Google và giữ trạng thái website từ bản quét gần nhất trước đó. Khi TẮT: chỉ hiển thị báo cáo của những ngày có mở máy chạy quét.",
+        )
+        if bool(_new_taobu_bc) != bool(_cur_taobu_bc):
+            from seo import cai_dat as _cd_bc
+            _cd_bc.luu({("lich_tu_dong", "tao_bu_bao_cao_ngay"): bool(_new_taobu_bc)}, ly_do="lich-luu-tru")
+            st.cache_data.clear()
+            cfg = load_config()
+            done_bu = bc.cap_nhat(log=None, cfg=cfg)
+            st.session_state["cd-ver"] = int(st.session_state.get("cd-ver", 0) or 0) + 1
+            st.toast(
+                ("Đã BẬT tự động tạo bù Báo cáo Ngày: " + (", ".join(done_bu) if done_bu else "đã kiểm tra đủ các ngày"))
+                if _new_taobu_bc else
+                "Đã TẮT tự động tạo bù Báo cáo Ngày (chỉ hiện ngày có bản quét)"
+            )
+            st.rerun()
 
     # ---------- Ghép báo cáo nhiều trang (HTML · PDF · Excel · Gửi Email)
     _gio_bc = st.session_state.get("gio_ghep_bc")
@@ -6685,6 +6706,8 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
         with b1:
             nhan_ = f":{LOAI_MAU[rep['loai']]}-badge[{bc.LOAI_TEN[rep['loai']]}]"
             nhan_ += (" :orange-badge[Đang cập nhật]" if rep["trang_thai"] == "tam_tinh" else " :green-badge[Đã chốt]")
+            if rep["loai"] == "ngay" and d.get("tao_bu"):
+                nhan_ += " :blue-badge[Tạo bù ngày tắt máy]"
             st.markdown(nhan_)
             ten = {"ngay": "Báo cáo ngày", "tuan": "Tổng kết", "thang": "Tổng kết"}[rep["loai"]]
             st.markdown(f"### {ten} {ky_nhan(meta).lower() if rep['loai'] != 'ngay' else ky_nhan(meta)}")
@@ -6814,12 +6837,21 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
 
     if rep["loai"] == "ngay":
         q = d.get("quet")
-        if not d.get("co_thay_doi"):
+        if d.get("tao_bu"):
+            st.info(
+                f"**Báo cáo tạo bù cho ngày tắt máy ({ky_nhan(meta)})**: Ngày này máy tắt không chạy quét website mới, "
+                f"nên công cụ giữ nguyên trạng thái sức khoẻ website từ bản quét gần nhất trước đó "
+                + (f"(**#{q['run_id']} · {ngay_than_thien(q['run_luc'])}**) " if q else "")
+                + "và tổng hợp đầy đủ số liệu **GA4 & Search Console** từ Google."
+            )
+        elif not d.get("co_thay_doi"):
             st.success("Không có thay đổi so với hôm trước." if q and q.get("run_truoc") else
                        "Lần quét đầu tiên – chưa có hôm trước để so.")
         if q:
             render_bc_quet_metrics(q, rep["id"], ky_nhan(meta))
-            if q.get("run_truoc"):
+            if d.get("tao_bu"):
+                st.caption(f"Dùng trạng thái bản quét gần nhất trước đó: {ngay_than_thien(q['run_luc'])} (#{q['run_id']}) · không quét mới trong ngày do tắt máy")
+            elif q.get("run_truoc"):
                 st.caption(f"Bản quét {ngay_than_thien(q['run_luc'])} (#{q['run_id']})  \n"
                            f"so với {ngay_than_thien(q['run_truoc_luc'])} (#{q['run_truoc']})")
             if q["moi"]:
@@ -7144,6 +7176,9 @@ else:
         if err:
             st.error(err)
             return
+        if ten == "lich-luu-tru":
+            from seo import bao_cao as _bc_cd
+            _bc_cd.cap_nhat(log=None, cfg=load_config())
         st.cache_data.clear()
         st.session_state["cd-ver"] = cd_ver_num + 1
         st.session_state["cd-msg"] = f"Đã lưu {len(doi)} mục ({ten}) cho {_cd_ten} · bản cũ sao lưu: {bk.name}"
@@ -7629,6 +7664,12 @@ else:
                     "Đầu tuần thêm Phân tích GSC 28 ngày, Kiểm tra Index toàn site & Đo tốc độ trang chính · "
                     "Tự động tạo Báo cáo Ngày, Báo cáo Tuần (chốt sáng Thứ Tư khi đủ số GSC), Báo cáo Tháng & Kiểm toán GEO (từ ngày 3 hằng tháng)."
                 )
+                new_lich_dict["tao_bu_bao_cao_ngay"] = st.toggle(
+                    "Tự động tạo bù Báo cáo Ngày cho những ngày tắt máy (tổng hợp đủ số liệu GA4 & Search Console của ngày đó)",
+                    value=bool(lich_cfg.get("tao_bu_bao_cao_ngay", True)),
+                    key=f"cd-lich-taobungay-md-{cd_ver}",
+                    help="Khi BẬT: nếu có ngày máy tắt không quét website (vd. Chủ nhật), lần mở máy tiếp theo công cụ tự động tạo bù Báo cáo Ngày cho ngày đó. Khi TẮT: chỉ tạo Báo cáo Ngày cho những ngày có chạy quét website.",
+                )
             else:
                 st.markdown("**A. Tần suất & Phạm vi Quét Website tự động**")
                 q_c1, q_c2, q_c3 = st.columns([1.6, 1.8, 2.0])
@@ -7726,6 +7767,13 @@ else:
                         key=f"cd-lich-bcngay-{cd_ver}",
                         help="Tạo báo cáo ngày sau mỗi ngày có bản quét toàn site (giữ 90 ngày).",
                     )
+                    new_lich_dict["tao_bu_bao_cao_ngay"] = st.toggle(
+                        "Tự động tạo bù Báo cáo Ngày cho ngày tắt máy",
+                        value=bool(lich_cfg.get("tao_bu_bao_cao_ngay", True)),
+                        disabled=not new_lich_dict["bao_cao_ngay"],
+                        key=f"cd-lich-taobungay-tc-{cd_ver}",
+                        help="Khi BẬT: tự động tạo bù Báo cáo Ngày cho những ngày tắt máy không quét website (lấy đủ số liệu GA4 & Search Console của ngày đó).",
+                    )
                     new_lich_dict["gui_thong_bao"] = st.toggle(
                         "Gửi Email / Telegram sau khi chạy xong",
                         value=bool(lich_cfg["gui_thong_bao"]),
@@ -7784,8 +7832,13 @@ else:
 
         b_l1, b_l2 = st.columns([1.8, 1.6])
         if b_l1.button("Lưu lịch chạy & quy tắc lưu trữ", type="primary", width="stretch", key="cd-save-5"):
-            if sel_che_do in ("mac_dinh", "tat"):
-                lich_to_save = {"che_do": sel_che_do}
+            if sel_che_do == "tat":
+                lich_to_save = {"che_do": "tat"}
+            elif sel_che_do == "mac_dinh":
+                lich_to_save = {
+                    "che_do": "mac_dinh",
+                    "tao_bu_bao_cao_ngay": bool(new_lich_dict.get("tao_bu_bao_cao_ngay", True)),
+                }
             else:
                 lich_to_save = {
                     "che_do": "tuy_chinh",
@@ -7800,6 +7853,7 @@ else:
                     "do_cwv_tuan": bool(new_lich_dict["do_cwv_tuan"]),
                     "do_cwv_thang": bool(new_lich_dict["do_cwv_thang"]),
                     "bao_cao_ngay": bool(new_lich_dict["bao_cao_ngay"]),
+                    "tao_bu_bao_cao_ngay": bool(new_lich_dict.get("tao_bu_bao_cao_ngay", True)),
                     "bao_cao_tuan": bool(new_lich_dict["bao_cao_tuan"]),
                     "thu_bao_cao_tuan": int(new_lich_dict["thu_bao_cao_tuan"]),
                     "bao_cao_thang": bool(new_lich_dict["bao_cao_thang"]),

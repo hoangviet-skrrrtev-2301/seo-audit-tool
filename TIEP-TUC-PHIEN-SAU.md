@@ -1,6 +1,6 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **21/11/2026**
+Cập nhật gần nhất: **23/11/2026**
 
 ---
 
@@ -16,7 +16,10 @@ Cập nhật gần nhất: **21/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Tinh chỉnh & Đồng bộ thẩm mỹ Giao diện 4 nhóm (`21/11/2026`)**:
+1. **Tự động tạo bù Báo cáo Ngày cho những ngày tắt máy & Công tắc bật/tắt linh hoạt (`23/11/2026`)**:
+   - **Tự động tạo bù Báo cáo Ngày (`seo/bao_cao.py`, `seo/tu_dong.py`, `cau-hinh.yaml`)**: Bổ sung cấu hình `lich_tu_dong.tao_bu_bao_cao_ngay` (mặc định `true`), hàm `cho_phep_tao_bu_ngay(cfg)` và nâng cấp `tao_ngay(..., cho_phep_bu=True)` + `cap_nhat()` để khi có ngày máy tính tắt không chạy quét website (vd. Chủ nhật), lần mở máy tiếp theo công cụ tự động tạo bù Báo cáo Ngày cho ngày đó với đầy đủ 100% số liệu **GA4 & Search Console** của ngày liền trước và giữ trạng thái sức khoẻ website từ bản quét gần nhất trước đó (ghi rõ nhãn `Tạo bù (ngày tắt máy · dùng Quét #...)` và huy hiệu `Tạo bù ngày tắt máy`).
+   - **Công tắc bật/tắt hai chiều (`app.py`, `seo/cai_dat.py`)**: Đặt công tắc trực tiếp ngay trên thanh lọc trang `📑 Báo cáo` và trong `⚙️ Cài đặt › Lịch & lưu trữ` (hỗ trợ cả chế độ lịch `mac_dinh` lẫn `tuy_chinh`); khi tắt tự động ẩn các báo cáo ngày tạo bù (chỉ hiển thị ngày có mở máy chạy quét), khi bật tự động tạo bù ngay từ dữ liệu lịch sử trong `seo.db`.
+2. **Tinh chỉnh & Đồng bộ thẩm mỹ Giao diện 4 nhóm (`21/11/2026`)**:
    - **Thẻ số liệu (`stMetric`) & Huy hiệu biến động tăng/giảm (`giao-dien.css`)**: Bổ sung hiệu ứng nổi nhẹ khi di chuột (`translateY(-1px)`) và định dạng huy hiệu biến động `[data-testid="stMetricDelta"] > div` cùng `.hdr-up` / `.hdr-down` / `.hdr-same` thành dạng **pill badge** bo góc nền màu dịu đồng bộ trên toàn công cụ.
    - **Bảng dữ liệu (`stDataFrame`) & Khung lưới Chi tiết dòng đang chọn (`_render_row_detail_card` trong `app.py`, `giao-dien.css`)**: Đóng khung viền mảnh và bóng đổ nhẹ cho bảng dữ liệu; trình bày khung `Nội dung đầy đủ của dòng đang chọn` (`card-row-…`) và khung thông tin On-page (`page_detail`, `Hồ sơ trang`) theo cấu trúc lưới cặp **`Trường – Giá trị` (`.hdr-kv-grid` / `.hdr-kv-row`)** rõ ràng, dễ đối chiếu.
    - **Nút lọc (`st.pills`, `st.segmented_control`), Thanh bên (`Sidebar`) & Nút `Tự tạo bản sao lưu ngay` (`giao-dien.css`, `app.py`)**: Làm nổi bật trạng thái đang chọn của nút lọc với viền và nền màu nhấn thương hiệu; đồng bộ chiều cao nút `+` thêm dự án (`2.42rem`), nút chuyển Sáng/Tối bo tròn dạng pill và logo `SEO` nền gradient sắc nét; bổ sung khung & nút **`Tự tạo bản sao lưu ngay`** (kèm ô ghi chú tuỳ chọn) tại tab `⚙️ Cài đặt › Sao lưu`.

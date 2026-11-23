@@ -468,28 +468,47 @@ def tao_ky(loai, a, cfg=None, last=None, bo_qua_rong=False):
     return ("da_chot" if chot else "tam_tinh"), tom
 
 
-def tao_ngay(day, cfg=None):
-    """Báo cáo ngày từ bản quét toàn site MỚI NHẤT của ngày đó → tóm tắt, hoặc None nếu ngày đó không quét."""
+def cho_phep_tao_bu_ngay(cfg=None) -> bool:
+    """Kiểm tra cài đặt có cho phép tự động tạo bù Báo cáo Ngày cho những ngày tắt máy không (mặc định True)."""
+    from . import tu_dong
+    cfg = cfg if isinstance(cfg, dict) else load_config()
+    return bool(tu_dong.get_lich_config(cfg).get("tao_bu_bao_cao_ngay", True))
+
+
+def tao_ngay(day, cfg=None, cho_phep_bu=False):
+    """Báo cáo ngày từ bản quét toàn site MỚI NHẤT của ngày đó → tóm tắt, hoặc None nếu ngày đó không quét.
+    Khi `cho_phep_bu=True`: nếu ngày `day` không có bản quét (do tắt máy) nhưng đã có bản quét ở các ngày trước đó,
+    tự động tạo bù Báo cáo Ngày cho `day` (tổng hợp đủ số liệu GA4 & Search Console của ngày liền trước và giữ
+    trạng thái website theo bản quét gần nhất trước đó)."""
     from . import url_moi
     from .core import compare_runs
     from .google_sync import _con as gcon, _gsc_period, data_bounds
     from . import tu_dong
     runs = _runs_full()
     r = next((x for x in runs if x["started"][:10] == str(day)), None)
+    la_tao_bu = False
     if not r:
-        return None
-    # so với bản quét cuối cùng của NGÀY TRƯỚC (không so 2 lần quét trong cùng một ngày)
-    prev = next((x for x in runs if x["started"][:10] < str(day)), None)
+        if not cho_phep_bu:
+            return None
+        r = next((x for x in runs if x["started"][:10] < str(day)), None)
+        if not r:
+            return None
+        la_tao_bu = True
+    # so với bản quét cuối cùng của NGÀY TRƯỚC (không so 2 lần quét trong cùng một ngày; ngày tạo bù giữ nguyên bản quét r)
+    prev = r if la_tao_bu else next((x for x in runs if x["started"][:10] < str(day)), None)
     quet = _phan_quet(r, prev)
+    if quet and la_tao_bu:
+        quet["tao_bu"] = True
     nghiem = []
-    if prev:
+    if prev and not la_tao_bu:
         changes, _, _ = compare_runs(prev["id"], r["id"])
         nghiem = [{"url": c["url"], "loai": c["loai"], "truoc": c.get("truoc", ""), "sau": c.get("sau", "")}
                   for c in changes if c["muc_do"] == "nghiem_trong"][:20]
     um = url_moi.all_rows()
     url = {"moi": [x["path"] for x in um if x["first_seen"] == str(day)],
            "vua_index": [x["path"] for x in um if x["indexed_on"] == str(day)],
-           "qua_han": [x["path"] for x in um if x["trang_thai"] == "qua_han"]}
+           "qua_han": [x["path"] for x in um if x["trang_thai"] == "qua_han"
+                       and (not x.get("first_seen") or x["first_seen"] <= str(day))]}
     loi_chay = []
     for e in tu_dong.history(limit=60):
         if e["bat_dau"][:10] == str(day):
@@ -525,8 +544,8 @@ def tao_ngay(day, cfg=None):
             google.update(ngay=str(gd), ngay_muc_tieu=str(hom_qua), du_ngay_truoc=gsc_du,
                           clicks=t["clicks"], impressions=t["impressions"],
                           clicks_tuan_truoc=t0["clicks"], impressions_tuan_truoc=t0["impressions"])
-    d = {"loai": "ngay", "ky": [str(day), str(day)], "quet": quet, "nghiem_trong": nghiem, "url_moi": url,
-         "loi_chay": loi_chay, "google": google}
+    d = {"loai": "ngay", "ky": [str(day), str(day)], "tao_bu": la_tao_bu, "quet": quet, "nghiem_trong": nghiem,
+         "url_moi": url, "loi_chay": loi_chay, "google": google}
     n_moi = sum(len(t["urls"]) for t in quet["moi"]) if quet else 0
     n_het = sum(len(t["urls"]) for t in quet["het"]) if quet else 0
     d["co_thay_doi"] = bool(n_moi or n_het or nghiem or url["moi"] or url["vua_index"] or loi_chay)
@@ -553,10 +572,26 @@ def tao_ngay(day, cfg=None):
         ghi_gsc = (f"ngày {_ngay(hom_qua)} đang cập nhật – tự ghi đè khi Google trả đủ"
                    if g.get("ngay") == str(hom_qua) else
                    f"tạm hiển thị ngày {_ngay(g.get('ngay'))} đã đủ – ngày {_ngay(hom_qua)} đang cập nhật, tự ghi đè phiên sau")
+    if la_tao_bu:
+        nguon_quet_row = {
+            "ma": "quet",
+            "nguon": "Quét website (công cụ)",
+            "ngay": f"{_ngay(r['started'])} (bù #{r['id']})",
+            "trang_thai": "du",
+            "ghi_chu": (f"ngày {_ngay(day)} tắt máy không quét mới – giữ trạng thái từ bản quét #{r['id']} "
+                        f"({_ngay(r['started'])} {r['started'][11:16]})"),
+        }
+    else:
+        nguon_quet_row = {
+            "ma": "quet",
+            "nguon": "Quét website (công cụ)",
+            "ngay": f"{_ngay(r['started'])} {r['started'][11:16]}",
+            "trang_thai": "du",
+            "ghi_chu": f"bản quét #{r['id']}" + (f", so với #{prev['id']} ({_ngay(prev['started'])})" if prev
+                                                 else ", lần quét đầu tiên"),
+        }
     d["nguon"] = [
-        {"ma": "quet", "nguon": "Quét website (công cụ)", "ngay": f"{_ngay(r['started'])} {r['started'][11:16]}",
-         "trang_thai": "du", "ghi_chu": f"bản quét #{r['id']}" + (f", so với #{prev['id']} ({_ngay(prev['started'])})" if prev
-                                                                 else ", lần quét đầu tiên")},
+        nguon_quet_row,
         {"ma": "ga4", "nguon": "GA4", "ngay": _ngay(g.get("ga4_ngay")) if g.get("ga4") else "",
          "trang_thai": st_ga4, "ghi_chu": ghi_ga4},
         {"ma": "gsc", "nguon": "Search Console", "ngay": _ngay(g.get("ngay")) if g.get("ngay") else "",
@@ -564,12 +599,22 @@ def tao_ngay(day, cfg=None):
     d["nguon_ngan"] = _nguon_ngan(d["nguon"])
     chot_ngay = all(x["trang_thai"] != "dang_cap_nhat" for x in d["nguon"])
     st_bc = "da_chot" if chot_ngay else "tam_tinh"
-    tom = (f"Quét #{quet['run_id']}: {quet['so_url']} URL · {quet['dem']['loi']} lỗi · {quet['dem']['canh_bao']} cảnh báo"
-           + (f" · {n_moi} vấn đề mới · {n_het} đã hết" if (n_moi or n_het) else "")
-           + (f" · {len(nghiem)} thay đổi nghiêm trọng" if nghiem else "")
-           + (f" · {len(url['moi'])} URL mới" if url["moi"] else "")
-           + (f" · {len(loi_chay)} việc tự động lỗi" if loi_chay else "")
-           + ("" if d["co_thay_doi"] else (" · lần quét đầu tiên" if not prev else " · không có thay đổi")))
+    if la_tao_bu:
+        gg_parts = []
+        if g.get("ga4") and g["ga4"].get("phien") is not None:
+            gg_parts.append(f"GA4 {_ngay(hom_qua)}: {int(round(g['ga4']['phien'] or 0))} phiên")
+        if g.get("ngay") and g.get("clicks") is not None:
+            gg_parts.append(f"GSC {_ngay(g['ngay'])}: {int(g['clicks'] or 0)} nhấp, {int(g['impressions'] or 0)} hiển thị")
+        gg_txt = (" · " + " · ".join(gg_parts)) if gg_parts else ""
+        tom = (f"Tạo bù (ngày tắt máy · dùng Quét #{quet['run_id']} ngày {_ngay(r['started'])}): "
+               f"{quet['so_url']} URL · {quet['dem']['loi']} lỗi · {quet['dem']['canh_bao']} cảnh báo{gg_txt}")
+    else:
+        tom = (f"Quét #{quet['run_id']}: {quet['so_url']} URL · {quet['dem']['loi']} lỗi · {quet['dem']['canh_bao']} cảnh báo"
+               + (f" · {n_moi} vấn đề mới · {n_het} đã hết" if (n_moi or n_het) else "")
+               + (f" · {len(nghiem)} thay đổi nghiêm trọng" if nghiem else "")
+               + (f" · {len(url['moi'])} URL mới" if url["moi"] else "")
+               + (f" · {len(loi_chay)} việc tự động lỗi" if loi_chay else "")
+               + ("" if d["co_thay_doi"] else (" · lần quét đầu tiên" if not prev else " · không có thay đổi")))
     luu("ngay", day, day, st_bc, tom, d)
     return tom
 
@@ -634,17 +679,48 @@ def cap_nhat(today=None, log=print, cfg=None, tu_dong_chay=False):
     first, last = data_bounds()
     done = []
     lan_dau = not danh_sach()
+    cho_bu = cho_phep_tao_bu_ngay(cfg)
     # ngày: hôm nay + các ngày gần đây còn đang cập nhật dữ liệu GA4/GSC (ghi đè tại chỗ, không tạo bản mới)
+    # + tự động tạo bù cho các ngày tắt máy (nếu bật `tao_bu_bao_cao_ngay`)
     if do_ngay:
+        if not cho_bu:
+            with _con() as con:
+                n_xoa_bu = con.execute(
+                    "DELETE FROM bao_cao WHERE loai = 'ngay' AND json_extract(du_lieu, '$.tao_bu') = 1"
+                ).rowcount
+            if n_xoa_bu:
+                done.append(f"ẩn {n_xoa_bu} báo cáo ngày tạo bù")
+        cut_date = today - timedelta(days=GIU_BAO_CAO_NGAY)
+        cut = str(cut_date)
+        runs_all = _runs_full()
+        scan_days = {date.fromisoformat(r["started"][:10]) for r in runs_all if cut <= r["started"][:10] <= str(today)}
+        with _con() as con:
+            existing_ngay = {
+                date.fromisoformat(r["ky_tu"]): bool(r["is_bu"])
+                for r in con.execute(
+                    "SELECT ky_tu, json_extract(du_lieu, '$.tao_bu') is_bu FROM bao_cao WHERE loai = 'ngay'"
+                )
+            }
         if lan_dau:
-            cut = str(today - timedelta(days=GIU_BAO_CAO_NGAY))
-            days = sorted({date.fromisoformat(r["started"][:10]) for r in _runs_full() if r["started"][:10] >= cut})
+            days_set = set(scan_days)
         else:
-            days = sorted({today, *_ky_can_cap_nhat_lai("ngay", today)})
-        for dd in days:
-            if tao_ngay(dd, cfg):
+            days_set = {today, *_ky_can_cap_nhat_lai("ngay", today)}
+            for sd in scan_days:
+                if sd not in existing_ngay or existing_ngay.get(sd):
+                    days_set.add(sd)
+        if cho_bu and runs_all:
+            first_run_d = min(date.fromisoformat(r["started"][:10]) for r in runs_all)
+            d_cur = max(first_run_d, cut_date)
+            while d_cur < today:
+                if d_cur not in existing_ngay:
+                    days_set.add(d_cur)
+                d_cur += timedelta(days=1)
+        for dd in sorted(days_set):
+            allow_bu_dd = bool(cho_bu and dd < today and dd not in scan_days)
+            if tao_ngay(dd, cfg, cho_phep_bu=allow_bu_dd):
                 st_d = _co("ngay", dd)
-                done.append(f"ngày {dd:%d/%m}" + (" (đang cập nhật)" if st_d == "tam_tinh" else ""))
+                sfx_bu = " (tạo bù)" if allow_bu_dd else ""
+                done.append(f"ngày {dd:%d/%m}{sfx_bu}" + (" (đang cập nhật)" if st_d == "tam_tinh" else ""))
     # tuần: tuần đã trọn gần nhất + mọi tuần còn 'tam_tinh' (+ bù lần đầu)
     if do_tuan:
         tuan_nay, _ = tuan_cua(today)

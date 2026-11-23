@@ -111,8 +111,10 @@ luu_tru:
 
 # ---------- Lịch quét tự động & Tạo/Gửi báo cáo định kỳ riêng của dự án ----------
 # che_do: mac_dinh (chạy đầy đủ hằng ngày) · tuy_chinh (tuỳ biến tần suất & hạng mục) · tat (chỉ chạy thủ công khi bấm tay)
+# tao_bu_bao_cao_ngay: true = tự động tạo bù Báo cáo Ngày cho những ngày tắt máy (lấy đủ số liệu GA4 & Search Console của ngày đó)
 lich_tu_dong:
   che_do: mac_dinh
+  tao_bu_bao_cao_ngay: true
 
 # ---------- Chế độ tạm gác bản tiếng Anh (/en/) (chỉ áp dụng khi website song ngữ VI + EN) ----------
 # Bật/tắt trực tiếp trên giao diện (⚙️ Cài đặt › Dự án & Website hoặc Ngưỡng & Google)

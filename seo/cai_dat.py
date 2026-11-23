@@ -99,8 +99,12 @@ def _seq(items, flow=False):
 def _set(doc, keys, value):
     node = doc
     for k in keys[:-1]:
-        if node.get(k) is None:
-            node[k] = CommentedMap()
+        cur = node.get(k)
+        if cur is None or not isinstance(cur, dict):
+            m = CommentedMap()
+            if isinstance(cur, str) and k == "lich_tu_dong" and cur.strip():
+                m["che_do"] = cur.strip()
+            node[k] = m
         node = node[k]
     last = keys[-1]
     old = node.get(last)

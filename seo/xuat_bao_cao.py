@@ -279,10 +279,14 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
             gv_html = f"<h3>Việc cần làm tối ưu GEO</h3>{_df_to_html_table(gv_df)}"
         sections.append(f'<div class="sec"><h2>Kiểm toán & Số liệu GEO tháng</h2>{geo_cards}{gv_html}</div>')
 
+    badges_list = [f"Loại: Báo cáo {loai_ten}", f"Kỳ: {ky_str}", f"Trạng thái: {tt_nhan}"]
+    if d.get("tao_bu"):
+        badges_list.append("Tạo bù ngày tắt máy")
+    badges_list.append(f"Xuất lúc: {datetime.now():%d/%m/%Y %H:%M}")
     return _wrap_html_doc(
         title=f"Báo cáo SEO {loai_ten} ({ky_str}) – {site_name}",
         subtitle=f"Tóm tắt: {rep.get('tom_tat') or ''}",
-        badges=[f"Loại: Báo cáo {loai_ten}", f"Kỳ: {ky_str}", f"Trạng thái: {tt_nhan}", f"Xuất lúc: {datetime.now():%d/%m/%Y %H:%M}"],
+        badges=badges_list,
         sections_html="".join(sections),
     )
 
