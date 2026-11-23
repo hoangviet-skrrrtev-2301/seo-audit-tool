@@ -109,12 +109,14 @@ expect(("/robots.txt", "robots-chan-ai-bot") in codes(run_checks(run_ai_block, c
        "quét hằng ngày phát hiện robots.txt chặn trình thu thập AI (robots-chan-ai-bot)")
 
 print("So sánh 2 lần quét:")
-old = make_run([page("/"), page("/a/"), page("/b/"), page("/lp-khuyen-mai/", noindex=True, in_sitemap=False)])
+old = make_run([page("/"), page("/a/"), page("/b/"), page("/lp-khuyen-mai/", noindex=True, in_sitemap=False),
+                page("/tai-nguyen/", noindex=True, canonical=None, in_sitemap=False)])
 new = copy.deepcopy(old)
 new["pages"][B + "/a/"].update(noindex=True, title="Title mới hoàn toàn khác")
 new["pages"][B + "/b/"].update(status=404)
 new["pages"][B + "/"].update(canonical=B + "/khac/")
-new["pages"][B + "/lp-khuyen-mai/"].update(noindex=False)
+new["pages"][B + "/lp-khuyen-mai/"].update(noindex=False, canonical=None)
+new["pages"][B + "/tai-nguyen/"].update(noindex=False, canonical=B + "/tai-nguyen/", in_sitemap=True)
 new["pages"][B + "/moi/"] = page("/moi/")
 for r in (old, new):
     r["issues"], r["meta"] = [], {}
@@ -125,6 +127,9 @@ expect(("/a/", "Title thay đổi", "can_xem") in ch, "phát hiện đổi title
 expect(("/b/", "Mã trạng thái thay đổi", "nghiem_trong") in ch, "phát hiện trang thành 404")
 expect(("/", "Canonical thay đổi", "nghiem_trong") in ch, "phát hiện đổi canonical")
 expect(("/lp-khuyen-mai/", "Trang được mở INDEX", "nghiem_trong") in ch, "trang cố ý noindex bị mở index")
+expect(("/tai-nguyen/", "Trang được mở INDEX", "can_xem") in ch
+       and not any(c["url"] == "/tai-nguyen/" and c["loai"] == "Canonical thay đổi" for c in changes),
+       "trang chuyển từ noindex (canonical rỗng) sang mở index có canonical tự trỏ đúng URL → không báo nhầm Canonical thay đổi")
 expect(("/moi/", "URL mới xuất hiện", "thong_tin") in ch, "URL mới")
 
 print("Schema:")

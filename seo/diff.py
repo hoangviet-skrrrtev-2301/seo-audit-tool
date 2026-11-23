@@ -73,8 +73,14 @@ def compare(old, new, noindex_list=()):
                 sev = NGHIEM_TRONG if path in noindex_list else CAN_XEM
                 add(u, sev, "Trang được mở INDEX", _fmt(a["noindex"]), _fmt(b["noindex"]))
 
-        if (a.get("canonical") or "").rstrip("/") != (b.get("canonical") or "").rstrip("/"):
-            add(u, NGHIEM_TRONG, "Canonical thay đổi", _fmt(a.get("canonical")), _fmt(b.get("canonical")))
+        ca = (a.get("canonical") or "").strip().rstrip("/")
+        cb = (b.get("canonical") or "").strip().rstrip("/")
+        if ca != cb:
+            u_norm = (b.get("final_url") or u or "").strip().rstrip("/")
+            cb_self = bool(cb) and (cb == u_norm or _path(cb).rstrip("/") == path.rstrip("/"))
+            # Khi bản cũ trang là noindex (hoặc canonical cũ rỗng) và bản mới trang mở index với canonical tự trỏ hợp lệ → bình thường
+            if not ((a.get("noindex") or not ca) and not b.get("noindex") and cb_self):
+                add(u, NGHIEM_TRONG, "Canonical thay đổi", _fmt(a.get("canonical")), _fmt(b.get("canonical")))
 
         if both_full and a.get("in_sitemap") != b.get("in_sitemap"):
             add(u, CAN_XEM, "Trạng thái trong sitemap thay đổi",
