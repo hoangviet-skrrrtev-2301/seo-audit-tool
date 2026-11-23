@@ -6837,14 +6837,7 @@ elif page in ("📑 Báo cáo", "Báo cáo"):
 
     if rep["loai"] == "ngay":
         q = d.get("quet")
-        if d.get("tao_bu"):
-            st.info(
-                f"**Báo cáo tạo bù cho ngày tắt máy ({ky_nhan(meta)})**: Ngày này máy tắt không chạy quét website mới, "
-                f"nên công cụ giữ nguyên trạng thái sức khoẻ website từ bản quét gần nhất trước đó "
-                + (f"(**#{q['run_id']} · {ngay_than_thien(q['run_luc'])}**) " if q else "")
-                + "và tổng hợp đầy đủ số liệu **GA4 & Search Console** từ Google."
-            )
-        elif not d.get("co_thay_doi"):
+        if not d.get("co_thay_doi") and not d.get("tao_bu"):
             st.success("Không có thay đổi so với hôm trước." if q and q.get("run_truoc") else
                        "Lần quét đầu tiên – chưa có hôm trước để so.")
         if q:
