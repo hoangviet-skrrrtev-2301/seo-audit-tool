@@ -184,7 +184,17 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
                 muc = CANH_BAO
 
         # 4. Thứ hạng trung bình rớt liên tiếp qua 3 kỳ (>= 2.5 bậc)
-        if pos1 and pos2 and pos3 and pos1 < pos2 < pos3 and (pos3 - pos1) >= 2.5 and peak_i >= 25:
+        # Loại trừ hiện tượng "loãng vị trí" khi trang mới mở rộng thêm bộ từ khoá hiển thị
+        # (Kỳ 1 nền hiển thị còn thấp < 15, hoặc cả hiển thị lẫn lượt nhấp Kỳ 3 vẫn đang tăng / giữ đỉnh so với Kỳ 1–2)
+        dang_mo_rong = (i3 >= peak_i and c3 >= peak_c)
+        if (
+            pos1 and pos2 and pos3
+            and pos1 < pos2 < pos3
+            and (pos3 - pos1) >= 2.5
+            and peak_i >= 25
+            and i1 >= 15
+            and not dang_mo_rong
+        ):
             ly_do.append(f"Vị trí TB tụt dần qua 3 kỳ ({pos1:.1f} → {pos2:.1f} → {pos3:.1f})")
             if not muc:
                 muc = CANH_BAO
@@ -247,7 +257,15 @@ def phan_tich_decay(cfg, so_ngay_moi_ky=14, end_date=None, crawl_run=None, bao_g
             ly_do_q.append(f"Nhấp giảm 3 kỳ ({c1} → {c2} → {c3})")
         elif i1 >= 25 and i1 > i2 > i3 and i3 <= i1 * 0.65:
             ly_do_q.append(f"Hiển thị giảm 3 kỳ ({i1} → {i2} → {i3})")
-        if pos1 and pos2 and pos3 and pos1 < pos2 < pos3 and (pos3 - pos1) >= 2.5 and peak_i >= 20:
+        dang_mo_rong_q = (i3 >= peak_i and c3 >= peak_c)
+        if (
+            pos1 and pos2 and pos3
+            and pos1 < pos2 < pos3
+            and (pos3 - pos1) >= 2.5
+            and peak_i >= 20
+            and i1 >= 10
+            and not dang_mo_rong_q
+        ):
             ly_do_q.append(f"Hạng tụt dần ({pos1:.1f} → {pos2:.1f} → {pos3:.1f})")
         if ly_do_q:
             tk_decay.append({

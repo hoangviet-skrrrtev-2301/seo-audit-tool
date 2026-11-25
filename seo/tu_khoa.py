@@ -478,8 +478,8 @@ def stats(cur, prev=None, keywords=None, country=""):
     return out
 
 
-def alerts(st_rows, drop=3.0):
-    """Cảnh báo: tụt > drop bậc, mất khỏi kết quả, Google xếp sai trang đích."""
+def alerts(st_rows, drop=3.0, min_imp=5):
+    """Cảnh báo: tụt > drop bậc, mất khỏi kết quả (kỳ trước ≥ min_imp hiển thị), Google xếp sai trang đích."""
     out = []
 
     def add(url, muc_do, ma, mo_ta, chi_tiet=""):
@@ -492,7 +492,7 @@ def alerts(st_rows, drop=3.0):
             add(a["top_page"], CANH_BAO, "tk-tut", f"\"{kw}\" tụt từ vị trí {b['position']:.1f} → {a['position']:.1f}",
                 f"Nhấp {b['clicks']} → {a['clicks']} · hiển thị {b['impressions']} → {a['impressions']}. "
                 "Xem mục Hồ sơ trang của trang đích: nội dung / title / meta có đổi không.")
-        elif not a["impressions"] and b.get("impressions"):
+        elif not a["impressions"] and (b.get("impressions") or 0) >= min_imp:
             add(b.get("top_page"), CANH_BAO, "tk-mat", f"\"{kw}\" không còn lượt hiển thị nào trong kỳ này",
                 f"Kỳ trước: {b['impressions']} hiển thị, vị trí {b['position']:.1f}.")
         targets = parse_trang_dich(k.get("trang_dich"))

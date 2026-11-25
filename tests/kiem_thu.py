@@ -436,10 +436,18 @@ try:
                        (d_str, "trang", "https://example.com/blog/bai-dang-giam/", "", clk_d, imp_d, pos_d * imp_d))
             _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
                        (d_str, "tk", "https://example.com/blog/bai-dang-giam/", "cách quản lý tồn kho", clk_d, imp_d, pos_d * imp_d))
+        # Thêm 1 trang đang mở rộng từ khoá: Hiển thị tăng (4 → 42 → 64), Nhấp tăng (0 → 1 → 1), Vị trí TB loãng (7.2 → 12.0 → 28.6)
+        _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
+                   ("2026-10-05", "trang", "https://example.com/blog/bai-dang-mo-rong/", "", 0, 4, 7.2 * 4))
+        _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
+                   ("2026-10-15", "trang", "https://example.com/blog/bai-dang-mo-rong/", "", 1, 42, 12.0 * 42))
+        _c.execute("INSERT INTO gsc_ngay VALUES (?,?,?,?,?,?,?)",
+                   ("2026-10-25", "trang", "https://example.com/blog/bai-dang-mo-rong/", "", 1, 64, 28.6 * 64))
     dc_res = sg.phan_tich_decay(cfg, so_ngay_moi_ky=10, end_date="2026-10-30")
     decay_paths = [r["path"] for r in dc_res["trang"]]
-    expect(dc_res["du_du_lieu"] and "/blog/bai-dang-giam/" in decay_paths and "/giai-phap-pro/" not in decay_paths,
-           "phát hiện chính xác trang suy giảm liên tiếp qua 3 chu kỳ (Content Decay), không báo nhầm trang đang tăng")
+    expect(dc_res["du_du_lieu"] and "/blog/bai-dang-giam/" in decay_paths
+           and "/giai-phap-pro/" not in decay_paths and "/blog/bai-dang-mo-rong/" not in decay_paths,
+           "phát hiện chính xác trang suy giảm liên tiếp qua 3 chu kỳ (Content Decay), không báo nhầm trang đang tăng hoặc đang mở rộng bộ từ khoá (loãng vị trí TB)")
     expect(any(k["tu_khoa"] == "cách quản lý tồn kho" for k in dc_res["tu_khoa"]),
            "phát hiện chính xác từ khoá suy giảm liên tiếp qua 3 chu kỳ")
 

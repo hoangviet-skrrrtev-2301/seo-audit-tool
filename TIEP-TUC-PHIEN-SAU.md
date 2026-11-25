@@ -1,6 +1,6 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **23/11/2026**
+Cập nhật gần nhất: **25/11/2026**
 
 ---
 
@@ -16,7 +16,10 @@ Cập nhật gần nhất: **23/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Tự động tạo bù Báo cáo Ngày cho những ngày tắt máy, Đồng bộ tức thì khi quét lại URL vừa sửa & Chuẩn hoá bảng Lịch tự động / Báo cáo Ngày (`23/11/2026`)**:
+1. **Tinh chỉnh ngưỡng chống "báo động giả" trong Phát hiện suy giảm nội dung (`Content Decay`) & Theo dõi URL / Từ khoá (`25/11/2026`)**:
+   - **Loại trừ hiện tượng "loãng vị trí trung bình" khi trang đang mở rộng độ phủ từ khoá (`seo/suy_giam.py`, `tests/kiem_thu.py`)**: Ở quy tắc `Vị trí TB tụt dần qua 3 kỳ`, yêu cầu Kỳ 1 có nền hiển thị đủ tin cậy (`i1 >= 15` cho trang, `i1 >= 10` cho từ khoá) và không báo suy giảm nếu cả lượt hiển thị lẫn lượt nhấp ở Kỳ 3 vẫn đang tăng trưởng hoặc giữ vững mức đỉnh so với Kỳ 1–2 (`i3 >= peak_i and c3 >= peak_c`).
+   - **Ngưỡng hiển thị tối thiểu cho cảnh báo mất hiển thị (`seo/theo_doi_url.py`, `seo/tu_khoa.py`, `tests/kiem_thu_theo_doi.py`)**: Chỉ bật cảnh báo `"Không còn lượt hiển thị nào trong kỳ này"` (`url-mat` / `tk-mat`) khi kỳ trước URL có `≥ 10` lượt hiển thị (`min_imp=10`) hoặc từ khoá có `≥ 5` lượt hiển thị (`min_imp=5`), bỏ qua các trường hợp kỳ trước chỉ có 1–2 lượt hiển thị ngẫu nhiên.
+2. **Tự động tạo bù Báo cáo Ngày cho những ngày tắt máy, Đồng bộ tức thì khi quét lại URL vừa sửa & Chuẩn hoá bảng Lịch tự động / Báo cáo Ngày (`23/11/2026`)**:
    - **Tự động tạo bù Báo cáo Ngày (`seo/bao_cao.py`, `seo/tu_dong.py`, `cau-hinh.yaml`)**: Bổ sung cấu hình `lich_tu_dong.tao_bu_bao_cao_ngay` (mặc định `true`), hàm `cho_phep_tao_bu_ngay(cfg)` và nâng cấp `tao_ngay(..., cho_phep_bu=True)` + `cap_nhat()` để khi có ngày máy tính tắt không chạy quét website (vd. Chủ nhật), lần mở máy tiếp theo công cụ tự động tạo bù Báo cáo Ngày cho ngày đó với đầy đủ 100% số liệu **GA4 & Search Console** của ngày liền trước và giữ trạng thái sức khoẻ website từ bản quét gần nhất trước đó (ghi rõ nhãn `Tạo bù (ngày tắt máy · dùng Quét #...)` và huy hiệu `Tạo bù ngày tắt máy`).
    - **Công tắc bật/tắt hai chiều (`app.py`, `seo/cai_dat.py`)**: Đặt công tắc trực tiếp ngay trên thanh lọc trang `📑 Báo cáo` và trong `⚙️ Cài đặt › Lịch & lưu trữ` (hỗ trợ cả chế độ lịch `mac_dinh` lẫn `tuy_chinh`); khi tắt tự động ẩn các báo cáo ngày tạo bù (chỉ hiển thị ngày có mở máy chạy quét), khi bật tự động tạo bù ngay từ dữ liệu lịch sử trong `seo.db`.
    - **Tự động cập nhật trạng thái mới nhất khi sửa URL và quét lại thủ công (`seo/core.py`, `seo/store.py`, `seo/tu_dong.py`, `seo.py`, `app.py`)**: Bổ sung `cap_nhat_url_vao_ban_quet_full` và `dong_bo_bao_cao_sau_quet` để khi người dùng sửa xong lỗi trên web và quét lại (qua `Hồ sơ trang › Kiểm tra lại ngay`, `Quét danh sách URL`, `Kiểm tra nhanh` hoặc `Quét toàn bộ site`), trạng thái mới nhất của các URL đó được gộp ngay vào bản quét toàn site hiện tại, tự động cập nhật `Tổng quan`, `Website › Vấn đề`, `Báo cáo Ngày` và `Lịch tự động`.

@@ -485,7 +485,7 @@ def tom_tat(rows, muc_tieu=10):
 
 
 def alerts(rows, drop=3.0, min_imp=10):
-    """URL tụt > drop bậc, lượt nhấp giảm ≥ 30% (kỳ trước ≥ 5 nhấp), mất hết lượt hiển thị."""
+    """URL tụt > drop bậc, lượt nhấp giảm ≥ 30% (kỳ trước ≥ 5 nhấp), mất hết lượt hiển thị (kỳ trước ≥ min_imp hiển thị)."""
     out = []
 
     def add(p, muc, ma, mo_ta, ct=""):
@@ -502,7 +502,7 @@ def alerts(rows, drop=3.0, min_imp=10):
             add(r["path"], "canh_bao", "url-giam-su-kien", f"Sự kiện chính (cta_click) giảm {b['su_kien']} → {a.get('su_kien') or 0}",
                 "Số lần khách bấm nút trên trang này (GA4, mọi nguồn khách). Xem trang có bị sửa nút / form không "
                 "(Hồ sơ trang › Lịch sử thay đổi).")
-        if b["impressions"] and not a["impressions"]:
+        if b["impressions"] >= min_imp and not a["impressions"]:
             add(r["path"], "canh_bao", "url-mat", "Không còn lượt hiển thị nào trong kỳ này",
                 f"Kỳ trước {b['impressions']} hiển thị – kiểm tra index (Hồ sơ trang › Tốc độ & index).")
     return out

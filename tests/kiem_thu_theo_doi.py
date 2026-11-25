@@ -70,6 +70,12 @@ rows_u = tdu.stats(["/bang-gia/"], (date(2026, 11, 2), date(2026, 11, 2)), (date
 expect(rows_u[0]["cur"]["clicks"] == 1 and rows_u[0]["prev"]["position"] == 4.0, "số liệu URL theo kỳ + kỳ trước")
 al = {a["ma"] for a in tdu.alerts(rows_u)}
 expect({"url-tut", "url-giam-nhap"} <= al, "cảnh báo URL tụt vị trí 4 → 9 và giảm nhấp 5 → 1")
+al_noise = tdu.alerts([
+    {"path": "/lien-he/", "cur": {"clicks": 0, "impressions": 0, "position": None}, "prev": {"clicks": 0, "impressions": 1, "position": 35.0}},
+    {"path": "/san-pham/mat-index/", "cur": {"clicks": 0, "impressions": 0, "position": None}, "prev": {"clicks": 1, "impressions": 15, "position": 8.0}},
+])
+expect([a["url"] for a in al_noise if a["ma"] == "url-mat"] == ["/san-pham/mat-index/"],
+       "chỉ cảnh báo mất hết lượt hiển thị (url-mat) khi kỳ trước có ≥ 10 hiển thị, bỏ qua trang chỉ có 1 hiển thị ngẫu nhiên")
 vn = tdu.stats(["/bang-gia/"], (date(2026, 11, 1), date(2026, 11, 2)), country="vnm")
 expect(vn[0]["cur"]["impressions"] == 30, "nhóm thị trường Việt Nam dùng dữ liệu quốc gia")
 expect([c for c, _, _ in tt.danh_sach()] == ["vnm"] and tt.ten("usa") == "🇺🇸 Mỹ" and "Tất cả" in tt.ten(""),
