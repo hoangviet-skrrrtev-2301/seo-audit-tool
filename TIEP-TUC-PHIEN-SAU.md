@@ -1,6 +1,6 @@
 # Trạng thái phát triển & Ghi chú bàn giao – Công cụ Quản trị SEO
 
-Cập nhật gần nhất: **25/11/2026**
+Cập nhật gần nhất: **30/11/2026**
 
 ---
 
@@ -16,7 +16,12 @@ Cập nhật gần nhất: **25/11/2026**
 
 ## 2. Các nâng cấp đã hoàn thiện gần đây
 
-1. **Tinh chỉnh ngưỡng chống "báo động giả" trong Phát hiện suy giảm nội dung (`Content Decay`) & Theo dõi URL / Từ khoá (`25/11/2026`)**:
+1. **Tối ưu Sitemap đa nền tảng, Schema `Organization` lồng nhau, Gần trùng danh mục Blog & Hiệu năng Lịch tự động (`30/11/2026`)**:
+   - **Nhận diện Sitemap từ `/robots.txt` & đa nền tảng (`seo/crawler.py`, `tests/kiem_thu.py`)**: Tự động đọc dòng `Sitemap:` trong `/robots.txt` ngay đầu phiên quét toàn site và dò tuần tự `/sitemap_index.xml`, `/sitemap.xml`, `/wp-sitemap.xml` khi chưa khai báo; không báo lỗi 404 giả trên đường dẫn dự phòng không dùng.
+   - **Chuẩn hoá Schema `Organization` lồng trong `publisher` / `author` (`seo/schema_check.py`, `tests/kiem_thu.py`)**: Tách riêng quy tắc cho thực thể `Organization` con trong `publisher` (`name` + `logo`) và `author`/`brand` (`name` + `url`) theo chuẩn Google Rich Results, không báo lỗi giả thiếu `url` hay ghi nhận thừa `sameAs, contactPoint` trên bài viết.
+   - **Loại bỏ báo nhầm `"Nội dung gần trùng"` giữa các trang danh mục Blog & cặp `hreflang` (`seo/cau_truc.py`, `tests/kiem_thu.py`)**: Bỏ qua cặp trang cùng thuộc loại `Blog – danh mục` (`/blog/` ↔ `/blog/knowledge/`) và cặp trang đối ứng `hreflang` đa vùng.
+   - **Tối ưu tốc độ & xử lý lỗi quyền Google ở Lịch tự động (`seo/tu_dong.py`, `seo/google_data.py`, `lich-tu-dong.ps1`, `app.py`)**: Tái sử dụng dữ liệu vừa đồng bộ trong cùng phiên (`do_sync=False` cho bước phân tích 28 ngày & báo cáo tháng), dừng sớm gọn gàng các bước GSC khi dự án phụ chưa cấp quyền Search Console, nâng `ExecutionTimeLimit` lịch tự động lên `6 giờ` và chuyển đường dẫn `giao-dien.json` sang tính động `_prefs_path()` theo dự án.
+2. **Tinh chỉnh ngưỡng chống "báo động giả" trong Phát hiện suy giảm nội dung (`Content Decay`) & Theo dõi URL / Từ khoá (`25/11/2026`)**:
    - **Loại trừ hiện tượng "loãng vị trí trung bình" khi trang đang mở rộng độ phủ từ khoá (`seo/suy_giam.py`, `tests/kiem_thu.py`)**: Ở quy tắc `Vị trí TB tụt dần qua 3 kỳ`, yêu cầu Kỳ 1 có nền hiển thị đủ tin cậy (`i1 >= 15` cho trang, `i1 >= 10` cho từ khoá) và không báo suy giảm nếu cả lượt hiển thị lẫn lượt nhấp ở Kỳ 3 vẫn đang tăng trưởng hoặc giữ vững mức đỉnh so với Kỳ 1–2 (`i3 >= peak_i and c3 >= peak_c`).
    - **Ngưỡng hiển thị tối thiểu cho cảnh báo mất hiển thị (`seo/theo_doi_url.py`, `seo/tu_khoa.py`, `tests/kiem_thu_theo_doi.py`)**: Chỉ bật cảnh báo `"Không còn lượt hiển thị nào trong kỳ này"` (`url-mat` / `tk-mat`) khi kỳ trước URL có `≥ 10` lượt hiển thị (`min_imp=10`) hoặc từ khoá có `≥ 5` lượt hiển thị (`min_imp=5`), bỏ qua các trường hợp kỳ trước chỉ có 1–2 lượt hiển thị ngẫu nhiên.
 2. **Tự động tạo bù Báo cáo Ngày cho những ngày tắt máy, Đồng bộ tức thì khi quét lại URL vừa sửa & Chuẩn hoá bảng Lịch tự động / Báo cáo Ngày (`23/11/2026`)**:

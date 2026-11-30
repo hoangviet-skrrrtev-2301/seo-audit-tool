@@ -923,6 +923,162 @@ finally:
     store.DB_PATH = _old_db_d2
     shutil.rmtree(_tmp_d2, ignore_errors=True)
 
+print("Tối ưu Sitemap đa nền tảng, Schema lồng nhau, Gần trùng danh mục & Lịch tự động:")
+from seo.cau_truc import near_duplicates as _near_dup  # noqa: E402
+
+# 1. Sitemap: tự đọc từ robots.txt & dò /sitemap.xml khi /sitemap_index.xml trả 404 (không báo 404 giả)
+_xml_urlset = (
+    b'<?xml version="1.0" encoding="UTF-8"?>'
+    b'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+    b'<url><loc>https://example.com/</loc></url>'
+    b'<url><loc>https://example.com/bang-gia/</loc></url>'
+    b'</urlset>'
+)
+
+
+class _FakeSmCrawler(Crawler):
+    def __init__(self, cfg_obj, responses):
+        super().__init__(cfg_obj, "live")
+        self._responses = responses
+
+    def fetch(self, url, method="GET", max_hops=5):
+        st_code, body = self._responses.get(url, (404, b""))
+        resp = SimpleNamespace(status_code=st_code, content=body, text=body.decode("utf-8", "ignore"), headers={})
+        return {"url": url, "status": st_code, "error": None, "chain": [], "final_url": url, "ms": 10, "resp": resp}
+
+
+_sm_c1 = _FakeSmCrawler(cfg, {
+    B + "/sitemap_index.xml": (404, b"Not Found"),
+    B + "/sitemap.xml": (200, _xml_urlset),
+})
+_u1, _err1 = _sm_c1.read_sitemaps(robots_text="User-agent: *\nAllow: /\n")
+expect(
+    _u1 == [B + "/", B + "/bang-gia/"] and _err1 == [],
+    "website dùng /sitemap.xml (không có /sitemap_index.xml) tự nhận diện đủ URL và 0 lỗi 404 giả",
+)
+
+_sm_c2 = _FakeSmCrawler(cfg, {
+    B + "/custom-sitemap.xml": (200, _xml_urlset),
+})
+_u2, _err2 = _sm_c2.read_sitemaps(robots_text=f"User-agent: *\nSitemap: {B}/custom-sitemap.xml\n")
+expect(
+    _u2 == [B + "/", B + "/bang-gia/"] and _err2 == [],
+    "tự động đọc đúng URL Sitemap khai báo trong /robots.txt",
+)
+
+# 2. Schema Organization lồng trong publisher / author của BlogPosting chuẩn Google Rich Results
+_blog_schema = {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Hướng dẫn quản trị dữ liệu doanh nghiệp",
+    "datePublished": "2026-11-20T08:00:00Z",
+    "dateModified": "2026-11-20T08:00:00Z",
+    "image": B + "/img/cover.webp",
+    "inLanguage": "vi",
+    "author": {"@type": "Organization", "name": "Ban biên tập Acme", "url": B},
+    "publisher": {
+        "@type": "Organization",
+        "name": "Acme Corp",
+        "logo": {"@type": "ImageObject", "url": B + "/logo.png"},
+    },
+}
+expect(
+    validate_schema([_blog_schema], {"path": "/blog/huong-dan/"}, cfg) == [],
+    "Organization lồng trong publisher/author của BlogPosting không báo lỗi giả thiếu url / sameAs / contactPoint",
+)
+_standalone_bad_org = {"@context": "https://schema.org", "@type": "Organization", "name": "Acme Corp"}
+expect(
+    any(x[1] == "schema-thieu-bat-buoc" for x in validate_schema([_standalone_bad_org], {"path": "/"}, cfg)),
+    "Organization độc lập cấp website thiếu url vẫn báo lỗi bắt buộc chuẩn xác",
+)
+
+# 3. Nội dung gần trùng: bỏ qua cặp trang danh mục Blog (/en/blog/ ↔ /en/blog/knowledge/) và cặp hreflang đa vùng
+_dup_body = " ".join(f"enterprise workflow automation guide item{i} cloud analytics platform overview" for i in range(40))
+_cat_pages = {
+    B + "/en/blog/": page("/en/blog/", _main_text=_dup_body, schema_types=["CollectionPage"]),
+    B + "/en/blog/knowledge/": page("/en/blog/knowledge/", _main_text=_dup_body + " category archive", schema_types=["CollectionPage"]),
+    B + "/en/blog/article-one/": page("/en/blog/article-one/", _main_text=_dup_body, schema_types=["BlogPosting"]),
+    B + "/en/blog/article-two/": page("/en/blog/article-two/", _main_text=_dup_body + " extra note", schema_types=["BlogPosting"]),
+}
+_cat_dups = [(a, b) for a, b, _ in _near_dup(_cat_pages, 0.6)]
+expect(
+    (B + "/en/blog/", B + "/en/blog/knowledge/") not in _cat_dups
+    and (B + "/en/blog/article-one/", B + "/en/blog/article-two/") in _cat_dups,
+    "không báo nhầm gần trùng giữa 2 trang danh mục Blog, vẫn bắt đúng 2 bài viết trùng nội dung",
+)
+
+# 4. Lịch tự động: không gọi trùng sync() khi bước dong_bo vừa chạy xong, và dừng sớm các bước GSC khi thiếu quyền
+from seo import tu_dong as _td_opt  # noqa: E402
+from seo.google_api import GoogleError as _GError  # noqa: E402
+
+_tmp_td_opt = Path(tempfile.mkdtemp(prefix="seo-td-opt-"))
+_old_td_st, _old_td_lg = _td_opt.STATE, _td_opt.LOG
+try:
+    _td_opt.STATE = _tmp_td_opt / "tu-dong.json"
+    _td_opt.LOG = _tmp_td_opt / "tu-dong.jsonl"
+    import seo.google_sync as _gs_mod
+    import seo.core as _core_mod
+    import seo.bao_cao as _bc_mod
+
+    _orig_sync = _gs_mod.sync
+    _orig_gsearch = _core_mod.google_search
+    _orig_td_gsearch = _td_opt.google_search
+    _orig_bc_cap_nhat = _bc_mod.cap_nhat
+    _sync_calls = []
+    _gsearch_dosync = []
+    try:
+        def _fake_sync(_c, progress=None, today=None):
+            _sync_calls.append("sync")
+            return {"gsc": ("2026-11-20", "2026-11-27", 10)}
+
+        def _fake_gsearch(days=None, month=None, cur=None, compare="Kỳ liền trước", custom_prev=None, progress=None, do_sync=True):
+            _gsearch_dosync.append(do_sync)
+            if do_sync:
+                _sync_calls.append("gsearch_sync")
+            return (
+                {"ky": ["2026-11-01", "2026-11-28"], "ky_truoc": ["2026-10-04", "2026-10-31"], "base": B, "gsc": {"cur": {}, "prev": {}}},
+                {"tong": {"cur": {"clicks": 10, "impressions": 100, "ctr": 0.1, "position": 5.0}}, "issues": []},
+            )
+
+        _gs_mod.sync = _fake_sync
+        _core_mod.google_search = _fake_gsearch
+        _td_opt.google_search = _fake_gsearch
+        _bc_mod.cap_nhat = lambda *a, **kw: []
+
+        import seo.excel as _ex_mod
+        _orig_ex_g = _ex_mod.export_google
+        _ex_mod.export_google = lambda *a, **kw: _tmp_td_opt / "fake.xlsx"
+        try:
+            _td_opt.run(jobs=["dong_bo", "google"], today=date(2026, 11, 28), log=lambda *a: None, cfg=cfg)
+            expect(
+                _sync_calls == ["sync"] and _gsearch_dosync == [False],
+                "lịch tự động tái sử dụng dữ liệu vừa đồng bộ (do_sync=False), không gọi API Google lặp 2 lần",
+            )
+
+            _api_attempts = []
+
+            def _fail_perm_sync(_c, progress=None, today=None):
+                _api_attempts.append("dong_bo")
+                raise _GError("Search Console chưa cấp quyền cho bot@example.iam.gserviceaccount.com")
+
+            _gs_mod.sync = _fail_perm_sync
+            _entry_perm = _td_opt.run(jobs=["dong_bo", "google", "index"], today=date(2026, 11, 28), log=lambda *a: None, cfg=cfg)
+            expect(
+                _api_attempts == ["dong_bo"]
+                and all(r["ket_qua"] == "loi" and "chưa cấp quyền" in r.get("loi_chay", "") for r in _entry_perm["viec"]),
+                "khi dự án chưa cấp quyền Search Console, các bước GSC sau dừng sớm tức thì không gọi lặp lại API",
+            )
+        finally:
+            _ex_mod.export_google = _orig_ex_g
+    finally:
+        _gs_mod.sync = _orig_sync
+        _core_mod.google_search = _orig_gsearch
+        _td_opt.google_search = _orig_td_gsearch
+        _bc_mod.cap_nhat = _orig_bc_cap_nhat
+finally:
+    _td_opt.STATE, _td_opt.LOG = _old_td_st, _old_td_lg
+    shutil.rmtree(_tmp_td_opt, ignore_errors=True)
+
 
 import subprocess  # noqa: E402
 

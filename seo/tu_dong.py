@@ -337,15 +337,21 @@ def run(jobs=None, today=None, log=print, cfg=None):
         log("Dự án đang đặt chế độ Thủ công 100% (tắt lịch tự động) → bỏ qua.")
         return {"bat_dau": started, "ket_thuc": started, "viec": [], "bo_qua": True}
 
+    from .google_api import GoogleError
+
     jobs = list(jobs) if jobs is not None else due_jobs(today, state, cfg=cfg)
     results = []
     week = "%d-W%02d" % today.isocalendar()[:2]
     weekly_ok = True
+    synced_in_run = False
+    gsc_perm_error = None
     for job in jobs:
         log(f"▶ {TEN.get(job, job)}")
         t0 = time.time()
         rec = {"viec": job, "ten": TEN.get(job, job)}
         try:
+            if job in ("url_moi", "dong_bo", "google", "thang", "index") and gsc_perm_error:
+                raise GoogleError(gsc_perm_error)
             if job == "quet":
                 pv_quet = lich.get("pham_vi_quet", "day_du") if lich["che_do"] == "tuy_chinh" else "day_du"
                 if pv_quet == "trang_chinh":
@@ -381,7 +387,8 @@ def run(jobs=None, today=None, log=print, cfg=None):
             elif job in ("google", "thang"):
                 from .excel import export_google
                 month = _prev_month(today) if job == "thang" else None
-                data, an = google_search(month=month)
+                data, an = google_search(month=month, do_sync=not synced_in_run)
+                synced_in_run = True
                 idx = store.list_google_runs("index", limit=1)
                 irun = store.get_google_run(idx[0]["id"]) if idx else None
                 from .google_data import index_issues
@@ -420,6 +427,7 @@ def run(jobs=None, today=None, log=print, cfg=None):
             elif job == "dong_bo":
                 from .google_sync import sync
                 res = sync(cfg)
+                synced_in_run = True
                 gsc_rows = sum(v[2] for k, v in res.items() if isinstance(v, tuple) and k.startswith("gsc"))
                 ga4_rows = sum(v[2] for k, v in res.items() if isinstance(v, tuple) and k.startswith("ga4"))
                 gsc_rng = next((f"{str(v[0])[8:10]}/{str(v[0])[5:7]} → {str(v[1])[8:10]}/{str(v[1])[5:7]}"
@@ -484,7 +492,12 @@ def run(jobs=None, today=None, log=print, cfg=None):
             rec["ket_qua"] = "ok"
         except Exception as e:  # noqa: BLE001 – một việc lỗi không chặn việc khác
             rec.update(ket_qua="loi", loi_chay=f"{type(e).__name__}: {e}"[:500])
-            log(traceback.format_exc())
+            if isinstance(e, GoogleError):
+                msg_ge = str(e)
+                if any(k in msg_ge for k in ("Search Console chưa cấp quyền", "Chưa kết nối Google", "Search Console API chưa được bật")):
+                    gsc_perm_error = msg_ge
+            else:
+                log(traceback.format_exc())
             if job in ("google", "index", "cwv"):
                 weekly_ok = False
         rec["giay"] = round(time.time() - t0)

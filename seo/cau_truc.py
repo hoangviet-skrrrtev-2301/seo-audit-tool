@@ -47,18 +47,28 @@ def _shingles(text, n=5):
     return {" ".join(words[i:i + n]) for i in range(max(len(words) - n + 1, 0))}
 
 
-def near_duplicates(pages, threshold=0.6, min_shingles=80):
+def near_duplicates(pages, threshold=0.6, min_shingles=80, custom_rules=None):
     """Cặp trang có nội dung chính giống nhau ≥ threshold (Jaccard trên cụm 5 từ).
 
     Cụm 5 từ lặp ở ≥ 5 trang và ≥ 30% số trang (menu, chân trang, khối lặp) bị bỏ trước khi so → không báo nhầm cả site.
-    Chỉ so trang index được, cùng ngôn ngữ, không phải trang phân trang.
+    Chỉ so trang index được, cùng ngôn ngữ, không phải trang phân trang, không phải cặp trang danh mục Blog hiển thị
+    chung danh sách bài viết (vd. /blog/ ↔ /blog/knowledge/) và không phải cặp trang đa vùng đã khai báo hreflang.
     """
+    from .phan_loai import loai_trang
+
     sh = {}
+    hl_pairs = defaultdict(set)
+    is_blog_cat = {}
     for u, r in pages.items():
         if _indexable(r) and not re.search(r"/page/\d+/", r.get("path", "")):
             s = _shingles(r.get("_main_text") or r.get("_text"))
             if s:
                 sh[u] = s
+                is_blog_cat[u] = (loai_trang(u, rec=r, custom_rules=custom_rules) == "Blog – danh mục")
+                for tgt in (r.get("hreflang") or {}).values():
+                    if tgt and tgt != u:
+                        hl_pairs[u].add(tgt)
+                        hl_pairs[tgt].add(u)
     if len(sh) < 2:
         return []
     freq = Counter(x for s in sh.values() for x in s)
@@ -70,6 +80,10 @@ def near_duplicates(pages, threshold=0.6, min_shingles=80):
     for i, a in enumerate(urls):
         for b in urls[i + 1:]:
             if ("/en/" in a) != ("/en/" in b):
+                continue
+            if is_blog_cat.get(a) and is_blog_cat.get(b):
+                continue
+            if b in hl_pairs.get(a, ()):
                 continue
             inter = len(sh[a] & sh[b])
             if not inter:
@@ -165,7 +179,8 @@ def structure_checks(run, cfg, add):
 
     # ---- nội dung gần trùng
     if full:
-        for a, b, j in near_duplicates(pages, float(ng.get("gan_trung", 0.6))):
+        custom_rules = cfg.get("phan_loai_trang")
+        for a, b, j in near_duplicates(pages, float(ng.get("gan_trung", 0.6)), custom_rules=custom_rules):
             for x, y in ((a, b), (b, a)):
                 add(x, CANH_BAO, "Nội dung", "noi-dung-gan-trung",
                     f"Nội dung giống {j * 100:.0f}% với {_path(y)}",

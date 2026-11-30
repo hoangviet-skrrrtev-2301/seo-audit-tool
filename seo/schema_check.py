@@ -39,19 +39,32 @@ URL_FIELDS = ("url", "logo", "contentUrl", "thumbnailUrl", "embedUrl", "sameAs",
 ENTITY_RX = re.compile(r"&(amp|lt|gt|quot|#\d+|#x[0-9a-f]+|nbsp|ndash|mdash|hellip);", re.I)
 
 
+# Vai trò thuộc tính con khi Organization được nhúng trực tiếp trong Article / BlogPosting / Product:
+# Theo Google Rich Results, publisher chỉ bắt buộc `name` (+ nên có `logo`), author/brand chỉ bắt buộc `name` (+ nên có `url`),
+# không đòi hỏi `url`, `sameAs`, `contactPoint` như thực thể Organization chính của toàn website.
+NESTED_ORG_ROLES_LOGO = {"publisher", "sourceOrganization"}
+NESTED_ORG_ROLES_URL = {"author", "creator", "provider", "brand", "organizer", "seller", "manufacturer", "funder"}
+
+
 def _types(node):
     t = node.get("@type")
     return [t] if isinstance(t, str) else [x for x in (t or []) if isinstance(x, str)]
 
 
-def _nodes(data):
+def _nodes_with_role(data, role=None):
     if isinstance(data, dict):
-        yield data
-        for v in data.values():
-            yield from _nodes(v)
+        yield data, role
+        for k, v in data.items():
+            child_role = None if k == "@graph" else k
+            yield from _nodes_with_role(v, child_role)
     elif isinstance(data, list):
         for v in data:
-            yield from _nodes(v)
+            yield from _nodes_with_role(v, role)
+
+
+def _nodes(data):
+    for n, _ in _nodes_with_role(data):
+        yield n
 
 
 def _is_ref(node):
@@ -113,7 +126,8 @@ def validate(schema_blocks, rec, cfg, site_lang=None):
             expected_en = False
         else:
             expected_en = hlang.startswith("en")
-    all_nodes = [n for b in schema_blocks for n in _nodes(b)]
+    all_nodes_roles = [(n, role) for b in schema_blocks for n, role in _nodes_with_role(b)]
+    all_nodes = [n for n, _ in all_nodes_roles]
     defined = {n["@id"]: n for n in all_nodes if "@id" in n and not _is_ref(n)}
     index = defined
 
@@ -124,7 +138,7 @@ def validate(schema_blocks, rec, cfg, site_lang=None):
                     "\n".join(missing)))
 
     seen = set()
-    for node in all_nodes:
+    for node, role in all_nodes_roles:
         if _is_ref(node) or not _types(node):
             continue
         key = id(node)
@@ -134,7 +148,12 @@ def validate(schema_blocks, rec, cfg, site_lang=None):
         for t in _types(node):
             if t not in RULES:
                 continue
-            req, rec_fields = RULES[t]
+            if t == "Organization" and role in NESTED_ORG_ROLES_LOGO:
+                req, rec_fields = ["name"], ["logo"]
+            elif t == "Organization" and role in NESTED_ORG_ROLES_URL:
+                req, rec_fields = ["name"], ["url"]
+            else:
+                req, rec_fields = RULES[t]
             lack = [f if isinstance(f, str) else " hoặc ".join(f) for f in req if not _has(node, f, index)]
             if lack:
                 out.append((LOI, "schema-thieu-bat-buoc", f"{_label(node)} thiếu trường bắt buộc: {', '.join(lack)}", ""))
@@ -179,9 +198,11 @@ def validate(schema_blocks, rec, cfg, site_lang=None):
             if expected_en != lang.lower().startswith("en"):
                 out.append((CANH_BAO, "schema-ngon-ngu", f"{_label(node)}: inLanguage=\"{lang}\" khác ngôn ngữ trang", ""))
 
-    # Tên thương hiệu
+    # Tên thương hiệu (chỉ kiểm tra trên thực thể chính cấp website hoặc publisher, bỏ qua brand/author/seller bên thứ ba)
     expected = (cfg.get("schema") or {}).get("ten_mong_doi") or {}
-    for node in all_nodes:
+    for node, role in all_nodes_roles:
+        if role in NESTED_ORG_ROLES_URL:
+            continue
         for t in _types(node):
             want = expected.get(t)
             if want and node.get("name") and html.unescape(str(node["name"])).strip() != want:

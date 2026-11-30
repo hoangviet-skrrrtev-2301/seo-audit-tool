@@ -23,7 +23,7 @@ if (-not (Test-Path $pyw)) { Write-Host 'Chua cai cong cu - chay CAI-DAT.bat tru
 $action = New-ScheduledTaskAction -Execute $pyw -Argument 'seo.py tu-dong' -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Daily -At $gio
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
+    -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal `

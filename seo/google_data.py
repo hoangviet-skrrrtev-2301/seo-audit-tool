@@ -181,7 +181,10 @@ def inspect_pages(cfg, paths=None, progress=None):
             if "coverage" in r:
                 r["coverage"] = viet_hoa_coverage(r["coverage"])
         except g.GoogleError as e:
-            r = {"loi": str(e)}
+            msg_e = str(e)
+            if any(k in msg_e for k in ("Search Console chưa cấp quyền", "Chưa kết nối Google", "Search Console API chưa được bật")):
+                raise
+            r = {"loi": msg_e}
         results.append({"path": p, **r})
     if progress:
         progress(len(paths), len(paths), "Xong")

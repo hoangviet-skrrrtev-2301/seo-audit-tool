@@ -479,19 +479,24 @@ def run_label(r):
     return ten_ban_quet(r)
 
 
-PREFS_PATH = store.DB_PATH.parent / "giao-dien.json"
 GLOBAL_PREFS_PATH = du_an.ROOT_DATA_DIR / "giao-dien.json"
+
+
+def _prefs_path() -> Path:
+    """Đường dẫn file lựa chọn giao diện theo đúng dự án đang mở (kể cả bên trong @fragment_du_an)."""
+    return store.DB_PATH.parent / "giao-dien.json"
 
 
 def pref(key, default=None):
     """Lựa chọn giao diện đã lưu trên máy này (cột muốn xem, kỳ báo cáo…)."""
+    p_cur = _prefs_path()
     try:
-        data = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+        data = json.loads(p_cur.read_text(encoding="utf-8"))
         if key in data:
             return data[key]
     except (OSError, ValueError):
         pass
-    if key == "che_do_mau" and GLOBAL_PREFS_PATH != PREFS_PATH:
+    if key == "che_do_mau" and GLOBAL_PREFS_PATH != p_cur:
         try:
             return json.loads(GLOBAL_PREFS_PATH.read_text(encoding="utf-8")).get(key, default)
         except (OSError, ValueError):
@@ -507,7 +512,8 @@ def remember(widget_key, pref_key, default, options):
 
 
 def set_pref(key, value):
-    for p_file in ([PREFS_PATH, GLOBAL_PREFS_PATH] if key == "che_do_mau" and GLOBAL_PREFS_PATH != PREFS_PATH else [PREFS_PATH]):
+    p_cur = _prefs_path()
+    for p_file in ([p_cur, GLOBAL_PREFS_PATH] if key == "che_do_mau" and GLOBAL_PREFS_PATH != p_cur else [p_cur]):
         try:
             data = json.loads(p_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):

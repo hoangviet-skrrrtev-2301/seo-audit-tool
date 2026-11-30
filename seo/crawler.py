@@ -160,35 +160,101 @@ class Crawler:
         return self.base + path
 
     # ------------------------------------------------------------------ Sitemap
-    def read_sitemaps(self):
+    @staticmethod
+    def _sitemaps_from_robots(robots_text, base):
+        """Trích xuất các dòng `Sitemap: ...` hợp lệ trong `/robots.txt`."""
+        out = []
+        base_clean = (base or "").rstrip("/")
+        for line in (robots_text or "").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line.lower().startswith("sitemap:"):
+                continue
+            raw = line.split(":", 1)[1].strip()
+            if not raw:
+                continue
+            if raw.startswith("/"):
+                u = base_clean + raw
+            elif raw.startswith(("http://", "https://")):
+                p = urlparse(raw)
+                # Bản local có thể copy robots.txt từ site thật → đổi sang base đang quét nếu khác host
+                if base_clean and p.netloc.lower() not in (urlparse(base_clean).netloc.lower(), "www." + urlparse(base_clean).netloc.lower()):
+                    u = base_clean + (p.path or "/") + (("?" + p.query) if p.query else "")
+                else:
+                    u = raw
+            else:
+                continue
+            if u not in out:
+                out.append(u)
+        return out
+
+    def read_sitemaps(self, robots_text=None):
+        """Đọc sitemap của website: ưu tiên URL khai báo trong `/robots.txt`, nếu chưa có thì thử tuần tự
+        các đường dẫn chuẩn (`/sitemap_index.xml`, `/sitemap.xml`, `/wp-sitemap.xml`).
+        Không báo lỗi 404 giả cho đường dẫn dự phòng không dùng khi đã tìm thấy ít nhất một sitemap hợp lệ."""
         urls, errors, seen = [], [], set()
         self.sitemap_sources = {}
-        todo = [self.full("/sitemap_index.xml")]
-        while todo:
-            sm = todo.pop(0)
-            if sm in seen:
-                continue
-            seen.add(sm)
-            r = self.fetch(sm)
-            if r["status"] != 200:
-                errors.append(f"{sm} → {r['status'] or r['error']}")
-                continue
-            try:
-                root = etree.fromstring(r["resp"].content)
-            except etree.XMLSyntaxError as e:
-                errors.append(f"{sm} → XML lỗi: {e}")
-                continue
-            tag = etree.QName(root).localname
-            locs = [el.text.strip() for el in root.iter("{*}loc") if el.text]
-            if tag == "sitemapindex":
-                todo.extend(locs)
-            else:
-                sm_file = urlparse(sm).path.rsplit("/", 1)[-1].lower()
-                for u in locs:
-                    if "/wp-content/" not in u:
-                        urls.append(u)
-                        p_u = urlparse(u).path or "/"
-                        self.sitemap_sources.setdefault(p_u, sm_file)
+        from_robots = self._sitemaps_from_robots(robots_text, self.base)
+        fallbacks = [self.full("/sitemap_index.xml"), self.full("/sitemap.xml"), self.full("/wp-sitemap.xml")]
+        found_any_sitemap = False
+        probe_404_errors = []
+
+        def _consume_queue(queue_items, is_fallback_probe=False):
+            nonlocal found_any_sitemap
+            todo = list(queue_items)
+            while todo:
+                sm, is_child = todo.pop(0)
+                if sm in seen:
+                    continue
+                seen.add(sm)
+                r = self.fetch(sm)
+                if r["status"] != 200:
+                    err_msg = f"{sm} → {r['status'] or r['error']}"
+                    if is_fallback_probe and not is_child and r["status"] in (404, 410):
+                        probe_404_errors.append(err_msg)
+                    else:
+                        errors.append(err_msg)
+                    continue
+                try:
+                    root = etree.fromstring(r["resp"].content)
+                except etree.XMLSyntaxError as e:
+                    if is_fallback_probe and not is_child:
+                        probe_404_errors.append(f"{sm} → XML lỗi: {e}")
+                    else:
+                        errors.append(f"{sm} → XML lỗi: {e}")
+                    continue
+                tag = etree.QName(root).localname.lower()
+                if tag not in ("sitemapindex", "urlset"):
+                    if is_fallback_probe and not is_child:
+                        probe_404_errors.append(f"{sm} → không phải XML sitemap ({tag})")
+                    else:
+                        errors.append(f"{sm} → không phải XML sitemap ({tag})")
+                    continue
+                found_any_sitemap = True
+                locs = [el.text.strip() for el in root.iter("{*}loc") if el.text]
+                if tag == "sitemapindex":
+                    todo.extend((loc, True) for loc in locs)
+                else:
+                    sm_file = urlparse(sm).path.rsplit("/", 1)[-1].lower()
+                    for u in locs:
+                        if "/wp-content/" not in u:
+                            urls.append(u)
+                            p_u = urlparse(u).path or "/"
+                            self.sitemap_sources.setdefault(p_u, sm_file)
+
+        if from_robots:
+            _consume_queue([(u, False) for u in from_robots], is_fallback_probe=False)
+
+        if not found_any_sitemap:
+            for fb in fallbacks:
+                if fb in seen:
+                    continue
+                _consume_queue([(fb, False)], is_fallback_probe=True)
+                if found_any_sitemap:
+                    break
+
+        if not found_any_sitemap and not errors and probe_404_errors:
+            errors.append(probe_404_errors[0])
+
         # bản local: sitemap có thể ghi tên miền khác → đổi về base đang quét
         fixed = []
         for u in urls:
@@ -470,8 +536,9 @@ class Crawler:
                "da_quet": da_quet}
 
         if mode == "full":
-            self.progress(0, 1, "Đọc sitemap…")
-            sm_urls, sm_errors = self.read_sitemaps()
+            self.progress(0, 1, "Đọc robots.txt và sitemap…")
+            run["robots_text"] = self.fetch_text("/robots.txt")
+            sm_urls, sm_errors = self.read_sitemaps(robots_text=run["robots_text"])
             run["sitemap_urls"], run["sitemap_errors"] = sm_urls, sm_errors
             run["sitemap_sources"] = getattr(self, "sitemap_sources", {})
             queue = list(sm_urls)
@@ -552,7 +619,8 @@ class Crawler:
                     "so_buoc": len(r["chain"]),
                 })
             self.progress(1, 1, "Đọc robots.txt và llms.txt…")
-            run["robots_text"] = self.fetch_text("/robots.txt")
+            if run["robots_text"] is None and mode != "full":
+                run["robots_text"] = self.fetch_text("/robots.txt")
             run["llms_text"] = self.fetch_text("/llms.txt")
 
         run["finished"] = datetime.now().isoformat(timespec="seconds")
