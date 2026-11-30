@@ -55,7 +55,8 @@ seo/store.py           Lưu trữ SQLite (seo.db): runs, pages, issues, images, 
 seo/tim_ma_nguon.py    Tìm kiếm toàn văn / Regex trong mã nguồn HTML & lưu thành quy tắc kiểm tra
 seo/cwv.py             Đo Core Web Vitals qua PageSpeed Insights API hoặc Lighthouse cục bộ
 seo/google_api.py      Kết nối chỉ đọc tới Search Console API, URL Inspection API, GA4 Data API
-seo/google_sync.py     Đồng bộ & lưu trữ số liệu GSC/GA4 theo từng ngày (hỗ trợ nhiều sự kiện GA4)
+seo/google_sync.py     Đồng bộ & lưu trữ số liệu GSC/GA4 theo từng ngày (hỗ trợ nhiều sự kiện GA4 & bảng mở rộng ga4_mo_rong)
+seo/ai_tao_sinh.py     Theo dõi AI tạo sinh (ChatGPT, Gemini, Perplexity, Claude…) & danh sách URL được AI trích dẫn
 seo/google_data.py     Phân tích cơ hội vị trí 8–20, CTR thấp, tranh từ khoá, chuẩn hoá tiếng Việt Index
 seo/suy_giam.py        Phát hiện sớm suy giảm nội dung (Content Decay) qua 3 chu kỳ liên tiếp
 seo/nhat_ky_seo.py     Nhật ký tối ưu SEO (tự động từ lịch sử quét + thủ công) & so sánh Trước/Sau

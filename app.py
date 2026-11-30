@@ -27,7 +27,7 @@ _SEO_RELOAD_ORDER = (
     "seo.config", "seo.store", "seo.phan_loai", "seo.thi_truong", "seo.van_de",
     "seo.schema_check", "seo.cau_truc", "seo.vi_en", "seo.crawler", "seo.checks",
     "seo.diff", "seo.cwv", "seo.charts", "seo.google_api", "seo.google_data",
-    "seo.google_sync", "seo.url_moi", "seo.ghi_chu_thay_doi", "seo.lien_ket",
+    "seo.google_sync", "seo.ai_tao_sinh", "seo.url_moi", "seo.ghi_chu_thay_doi", "seo.lien_ket",
     "seo.theo_trang", "seo.tu_khoa", "seo.onpage", "seo.theo_doi_url",
     "seo.cum_chu_de", "seo.suy_giam", "seo.nhat_ky_seo", "seo.tim_ma_nguon",
     "seo.nguon_du_lieu", "seo.cai_dat", "seo.geo", "seo.excel", "seo.core",
@@ -63,18 +63,21 @@ from seo import lien_ket as lk  # noqa: E402
 from seo import nhat_ky_seo as nk  # noqa: E402
 from seo import cum_chu_de as ccd  # noqa: E402
 from seo import suy_giam as sg  # noqa: E402
+from seo import ai_tao_sinh as ats  # noqa: E402
 from seo import thong_bao as tb  # noqa: E402
 from seo import xuat_bao_cao as xbc  # noqa: E402
 from seo.cwv import (DANH_GIA, NGUONG, TEN_CHI_SO, THIET_BI, cwv_issues, fmt, rate, source_in_use,  # noqa: E402
                      worst_rating)
 from seo.diff import DIFF_TEN  # noqa: E402
-from seo.excel import (ai_table, changes_table, ctr_table, cwv_table, export_cwv, export_google, export_run,  # noqa: E402
-                       ga4_channels_table, ga4_organic_table, gsc_keywords_table, gsc_pages_table, images_table,
+from seo.excel import (ai_cited_urls_table, ai_platforms_table, ai_table, changes_table, ctr_table, cwv_table,  # noqa: E402
+                       export_cwv, export_google, export_run, ga4_channels_table, ga4_events_table,
+                       ga4_key_events_pages_table, ga4_landing_table, ga4_organic_table, ga4_source_medium_table,
+                       ga4_user_acquisition_table, gsc_keywords_table, gsc_pages_table, images_table,
                        index_table, issues_table, pages_table, tranh_table)
 from seo.google_api import GoogleError, check_connection  # noqa: E402
 from seo.google_api import settings as gsettings  # noqa: E402
 from seo import tu_dong  # noqa: E402
-from seo.google_sync import PRESETS, SO_SANH, compare_range, data_bounds, preset_range, series  # noqa: E402
+from seo.google_sync import PRESETS, SO_SANH, ai_series, compare_range, data_bounds, preset_range, series  # noqa: E402
 from seo.google_sync import status as sync_status  # noqa: E402
 from seo.google_sync import sync as google_sync  # noqa: E402
 from seo.cau_truc import tree_rows  # noqa: E402
@@ -2050,6 +2053,88 @@ def _cs_nhan_xet(lines):
     if lines:
         with st.container(border=True, key="card-cs-nx"):
             st.markdown("**Điều đáng chú ý**  \n" + "  \n".join(f"- {s}" for s in lines))
+
+
+@fragment_du_an
+def render_so_trich_dan_ai_fragment(known_urls):
+    """Sổ theo dõi các URL được AI trích dẫn nguồn (bao gồm cả trích dẫn không nhấp từ Google AI Overviews / ChatGPT / Perplexity)."""
+    cits = ats.list_citations()
+    with st.expander(
+        f"Sổ ghi nhận URL được AI trích dẫn ({len(cits)} mục – bao gồm Google AI Overviews / trích dẫn không nhấp)",
+        expanded=False,
+        key="exp-ai-cit-log",
+    ):
+        huong_dan(
+            "Dữ liệu tự động ở bảng trên lấy từ **GA4** (ghi nhận khi người dùng bấm vào link trích dẫn từ câu trả lời AI).\n\n"
+            "Với những trường hợp **Google AI Overviews, ChatGPT, Gemini, Perplexity trích dẫn URL của website** nhưng người dùng đọc trực tiếp "
+            "mà không bấm vào link (Zero-click Citation), bạn có thể lưu lại tại đây để theo dõi độ phủ trích dẫn theo thời gian."
+        )
+        ver_c = st.session_state.get("ai-cit-ver", 0)
+        with st.container(border=True, key="card-form-ai-cit"):
+            c1, c2, c3 = st.columns([2.4, 1.6, 2.0])
+            url_inp = c1.text_input(
+                "URL được trích dẫn",
+                placeholder="/bang-gia/ hoặc dán URL đầy đủ",
+                key=f"ai-cit-url-{ver_c}",
+            )
+            plat_inp = c2.selectbox(
+                "Nền tảng AI trích dẫn",
+                ats.NEN_TANG_AI_GOI_Y,
+                key=f"ai-cit-plat-{ver_c}",
+            )
+            q_inp = c3.text_input(
+                "Câu hỏi / Từ khoá kiểm tra",
+                placeholder="VD: phần mềm quản lý nào tốt nhất...",
+                key=f"ai-cit-q-{ver_c}",
+            )
+            c4, c5, c6, c7 = st.columns([1.4, 1.5, 2.1, 1.2], vertical_alignment="bottom")
+            d_inp = c4.date_input("Ngày ghi nhận", value=datetime.now().date(), format="DD/MM/YYYY", key=f"ai-cit-date-{ver_c}")
+            pos_inp = c5.text_input("Vị trí / Kiểu trích dẫn", placeholder="Nguồn #1, Link cuối câu...", key=f"ai-cit-pos-{ver_c}")
+            note_inp = c6.text_input("Ghi chú", placeholder="Tuỳ chọn", key=f"ai-cit-note-{ver_c}")
+            if c7.button("Lưu ghi nhận", type="primary", width="stretch", key=f"ai-cit-save-{ver_c}"):
+                u_norm = ats.chuan_url_ai(url_inp, known_paths=set(known_urls or ()), base=ACTIVE_BASE) if (url_inp or "").strip() else ""
+                cid, err_c = ats.add_citation(
+                    url=u_norm,
+                    nen_tang=plat_inp,
+                    truy_van=q_inp,
+                    ngay=str(d_inp),
+                    vi_tri=pos_inp,
+                    ghi_chu=note_inp,
+                    base=ACTIVE_BASE,
+                )
+                if err_c:
+                    st.error(err_c)
+                else:
+                    st.session_state["ai-cit-ver"] = ver_c + 1
+                    st.toast("Đã lưu URL được AI trích dẫn")
+                    rerun_tai_cho()
+
+        if cits:
+            df_cit = pd.DataFrame([{
+                "Mã": r["id"],
+                "Ngày": f"{r['ngay'][8:10]}/{r['ngay'][5:7]}/{r['ngay'][:4]}" if len(r["ngay"]) >= 10 else r["ngay"],
+                "URL": r["url"],
+                "Nền tảng AI": r["nen_tang"],
+                "Câu hỏi / Từ khoá": r["truy_van"] or "–",
+                "Vị trí trích dẫn": r["vi_tri"] or "–",
+                "Ghi chú": r["ghi_chu"] or "",
+            } for r in cits])
+            show_table(df_cit, "g-ai-cit-manual", hint=False)
+            del_col1, del_col2 = st.columns([3.5, 1.3], vertical_alignment="bottom")
+            del_ids = del_col1.multiselect(
+                "Chọn mục cần xoá",
+                [r["id"] for r in cits],
+                format_func=lambda i: next(f"#{r['id']} · {r['ngay']} · {r['nen_tang']} → {r['url']}" for r in cits if r["id"] == i),
+                placeholder="Chọn một hoặc nhiều mục để xoá...",
+                key=f"ai-cit-del-ms-{ver_c}",
+            )
+            if del_col2.button("Xoá mục đã chọn", disabled=not del_ids, width="stretch", key=f"ai-cit-del-btn-{ver_c}"):
+                ats.delete_citations(del_ids)
+                st.session_state["ai-cit-ver"] = ver_c + 1
+                st.toast(f"Đã xoá {len(del_ids)} mục ghi nhận")
+                rerun_tai_cho()
+        else:
+            st.caption("Chưa có mục ghi nhận thủ công nào.")
 
 
 def xem_chuyen_sau(cur, prev, gc):
@@ -4342,37 +4427,103 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
                    + (f" · so với {prev[0]:%d/%m/%Y} → {prev[1]:%d/%m/%Y}" if prev else " · không so sánh")
                    + (f"  \n⚠️ dữ liệu chỉ có từ {first:%d/%m/%Y}" if cur[0] < first else ""))
 
-    data, an = period_data(str(cur[0]), str(cur[1]), cmp, stt["gsc"]["luc"],
+    _sync_sig = "|".join(f"{k}:{v.get('luc', '')}" for k, v in sorted(stt.items())) or stt["gsc"]["luc"]
+    data, an = period_data(str(cur[0]), str(cur[1]), cmp, _sync_sig,
                            prev_a=str(prev[0]) if prev else "", prev_b=str(prev[1]) if prev else "")
     d = data
     iruns = store.list_google_runs("index", limit=1)
     irun = store.get_google_run(iruns[0]["id"]) if iruns else None
     idx_iss = index_issues(irun["data"], cfg) if irun else []
 
+    _full_runs_gsc = [r for r in runs if r["mode"] == "full"]
+    _c_run_gsc = cached_run(_full_runs_gsc[0]["id"]) if _full_runs_gsc else None
+    has_prev_cmp = prev is not None
+    ai_res = ats.phan_tich_ai_tao_sinh(d, an, cfg=cfg, crawl_run=_c_run_gsc, has_compare=has_prev_cmp)
+    t_ai_top = ai_res["tong"]
+
     t = an["tong"]
     c, p = t["cur"], t["prev"]
     so = t["co_ky_truoc"] and prev is not None
     if prev is not None and not t["co_ky_truoc"]:
         st.caption(f"Kỳ so sánh chưa có dữ liệu Search Console (có từ {first:%d/%m/%Y}) – chưa hiện ▲▼.")
-    # ---- Số chính: 4 số Search Console + 2 số GA4 trên một hàng
-    m = st.columns(6)
-    m[0].metric("Lượt nhấp", f"{c['clicks']:,}", delta=c["clicks"] - p["clicks"] if so else None,
-                help="Nguồn: Search Console.")
-    m[1].metric("Hiển thị", f"{c['impressions']:,}", delta=c["impressions"] - p["impressions"] if so else None,
-                help="Nguồn: Search Console.")
-    m[2].metric("CTR", f"{c['ctr'] * 100:.1f}%", delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm %" if so else None,
-                help="Nguồn: Search Console. Tỷ lệ nhấp = nhấp / hiển thị.")
-    vt_metric(m[3], "Vị trí TB", f"{c['position']:.1f}", c["position"], p["position"] if so else None,
-              help="Nguồn: Search Console. " + VT_HELP)
-    if "organic" in t:
-        ga_so = so and bool(t["organic_truoc"] or t["ai_truoc"])  # kỳ trước chưa có dữ liệu → không hiện ±
-        m[4].metric("Phiên từ Google", t["organic"], delta=t["organic"] - t["organic_truoc"] if ga_so else None,
-                    help="Nguồn: GA4 – phiên kênh Organic Search.")
-        m[5].metric("Khách từ AI", t["ai"], delta=t["ai"] - t["ai_truoc"] if ga_so else None,
-                    help="Nguồn: GA4 – phiên từ ChatGPT, Perplexity, Gemini, Copilot, Claude… "
-                         "(ghi vào checklist GEO hằng tháng, aiVisits).")
-    elif an.get("ga4_loi"):
-        st.warning(f"GA4: {an['ga4_loi']}")
+
+    # ---- Thanh xem nhanh: Sắp xếp 2 hàng × 5 thẻ (Hàng 1: Tìm kiếm Google & AI tạo sinh · Hàng 2: Người dùng, Sự kiện GA4 & Độ phủ trích dẫn AI)
+    has_ga4_top = "organic" in t
+    ga_so = bool(has_prev_cmp and t.get("co_ky_truoc_ga4"))
+    co_mr_top = bool(t.get("ga4_co_mo_rong"))
+    if has_ga4_top:
+        m1 = st.columns(5)
+        m1[0].metric("Lượt nhấp (GSC)", f"{c['clicks']:,}", delta=c["clicks"] - p["clicks"] if so else None,
+                     help="Nguồn: Search Console. Tổng lượt nhấp từ kết quả tìm kiếm Google.")
+        m1[1].metric("Hiển thị (GSC)", f"{c['impressions']:,}", delta=c["impressions"] - p["impressions"] if so else None,
+                     help="Nguồn: Search Console. Tổng lượt hiển thị trên kết quả tìm kiếm Google.")
+        m1[2].metric("CTR (GSC)", f"{c['ctr'] * 100:.1f}%", delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm %" if so else None,
+                     help="Nguồn: Search Console. Tỷ lệ nhấp = Lượt nhấp / Hiển thị.")
+        vt_metric(m1[3], "Vị trí TB (GSC)", f"{c['position']:.1f}", c["position"], p["position"] if so else None,
+                  help="Nguồn: Search Console. " + VT_HELP)
+        m1[4].metric(
+            "Phiên AI tạo sinh (GA4)",
+            f"{t['ai']:,}",
+            delta=(t["ai"] - t["ai_truoc"]) if ga_so else None,
+            help=(f"Nguồn: GA4. Số phiên truy cập từ các nền tảng AI tạo sinh (ChatGPT, Google Gemini, Perplexity, Claude, Copilot…) "
+                  f"– chiếm {t_ai_top['ty_trong_phien'] * 100:.1f}% tổng phiên toàn site ({t_ai_top['so_nen_tang']} nền tảng AI)."),
+        )
+
+        m2 = st.columns(5)
+        u_cur = int(t.get("ga4_users", 0) or 0)
+        u_prev = int(t.get("ga4_users_truoc", 0) or 0)
+        nu_cur = int(t.get("ga4_new_users", 0) or 0)
+        ke_cur = int(round(t.get("ga4_key_events", 0) or 0))
+        ke_prev = int(round(t.get("ga4_key_events_truoc", 0) or 0))
+        ev_cur = int(t.get("ga4_events", 0) or 0)
+        ev_prev = int(t.get("ga4_events_truoc", 0) or 0)
+        m2[0].metric(
+            "Tổng người dùng (GA4)",
+            f"{u_cur:,}",
+            delta=(u_cur - u_prev) if ga_so else None,
+            help=("Nguồn: GA4 (`totalUsers` cộng theo ngày trên tên miền chính"
+                  + (f" · trong đó {nu_cur:,} người dùng mới" if co_mr_top else "")
+                  + ")."),
+        )
+        m2[1].metric(
+            "Phiên từ Google (GA4)",
+            f"{t['organic']:,}",
+            delta=(t["organic"] - t["organic_truoc"]) if ga_so else None,
+            help=(f"Nguồn: GA4. Phiên truy cập kênh Organic Search (tổng mọi kênh toàn site: {int(t.get('ga4_sessions', 0)):,} phiên · "
+                  f"tỷ lệ thoát toàn site: {t.get('ga4_bounce_rate', 0) * 100:.1f}%)."),
+        )
+        m2[2].metric(
+            "Sự kiện quan trọng (GA4)",
+            f"{ke_cur:,}",
+            delta=(ke_cur - ke_prev) if ga_so else None,
+            help=f"Nguồn: GA4 (`keyEvents` mọi kênh). Sự kiện chính theo dõi: {gc['su_kien_chinh']}.",
+        )
+        m2[3].metric(
+            "Tổng số sự kiện (GA4)",
+            f"{ev_cur:,}" if (co_mr_top or ev_cur > 0) else "–",
+            delta=(ev_cur - ev_prev) if (ga_so and co_mr_top) else None,
+            help=("Nguồn: GA4 (`eventCount` – tổng mọi sự kiện tương tác diễn ra trên website)."
+                  if co_mr_top else "Bấm nút 'Cập nhật từ Google' ở góc trên một lần để đồng bộ chỉ số Tổng số sự kiện từ GA4."),
+        )
+        m2[4].metric(
+            "URL được AI trích dẫn",
+            f"{t_ai_top['so_url']:,}",
+            delta=(t_ai_top["so_url"] - (t_ai_top["so_url_truoc"] or 0)) if (ga_so and t_ai_top["so_url_truoc"] is not None) else None,
+            help="Nguồn: GA4. Số lượng URL đích trên website được các công cụ AI tạo sinh trích dẫn và dẫn người dùng truy cập trong kỳ (xem chi tiết ở tab 'AI tạo sinh').",
+        )
+    else:
+        m = st.columns(4)
+        m[0].metric("Lượt nhấp (GSC)", f"{c['clicks']:,}", delta=c["clicks"] - p["clicks"] if so else None,
+                    help="Nguồn: Search Console.")
+        m[1].metric("Hiển thị (GSC)", f"{c['impressions']:,}", delta=c["impressions"] - p["impressions"] if so else None,
+                    help="Nguồn: Search Console.")
+        m[2].metric("CTR (GSC)", f"{c['ctr'] * 100:.1f}%", delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm %" if so else None,
+                    help="Nguồn: Search Console. Tỷ lệ nhấp = nhấp / hiển thị.")
+        vt_metric(m[3], "Vị trí TB (GSC)", f"{c['position']:.1f}", c["position"], p["position"] if so else None,
+                  help="Nguồn: Search Console. " + VT_HELP)
+        if an.get("ga4_loi"):
+            st.warning(f"GA4: {an['ga4_loi']}")
+
     anns_gsc = render_nhat_ky_seo_expander("gsc", url="", site_code=site, cur_range=cur, last_date=last)
     daily = series(d["gsc"]["cur"].get("ngay", []), unit)
     if daily:
@@ -4385,9 +4536,7 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
         if unit != "Ngày":
             st.caption(f"Mỗi điểm = tổng một {u} (điểm đầu / cuối có thể là {u} chưa trọn).")
 
-    # ---- Tab: 10 phần cũ gom còn 7 tab + tab "Suy giảm (Content Decay)"; tab "Cơ hội" và "Trang & từ khoá" có nút chọn phần con.
-    _full_runs_gsc = [r for r in runs if r["mode"] == "full"]
-    _c_run_gsc = cached_run(_full_runs_gsc[0]["id"]) if _full_runs_gsc else None
+    # ---- Thanh Tab: bổ sung tab "AI tạo sinh" ngay bên cạnh "GEO tháng"
     _skip_en_gsc = tam_gac_en(cfg, _c_run_gsc)
     decay_res = cached_decay(14, str(cur[1]), _c_run_gsc["id"] if _c_run_gsc else 0, not _skip_en_gsc)
     _gsc_an_iss = [
@@ -4398,9 +4547,12 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
     n_ch = len(an["co_hoi"]) + len(an["ctr_thap"]) + len(an["tranh"])
     n_dc = len(decay_res.get("trang") or [])
     gsc_tabs = [f"Việc cần làm ({len(all_iss)})", f"Suy giảm ({n_dc})", f"Cơ hội ({n_ch})", "Trang & từ khoá",
-                "GA4", "Index", "GEO tháng", "Chuyên sâu"]
+                "GA4", "Index", f"AI tạo sinh ({t_ai_top['so_url']})", "GEO tháng", "Chuyên sâu"]
     gsc_tab = tab_bar(gsc_tabs, "gsc-tab", "gsc_tab").split(" (")[0]
-    gsc_idx = {"Việc cần làm": 0, "Suy giảm": 10, "GA4": 6, "Index": 7, "GEO tháng": 8, "Chuyên sâu": 9}.get(gsc_tab)
+    gsc_idx = {
+        "Việc cần làm": 0, "Suy giảm": 10, "GA4": 6, "Index": 7,
+        "AI tạo sinh": 11, "GEO tháng": 8, "Chuyên sâu": 9,
+    }.get(gsc_tab)
     if gsc_tab == "Cơ hội":
         # giá trị cố định (1/2/3), số đếm chỉ ở nhãn – để `default` không đổi theo dữ liệu (tránh nuốt lần bấm)
         ten_ = {1: f"Cơ hội top 10 ({len(an['co_hoi'])})", 2: f"CTR thấp ({len(an['ctr_thap'])})",
@@ -4445,18 +4597,145 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
         show_table(gsc_keywords_table(kw), "g-kw")
     if gsc_idx == 6:
         if not an["ga4"]:
-            st.info(an.get("ga4_loi") or "Chưa có GA4 – điền GA4_PROPERTY_ID trong .env rồi lấy dữ liệu lại.")
+            st.info(an.get("ga4_loi") or "Chưa có GA4 – điền GA4_PROPERTY_ID trong .env (hoặc mục Cài đặt › Dự án & Website) rồi bấm Cập nhật từ Google.")
         else:
-            st.markdown(f"**Kênh** (chỉ `{ACTIVE_HOST}`, đã lọc lưu lượng nội bộ theo bộ lọc GA4)")
-            show_table(ga4_channels_table(an), "g-kenh", hint=False)
-            st.markdown("**Trang đích của khách từ Google**")
-            show_table(ga4_organic_table(an), "g-organic", empty="Chưa có phiên nào từ Google.")
-            st.markdown("**Khách từ công cụ AI** (ChatGPT, Perplexity, Gemini, Copilot, Claude…)")
-            ai_df = ai_table(an)
-            if ai_df.empty:
-                st.caption("Chưa có lượt nào trong kỳ này.")
-            else:
-                show_table(ai_df, "g-ai")
+            huong_dan(
+                f"Số liệu hành vi & chuyển đổi trên `{ACTIVE_HOST}` (đã lọc theo `hostName` chính, lưu theo ngày trên máy):\n\n"
+                "- **Thu nạp người dùng (`User Acquisition`)**: Kênh đầu tiên mang người dùng mới biết tới website.\n"
+                "- **Thu nạp lưu lượng (`Traffic Acquisition`)**: Kênh dẫn từng phiên truy cập vào website.\n"
+                "- **Tỷ lệ thoát (`Bounce Rate`)**: Tỷ lệ phiên không có tương tác (`100% − Tỷ lệ tương tác`). Trang có ≥ 20 phiên mà tỷ lệ thoát > 60% nên rà lại nội dung đầu trang & CTA.\n"
+                "- **Sự kiện quan trọng (`Key Events`)**: Các sự kiện được đánh dấu chuyển đổi quan trọng trong GA4 (như bấm nút CTA, gửi form, đăng ký)."
+            )
+            if not co_mr_top:
+                st.info("Bấm nút **Cập nhật từ Google** ở thanh đầu trang một lần để tải đầy đủ lịch sử *Người dùng mới*, *Thu nạp người dùng*, *Tổng số sự kiện* và *Chi tiết từng sự kiện* từ GA4.")
+
+            # 6 thẻ sức khoẻ hành vi & sự kiện GA4
+            gk = st.columns(6)
+            s_tot_g = int(t.get("ga4_sessions", 0) or 0)
+            s_prev_g = int(t.get("ga4_sessions_truoc", 0) or 0)
+            u_tot_g = int(t.get("ga4_users", 0) or 0)
+            u_prev_g = int(t.get("ga4_users_truoc", 0) or 0)
+            nu_tot_g = int(t.get("ga4_new_users", 0) or 0)
+            nu_prev_g = int(t.get("ga4_new_users_truoc", 0) or 0)
+            br_cur = float(t.get("ga4_bounce_rate", 0.0) or 0.0)
+            br_prev = float(t.get("ga4_bounce_rate_truoc", 0.0) or 0.0)
+            er_cur = float(t.get("ga4_engagement_rate", 0.0) or 0.0)
+            sec_cur = float(t.get("ga4_avg_sec", 0.0) or 0.0)
+            sec_prev = float(t.get("ga4_avg_sec_truoc", 0.0) or 0.0)
+            ke_tot_g = int(round(t.get("ga4_key_events", 0) or 0))
+            ke_prev_g = int(round(t.get("ga4_key_events_truoc", 0) or 0))
+            ev_tot_g = int(t.get("ga4_events", 0) or 0)
+            ev_prev_g = int(t.get("ga4_events_truoc", 0) or 0)
+
+            gk[0].metric("Tổng phiên (GA4)", f"{s_tot_g:,}", delta=(s_tot_g - s_prev_g) if ga_so else None,
+                         help="Tổng phiên truy cập từ mọi kênh.")
+            gk[1].metric("Tổng người dùng", f"{u_tot_g:,}", delta=(u_tot_g - u_prev_g) if ga_so else None,
+                         help="Tổng số người dùng hoạt động theo ngày trong kỳ.")
+            gk[2].metric(
+                "Người dùng mới",
+                f"{nu_tot_g:,}" if co_mr_top else "–",
+                delta=(nu_tot_g - nu_prev_g) if (ga_so and co_mr_top) else None,
+                help=(f"Người dùng truy cập website lần đầu tiên ({(nu_tot_g / u_tot_g * 100):.1f}% tổng người dùng)."
+                      if (co_mr_top and u_tot_g) else "Người dùng truy cập website lần đầu tiên trong kỳ."),
+            )
+            gk[3].metric(
+                "Tỷ lệ thoát",
+                f"{br_cur * 100:.1f}%",
+                delta=(f"{(br_cur - br_prev) * 100:+.1f} điểm %" if ga_so else None),
+                delta_color="inverse",
+                help=f"Tỷ lệ phiên không tương tác (= 100% − {er_cur * 100:.1f}% tỷ lệ tương tác). Giảm là tốt (màu xanh).",
+            )
+            gk[4].metric(
+                "Thời gian tương tác TB",
+                ats.fmt_thoi_gian_tb(sec_cur) if sec_cur > 0 else "–",
+                delta=(f"{int(round(sec_cur - sec_prev)):+d}s" if (ga_so and sec_cur > 0 and sec_prev > 0) else None),
+                help=f"Thời gian tương tác trung bình mỗi phiên · Tỷ lệ tương tác: {er_cur * 100:.1f}%.",
+            )
+            gk[5].metric(
+                "Sự kiện quan trọng",
+                f"{ke_tot_g:,}",
+                delta=(ke_tot_g - ke_prev_g) if ga_so else None,
+                help=(f"Tổng số lượt sự kiện quan trọng (`keyEvents`) · Tổng mọi sự kiện: {ev_tot_g:,} lượt"
+                      + (f" ({ev_tot_g - ev_prev_g:+,} so kỳ trước)." if (ga_so and co_mr_top) else ".")),
+            )
+
+            ga4_sub_labels = {
+                1: "Thu nạp người dùng & lưu lượng",
+                2: "Sự kiện quan trọng & Tổng sự kiện",
+                3: "Trang đích & Tỷ lệ thoát",
+            }
+            ga4_sub = st.segmented_control(
+                "Mảng phân tích GA4",
+                [1, 2, 3],
+                format_func=ga4_sub_labels.get,
+                default=1,
+                label_visibility="collapsed",
+                key="ga4-sub-view",
+            ) or 1
+
+            if ga4_sub == 1:
+                st.markdown(f"**Thu nạp lưu lượng theo Kênh phiên (`Traffic Acquisition` – chỉ `{ACTIVE_HOST}`)**")
+                show_table(ga4_channels_table(an), "g-kenh", empty="Chưa có dữ liệu kênh trong kỳ này.")
+
+                ua_df = ga4_user_acquisition_table(an)
+                st.markdown("**Thu nạp người dùng mới theo Kênh đầu tiên (`User Acquisition`)**")
+                if ua_df.empty:
+                    st.caption("Bấm **Cập nhật từ Google** ở đầu trang để tải bảng Thu nạp người dùng mới từ GA4.")
+                else:
+                    show_table(ua_df, "g-ga4-user-acq")
+
+                sm_df = ga4_source_medium_table(an)
+                if not sm_df.empty:
+                    st.markdown("**Chi tiết Nguồn / Phương tiện (`Source / Medium`)**")
+                    show_table(sm_df, "g-ga4-src-med")
+
+            elif ga4_sub == 2:
+                st.markdown(f"**Sự kiện quan trọng (`Key Events` · đang theo dõi chính: `{gc['su_kien_chinh']}`)**")
+                ke_df = ga4_events_table(an, chi_quan_trong=True)
+                show_table(ke_df, "g-ga4-key-events", empty="Chưa ghi nhận sự kiện quan trọng nào trong kỳ này.")
+
+                st.markdown("**Trang khách thực hiện Sự kiện chính nhiều nhất**")
+                ke_pages_df = ga4_key_events_pages_table(an)
+                show_table(
+                    ke_pages_df,
+                    "g-ga4-ke-pages",
+                    empty="Chưa có dữ liệu sự kiện chính theo trang trong kỳ này.",
+                    column_config={"Chi tiết từng sự kiện": st.column_config.TextColumn(width="medium")},
+                )
+
+                st.markdown(
+                    f"**Toàn bộ Sự kiện trên website (`All Events` – tổng cộng {ev_tot_g:,} lượt sự kiện)**"
+                    if co_mr_top else "**Toàn bộ Sự kiện trên website (`All Events`)**"
+                )
+                all_ev_df = ga4_events_table(an, chi_quan_trong=False)
+                if all_ev_df.empty or not co_mr_top:
+                    st.caption("Bấm **Cập nhật từ Google** ở đầu trang để đồng bộ danh sách toàn bộ sự kiện (`page_view`, `scroll`, `user_engagement`, `click`…) từ GA4.")
+                if not all_ev_df.empty:
+                    show_table(all_ev_df, "g-ga4-all-events")
+
+            elif ga4_sub == 3:
+                lp_mode = st.pills(
+                    "Lọc trang đích",
+                    ["Tất cả kênh", "Chỉ khách từ Google (Organic Search)", "Tỷ lệ thoát cao (≥ 60%, ≥ 10 phiên)"],
+                    default="Tất cả kênh",
+                    selection_mode="single",
+                    wrap=True,
+                    key="ga4-lp-filter",
+                ) or "Tất cả kênh"
+                if lp_mode.startswith("Chỉ khách từ Google"):
+                    st.markdown("**Trang đích của khách từ Google (`Organic Search`) & Tỷ lệ thoát**")
+                    show_table(ga4_organic_table(an), "g-organic", empty="Chưa có phiên nào từ Google trong kỳ này.")
+                else:
+                    src_lp = an["ga4"].get("trang_dich_all") or an["ga4"].get("organic") or []
+                    if lp_mode.startswith("Tỷ lệ thoát cao"):
+                        src_lp = [r for r in src_lp if r.get("sessions", 0) >= 10 and r.get("bounce_rate", 0.0) >= 0.6]
+                        src_lp = sorted(src_lp, key=lambda r: (-r.get("bounce_rate", 0.0), -r.get("sessions", 0)))
+                    st.markdown(f"**Hiệu quả Trang đích & Tỷ lệ thoát ({len(src_lp)} trang)**")
+                    show_table(
+                        ga4_landing_table(src_lp, has_prev=has_prev_cmp, co_mo_rong=co_mr_top),
+                        "g-ga4-lp-all",
+                        empty="Không có trang đích nào khớp điều kiện lọc trong kỳ này.",
+                    )
     if gsc_idx == 7:
         huong_dan("Trạng thái index THẬT trong Google (URL Inspection) – mọi URL trong sitemap + trang cố ý noindex "
                    "(lịch tự động kiểm tra mỗi tuần). "
@@ -4780,13 +5059,125 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
                 "Dấu hiệu": r["ly_do"],
             } for r in dc_data["tu_khoa"]]), "g-decay-kw", empty="Không có từ khoá nào suy giảm liên tiếp qua 3 chu kỳ.")
 
-    xl_name, xl_bytes = google_excel(str(cur[0]), str(cur[1]), cmp, stt["gsc"]["luc"], irun["id"] if irun else None,
+    if gsc_idx == 11:
+        huong_dan(
+            "**Theo dõi AI tạo sinh (Generative AI) & những URL được AI trích dẫn:**\n\n"
+            "- **Tự động từ GA4**: Bắt trọn các phiên truy cập từ kênh `AI Assistant` và các nền tảng **ChatGPT**, **Google Gemini**, **Perplexity**, **Claude**, **Microsoft Copilot**, **DeepSeek**, **Grok**, **Meta AI**, **NotebookLM**…; chuẩn hoá đường dẫn để liệt kê chính xác **những URL nào trên site đang được AI trích dẫn** kèm tỷ lệ tương tác, tỷ lệ thoát, thời gian đọc và chuyển đổi.\n"
+            "- **Đối chiếu Search Console**: Ghép thứ hạng & lượt nhấp tự nhiên cho từng URL được AI trích dẫn, đồng thời lọc ra các **truy vấn câu hỏi / hội thoại dài** dễ xuất hiện trên **Google AI Overviews**.\n"
+            "- **Sổ ghi nhận trích dẫn không nhấp (Zero-click)**: Lưu thêm các lần kiểm tra thực tế trên Google AI Overviews / ChatGPT khi thấy URL được trích dẫn nguồn nhưng khách đọc trực tiếp chưa bấm link.\n"
+            "- Để chấm điểm kỹ thuật 8 hạng mục tối ưu cho AI Bots (`/llms.txt`, `/robots.txt`, Schema…), xem tab **GEO tháng** ngay bên cạnh."
+        )
+        if not an["ga4"]:
+            st.info(an.get("ga4_loi") or "Chưa kết nối GA4 – điền GA4_PROPERTY_ID trong mục Cài đặt › Dự án & Website rồi bấm Cập nhật từ Google để tự động theo dõi lưu lượng & URL được AI trích dẫn.")
+        else:
+            ak = st.columns(5)
+            ak[0].metric(
+                "Phiên từ AI tạo sinh",
+                f"{t_ai_top['sessions']:,}",
+                delta=(t_ai_top["sessions"] - (t_ai_top["sessions_truoc"] or 0)) if (ga_so and t_ai_top["sessions_truoc"] is not None) else None,
+                help=f"Nguồn: GA4. Chiếm {t_ai_top['ty_trong_phien'] * 100:.1f}% tổng phiên toàn site trong kỳ.",
+            )
+            ak[1].metric(
+                "Người dùng từ AI",
+                f"{t_ai_top['users']:,}",
+                delta=(t_ai_top["users"] - (t_ai_top["users_truoc"] or 0)) if (ga_so and t_ai_top["users_truoc"] is not None) else None,
+                help="Nguồn: GA4 (`totalUsers` đến từ các nền tảng AI tạo sinh).",
+            )
+            ak[2].metric(
+                "URL được AI trích dẫn",
+                f"{t_ai_top['so_url']:,}",
+                delta=(t_ai_top["so_url"] - (t_ai_top["so_url_truoc"] or 0)) if (ga_so and t_ai_top["so_url_truoc"] is not None) else None,
+                help=f"Số trang đích trên `{ACTIVE_HOST}` được các nền tảng AI trích dẫn và dẫn người dùng vào ({t_ai_top['so_nen_tang']} nền tảng AI).",
+            )
+            ak[3].metric(
+                "Tỷ lệ tương tác khách AI",
+                f"{t_ai_top['engagement_rate'] * 100:.1f}%" if t_ai_top["sessions"] else "–",
+                help=(f"Tỷ lệ thoát khách AI: {t_ai_top['bounce_rate'] * 100:.1f}% · "
+                      f"Thời gian tương tác TB: {ats.fmt_thoi_gian_tb(t_ai_top['avg_sec'])}."),
+            )
+            ak[4].metric(
+                "Sự kiện quan trọng từ AI",
+                f"{int(round(t_ai_top['key_events'])):,}",
+                delta=(int(round(t_ai_top["key_events"] - (t_ai_top["key_events_truoc"] or 0)))) if (ga_so and t_ai_top["key_events_truoc"] is not None) else None,
+                help="Số lượt sự kiện quan trọng (`keyEvents`) thực hiện bởi người dùng đến từ các công cụ AI tạo sinh.",
+            )
+
+            ai_daily_s = ai_series(ai_res.get("ai_ngay") or [], unit)
+            if ai_daily_s and any(r["sessions"] > 0 for r in ai_daily_s):
+                u_ai = unit.lower()
+                ac1, ac2 = st.columns(2)
+                with ac1:
+                    ch_ai_s = daily_chart(ai_daily_s, "sessions", f"Phiên từ AI tạo sinh theo {u_ai}", annotations=anns_gsc)
+                    if ch_ai_s is not None:
+                        st.altair_chart(ch_ai_s, width="stretch")
+                with ac2:
+                    ch_ai_u = daily_chart(ai_daily_s, "so_url", f"Số URL được AI trích dẫn theo {u_ai}", annotations=anns_gsc)
+                    if ch_ai_u is not None:
+                        st.altair_chart(ch_ai_u, width="stretch")
+
+            tieu_de(
+                f"Danh sách URL được AI tạo sinh trích dẫn ({len(ai_res['url_trich_dan'])} URL)",
+                sub=True,
+                tom_tat="Các trang trên website được công cụ AI dẫn nguồn và mang người dùng vào trong kỳ (bấm chọn dòng để xem đủ nội dung và mở thẳng trang đích).",
+            )
+            df_ai_urls = ai_cited_urls_table(ai_res, has_prev=has_prev_cmp, co_mo_rong=co_mr_top)
+            show_table(
+                df_ai_urls,
+                "g-ai-cited-urls",
+                empty="Chưa ghi nhận lượt nhấp nào từ các công cụ AI tạo sinh trong kỳ đang chọn.",
+                column_config={
+                    "Tiêu đề trang": st.column_config.TextColumn(width="medium"),
+                    "Nền tảng AI trích dẫn": st.column_config.TextColumn(width="medium"),
+                },
+            )
+
+            tieu_de(
+                f"Hiệu quả theo từng Nền tảng AI tạo sinh ({len(ai_res['nen_tang'])} nền tảng)",
+                sub=True,
+                tom_tat="Đối chiếu lưu lượng, độ tương tác, tỷ lệ thoát và chuyển đổi giữa ChatGPT, Google Gemini, Perplexity, Claude, Copilot…",
+            )
+            df_ai_plats = ai_platforms_table(ai_res, has_prev=has_prev_cmp, co_mo_rong=co_mr_top)
+            show_table(
+                df_ai_plats,
+                "g-ai-platforms",
+                empty="Chưa có dữ liệu theo nền tảng AI trong kỳ này.",
+                column_config={"URL được trích dẫn": st.column_config.TextColumn(width="large")},
+            )
+
+        tieu_de(
+            f"Truy vấn câu hỏi / hội thoại tiềm năng cho AI Overviews & AI Search ({len(ai_res['truy_van_hoi_thoai'])})",
+            sub=True,
+            tom_tat="Các truy vấn dạng câu hỏi hoặc cụm dài (≥ 6 từ) từ Search Console dễ kích hoạt câu trả lời AI tổng hợp – ưu tiên viết đoạn trả lời trực tiếp 40–60 chữ đầu bài cho các URL này.",
+        )
+        if ai_res["truy_van_hoi_thoai"]:
+            df_conv = pd.DataFrame([{
+                "Truy vấn câu hỏi / hội thoại (GSC)": r["tu_khoa"],
+                "URL đang xếp hạng": r["trang"] or "–",
+                "Trích dẫn AI (GA4)": "🟢 Đã có khách từ AI" if r["da_co_ai"] else "⚪ Chưa có nhấp AI",
+                "Lượt nhấp (GSC)": r["clicks"],
+                "Lượt hiển thị (GSC)": r["impressions"],
+                "CTR %": round(r["ctr"] * 100, 1),
+                "Vị trí TB": round(r["position"], 1) if r.get("position") else None,
+            } for r in ai_res["truy_van_hoi_thoai"]])
+            show_table(
+                df_conv,
+                "g-ai-conv-queries",
+                column_config={"Truy vấn câu hỏi / hội thoại (GSC)": st.column_config.TextColumn(width="large")},
+            )
+        else:
+            st.caption("Chưa có truy vấn dạng câu hỏi dài nào trong kỳ đang chọn.")
+
+        known_u_for_cit = [r["path"] for r in (_c_run_gsc["pages"].values() if _c_run_gsc else []) if r.get("path")]
+        render_so_trich_dan_ai_fragment(known_u_for_cit)
+
+    xl_name, xl_bytes = google_excel(str(cur[0]), str(cur[1]), cmp, _sync_sig, irun["id"] if irun else None,
                                      prev_a=str(prev[0]) if prev else "", prev_b=str(prev[1]) if prev else "")
     g_dl1, g_dl2 = st.columns([2.4, 2.2])
     g_dl1.download_button("Tải báo cáo Excel của kỳ này (chọn Tháng trước = báo cáo tháng)", xl_bytes, file_name=xl_name,
                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
     with g_dl2:
-        thanh_xuat_nhanh_trang("suy_giam" if gsc_idx == 10 else "gsc_ga4", "gsc-xbc", cur_range=cur, prev_range=prev)
+        _xbc_sec = "suy_giam" if gsc_idx == 10 else ("ai_tao_sinh" if gsc_idx == 11 else ("geo" if gsc_idx == 8 else "gsc_ga4"))
+        thanh_xuat_nhanh_trang(_xbc_sec, "gsc-xbc", cur_range=cur, prev_range=prev)
     if site == "live":
         nguon_dong_cuoi("gsc")
 

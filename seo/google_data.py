@@ -58,7 +58,7 @@ MAC_DINH = {
     "luot_hien_thi_toi_thieu": 20,
     # Mẫu regex từ khoá thương hiệu (khai báo riêng theo từng dự án trong cau-hinh.yaml)
     "tu_khoa_thuong_hieu": "",
-    "nguon_ai": r"chatgpt|openai|perplexity|gemini|bard|copilot|edgeservices|claude|deepseek|you\.com|meta\.ai|grok|mistral|poe\.com|phind",
+    "nguon_ai": r"chatgpt|openai|perplexity|gemini|bard|copilot|edgeservices|claude|anthropic|deepseek|you\.com|meta\.ai|grok|x\.ai|mistral|poe\.com|phind|notebooklm|kimi\.moonshot|qwen|coze",
     "kiem_index": "trang_chinh",
     "su_kien_chinh": "cta_click",          # sự kiện chính GA4 – chỉ số chính nhóm URL theo trang bấm
     # trang ít ai tìm (chính sách, liên hệ, chuyên mục) → không báo "chưa có lượt hiển thị"
@@ -434,35 +434,283 @@ def analyze(data, cfg, crawl_run=None):
     # --- GA4
     ga = data.get("ga4") or {}
     ga_tables = {}
+    has_prev_period = bool((data.get("ky_truoc") or ["", ""])[0])
     if ga and "loi" not in ga:
-        lp = {r["landingPage"]: r for r in ga["cur"].get("trang_dich_organic", [])}
-        lp0 = {r["landingPage"]: r for r in ga["prev"].get("trang_dich_organic", [])}
-        ga_tables["organic"] = [{"path": p, "sessions": r["sessions"], "sessions_truoc": lp0.get(p, {}).get("sessions", 0),
-                                 "engagement": r.get("engagementRate", 0), "key_events": r.get("keyEvents", 0)}
-                                for p, r in lp.items()]
+        ga_cur = ga.get("cur") or {}
+        ga_prev = ga.get("prev") or {}
+        trang_hv_cur = ga_cur.get("trang_hanh_vi") or {}
+        lp = {r["landingPage"]: r for r in ga_cur.get("trang_dich_organic", [])}
+        lp0 = {r["landingPage"]: r for r in ga_prev.get("trang_dich_organic", [])}
+
+        # Gộp thông tin thời gian tương tác & tỷ lệ thoát cho trang đích từ Google
+        mr_lp_org = {}
+        for r in (ga_cur.get("trang_dich") or []):
+            if r.get("b") == "Organic Search" and r.get("a"):
+                mr_lp_org[r["a"]] = r
+        ga_tables["organic"] = []
+        for p, r in lp.items():
+            mr_r = mr_lp_org.get(p) or {}
+            hv_r = trang_hv_cur.get(p) or {}
+            eng_r = float(r.get("engagementRate", 0) or 0.0)
+            s_c = int(r["sessions"] or 0)
+            ga_tables["organic"].append({
+                "path": p,
+                "sessions": s_c,
+                "sessions_truoc": lp0.get(p, {}).get("sessions", 0) if has_prev_period else None,
+                "users": int(mr_r.get("totalUsers") or r.get("totalUsers") or 0),
+                "new_users": int(mr_r.get("newUsers") or 0),
+                "engagement": eng_r,
+                "bounce_rate": max(0.0, 1.0 - eng_r) if s_c else 0.0,
+                "avg_sec": float(mr_r.get("avgEngagementSec") or hv_r.get("avgEngagementSec") or 0.0),
+                "key_events": float(r.get("keyEvents", 0) or 0.0),
+                "events": int(mr_r.get("eventCount") or 0),
+            })
         for r in ga_tables["organic"]:
             if r["sessions"] >= 20 and r["engagement"] < 0.4 and r["path"] not in ("(not set)",):
                 add(r["path"], THONG_TIN, "Hành vi (GA4)", "ga4-tuong-tac-thap",
                     f"Khách từ Google ít tương tác: {r['engagement'] * 100:.0f}% phiên có tương tác "
-                    f"({r['sessions']} phiên)",
+                    f"(tỷ lệ thoát {r['bounce_rate'] * 100:.0f}%, {r['sessions']} phiên)",
                     "Đầu trang có trả lời đúng ý từ khoá không? Xem tab Từ khoá của trang này trong Search Console.")
-        ai_src = defaultdict(lambda: {"sessions": 0, "key_events": 0, "trang": defaultdict(int)})
-        for r in ga["cur"].get("ai", []):
+
+        # Bảng Trang đích tổng hợp (mọi kênh) kèm tỷ lệ thoát, thời gian TB, người dùng mới & sự kiện
+        lp_all_cur = defaultdict(lambda: [0, 0, 0, 0, 0.0, 0, 0.0])
+        lp_all_prev = defaultdict(int)
+        if ga_cur.get("trang_dich"):
+            for r in ga_cur["trang_dich"]:
+                p_lp = r.get("a") or "(not set)"
+                x = lp_all_cur[p_lp]
+                x[0] += r.get("sessions", 0) or 0
+                x[1] += r.get("totalUsers", 0) or 0
+                x[2] += r.get("newUsers", 0) or 0
+                x[3] += r.get("engagedSessions", 0) or 0
+                x[4] += r.get("keyEvents", 0.0) or 0.0
+                x[5] += r.get("eventCount", 0) or 0
+                x[6] += r.get("engagementSec", 0.0) or 0.0
+            for r in (ga_prev.get("trang_dich") or []):
+                lp_all_prev[r.get("a") or "(not set)"] += r.get("sessions", 0) or 0
+        else:
+            for p_lp, hv in trang_hv_cur.items():
+                cta_p = (ga_cur.get("cta_trang") or {}).get(p_lp) or {}
+                lp_all_cur[p_lp] = [
+                    hv["sessions"], hv["totalUsers"], 0, hv["engagedSessions"],
+                    float(cta_p.get("key_events", 0.0) or 0.0), 0, hv["engagementSec"],
+                ]
+            for p_lp, hv0 in (ga_prev.get("trang_hanh_vi") or {}).items():
+                lp_all_prev[p_lp] = hv0["sessions"]
+        ga_tables["trang_dich_all"] = []
+        for p_lp, x in sorted(lp_all_cur.items(), key=lambda kv: -kv[1][0]):
+            s_c, u_c, nu_c, e_c, ke_c, ev_c, sec_c = x
+            er_c = e_c / s_c if s_c else 0.0
+            ga_tables["trang_dich_all"].append({
+                "path": p_lp,
+                "sessions": s_c,
+                "sessions_truoc": lp_all_prev.get(p_lp, 0) if has_prev_period else None,
+                "users": u_c,
+                "new_users": nu_c,
+                "engagement": er_c,
+                "bounce_rate": max(0.0, 1.0 - er_c) if s_c else 0.0,
+                "avg_sec": sec_c / s_c if s_c else 0.0,
+                "key_events": ke_c,
+                "events": ev_c,
+            })
+
+        # AI tạo sinh (giữ tương thích bảng cũ `ai` + tính tổng số URL được AI trích dẫn)
+        ai_src = defaultdict(lambda: {"sessions": 0, "users": 0, "engaged": 0, "key_events": 0.0, "trang": defaultdict(int)})
+        ai_cited_cur = set()
+        ai_cited_prev = set()
+        for r in ga_cur.get("ai", []):
             a = ai_src[r["sessionSource"]]
             a["sessions"] += r["sessions"]
+            a["users"] += r.get("totalUsers", 0) or 0
+            a["engaged"] += r.get("engagedSessions", 0) or 0
             a["key_events"] += r.get("keyEvents", 0)
-            a["trang"][r["landingPage"]] += r["sessions"]
-        ga_tables["ai"] = [{"nguon": s, "sessions": a["sessions"], "key_events": a["key_events"],
+            lp_ai = (r.get("landingPage") or "").strip()
+            a["trang"][lp_ai] += r["sessions"]
+            if lp_ai and lp_ai != "(not set)":
+                ai_cited_cur.add(lp_ai.split("?")[0].split("#")[0].rstrip("/") or "/")
+        for r in ga_prev.get("ai", []):
+            lp_ai0 = (r.get("landingPage") or "").strip()
+            if lp_ai0 and lp_ai0 != "(not set)":
+                ai_cited_prev.add(lp_ai0.split("?")[0].split("#")[0].rstrip("/") or "/")
+        ga_tables["ai"] = [{"nguon": s, "sessions": a["sessions"], "users": a["users"], "key_events": a["key_events"],
                             "trang": ", ".join(f"{p} ({n})" for p, n in sorted(a["trang"].items(), key=lambda x: -x[1])[:5])}
                            for s, a in sorted(ai_src.items(), key=lambda x: -x[1]["sessions"])]
-        ga_tables["ai_truoc"] = sum(r["sessions"] for r in ga["prev"].get("ai", []))
-        ga_tables["kenh"] = ga["cur"].get("kenh", [])
-        ga_tables["kenh_truoc"] = {r["sessionDefaultChannelGroup"]: r for r in ga["prev"].get("kenh", [])}
+        ga_tables["ai_truoc"] = sum(r["sessions"] for r in ga_prev.get("ai", []))
+        ga_tables["kenh"] = ga_cur.get("kenh", [])
+        ga_tables["kenh_truoc"] = {r["sessionDefaultChannelGroup"]: r for r in ga_prev.get("kenh", [])}
+        ga_tables["has_prev"] = has_prev_period
+        ga_tables["co_mo_rong"] = bool(ga_cur.get("co_mo_rong"))
+
+        # Thu nạp lưu lượng (Traffic Acquisition) – ưu tiên ga4_mo_rong (đủ thời gian TB, người dùng mới, tổng sự kiện)
+        tn_ll_prev = {r["a"]: r for r in (ga_prev.get("thu_nap_luu_luong") or [])}
+        if ga_cur.get("thu_nap_luu_luong"):
+            ga_tables["thu_nap_luu_luong"] = [
+                {
+                    "kenh": r["a"],
+                    "sessions": r["sessions"],
+                    "sessions_truoc": tn_ll_prev.get(r["a"], {}).get("sessions", 0) if has_prev_period else None,
+                    "users": r["totalUsers"],
+                    "new_users": r["newUsers"],
+                    "engaged": r["engagedSessions"],
+                    "engagement_rate": r["engagementRate"],
+                    "bounce_rate": r["bounceRate"],
+                    "avg_sec": r["avgEngagementSec"],
+                    "key_events": r["keyEvents"],
+                    "events": r["eventCount"],
+                }
+                for r in ga_cur["thu_nap_luu_luong"]
+            ]
+        else:
+            ga_tables["thu_nap_luu_luong"] = [
+                {
+                    "kenh": r["sessionDefaultChannelGroup"],
+                    "sessions": r["sessions"],
+                    "sessions_truoc": ga_tables["kenh_truoc"].get(r["sessionDefaultChannelGroup"], {}).get("sessions", 0) if has_prev_period else None,
+                    "users": r["totalUsers"],
+                    "new_users": 0,
+                    "engaged": r["engagedSessions"],
+                    "engagement_rate": r.get("engagementRate", 0.0),
+                    "bounce_rate": r.get("bounceRate", max(0.0, 1.0 - r.get("engagementRate", 0.0)) if r["sessions"] else 0.0),
+                    "avg_sec": 0.0,
+                    "key_events": r["keyEvents"],
+                    "events": 0,
+                }
+                for r in ga_tables["kenh"]
+            ]
+
+        # Thu nạp người dùng mới (User Acquisition – firstUserDefaultChannelGroup)
+        tn_nd_prev = {r["a"]: r for r in (ga_prev.get("thu_nap_nguoi_dung") or [])}
+        ga_tables["thu_nap_nguoi_dung"] = [
+            {
+                "kenh": r["a"],
+                "new_users": r["newUsers"],
+                "new_users_truoc": tn_nd_prev.get(r["a"], {}).get("newUsers", 0) if has_prev_period else None,
+                "users": r["totalUsers"],
+                "sessions": r["sessions"],
+                "engagement_rate": r["engagementRate"],
+                "bounce_rate": r["bounceRate"],
+                "avg_sec": r["avgEngagementSec"],
+                "key_events": r["keyEvents"],
+                "events": r["eventCount"],
+            }
+            for r in (ga_cur.get("thu_nap_nguoi_dung") or [])
+        ]
+
+        # Chi tiết Nguồn / Phương tiện (Source / Medium)
+        sm_prev = {r["a"]: r for r in (ga_prev.get("nguon_phuong_tien") or [])}
+        ga_tables["nguon_phuong_tien"] = [
+            {
+                "nguon_pt": r["a"],
+                "sessions": r["sessions"],
+                "sessions_truoc": sm_prev.get(r["a"], {}).get("sessions", 0) if has_prev_period else None,
+                "users": r["totalUsers"],
+                "new_users": r["newUsers"],
+                "engagement_rate": r["engagementRate"],
+                "bounce_rate": r["bounceRate"],
+                "avg_sec": r["avgEngagementSec"],
+                "key_events": r["keyEvents"],
+                "events": r["eventCount"],
+            }
+            for r in (ga_cur.get("nguon_phuong_tien") or [])
+        ]
+
+        # Sự kiện & Sự kiện quan trọng (All Events & Key Events)
+        sk_chinh_set = set(gc.get("su_kien_chinh_list") or [])
+        ev_prev = {r["a"]: r for r in (ga_prev.get("su_kien") or [])}
+        if ga_cur.get("su_kien"):
+            ga_tables["su_kien"] = [
+                {
+                    "ten_su_kien": r["a"],
+                    "la_quan_trong": bool(r["keyEvents"] > 0 or r["a"] in sk_chinh_set),
+                    "event_count": r["eventCount"],
+                    "event_count_truoc": ev_prev.get(r["a"], {}).get("eventCount", 0) if has_prev_period else None,
+                    "key_events": r["keyEvents"],
+                    "key_events_truoc": ev_prev.get(r["a"], {}).get("keyEvents", 0.0) if has_prev_period else None,
+                    "users": r["totalUsers"],
+                }
+                for r in ga_cur["su_kien"]
+            ]
+        else:
+            cta_ev_prev = ga_prev.get("cta_ev_ten") or {}
+            ga_tables["su_kien"] = [
+                {
+                    "ten_su_kien": ev_name,
+                    "la_quan_trong": True,
+                    "event_count": info["eventCount"],
+                    "event_count_truoc": cta_ev_prev.get(ev_name, {}).get("eventCount", 0) if has_prev_period else None,
+                    "key_events": float(info["eventCount"]),
+                    "key_events_truoc": float(cta_ev_prev.get(ev_name, {}).get("eventCount", 0)) if has_prev_period else None,
+                    "users": info["users"],
+                }
+                for ev_name, info in sorted((ga_cur.get("cta_ev_ten") or {}).items(), key=lambda kv: -kv[1]["eventCount"])
+            ]
+
+        # Trang diễn ra Sự kiện quan trọng (cta_trang × cta_ev_trang × trang_hanh_vi)
+        cta_prev_p = ga_prev.get("cta_trang") or {}
+        cta_ev_p_map = ga_cur.get("cta_ev_trang") or {}
+        ga_tables["su_kien_trang"] = []
+        for p_cta, c_info in sorted((ga_cur.get("cta_trang") or {}).items(), key=lambda kv: -kv[1]["key_events"]):
+            hv_p = trang_hv_cur.get(p_cta) or {}
+            s_p = hv_p.get("sessions", 0)
+            ev_breakdown = cta_ev_p_map.get(p_cta) or {}
+            detail_ev = ", ".join(f"{k}: {v}" for k, v in sorted(ev_breakdown.items(), key=lambda x: -x[1]))
+            ga_tables["su_kien_trang"].append({
+                "path": p_cta,
+                "key_events": c_info["key_events"],
+                "key_events_truoc": cta_prev_p.get(p_cta, {}).get("key_events", 0.0) if has_prev_period else None,
+                "users": c_info["users"],
+                "sessions": s_p,
+                "ty_le_bam": (c_info["key_events"] / s_p) if s_p else None,
+                "chi_tiet": detail_ev,
+            })
+
+        # Tổng hợp các chỉ số cốt lõi GA4 toàn site đưa lên Thanh xem nhanh
+        t_ga_cur = ga_cur.get("tong") or {}
+        t_ga_prev = ga_prev.get("tong") or {}
         org = lambda rows: next((r["sessions"] for r in rows if r["sessionDefaultChannelGroup"] == "Organic Search"), 0)
-        tong["organic"] = org(ga["cur"].get("kenh", []))
-        tong["organic_truoc"] = org(ga["prev"].get("kenh", []))
+        tong["organic"] = org(ga_cur.get("kenh", []))
+        tong["organic_truoc"] = org(ga_prev.get("kenh", []))
         tong["ai"] = sum(r["sessions"] for r in ga_tables["ai"])
         tong["ai_truoc"] = ga_tables["ai_truoc"]
+        tong["ai_users"] = sum(r.get("users", 0) for r in ga_tables["ai"])
+        tong["ai_key_events"] = sum(r.get("key_events", 0.0) for r in ga_tables["ai"])
+        tong["ai_urls"] = len(ai_cited_cur)
+        tong["ai_urls_truoc"] = len(ai_cited_prev) if has_prev_period else None
+        tong["ai_nguon_so"] = len(ga_tables["ai"])
+
+        s_tot_cur = int(t_ga_cur.get("sessions") or sum(r["sessions"] for r in ga_tables["kenh"]))
+        s_tot_prev = int(t_ga_prev.get("sessions") or sum(r["sessions"] for r in ga_prev.get("kenh", [])))
+        u_tot_cur = int(t_ga_cur.get("totalUsers") or sum(r["totalUsers"] for r in ga_tables["kenh"]))
+        u_tot_prev = int(t_ga_prev.get("totalUsers") or sum(r["totalUsers"] for r in ga_prev.get("kenh", [])))
+        ke_tot_cur = float(t_ga_cur.get("keyEvents") if t_ga_cur.get("keyEvents") is not None else sum(r["keyEvents"] for r in ga_tables["kenh"]))
+        ke_tot_prev = float(t_ga_prev.get("keyEvents") if t_ga_prev.get("keyEvents") is not None else sum(r["keyEvents"] for r in ga_prev.get("kenh", [])))
+        ev_tot_cur = int(t_ga_cur.get("eventCount") or sum(r["event_count"] for r in ga_tables["su_kien"]))
+        ev_tot_prev = int(t_ga_prev.get("eventCount") or 0)
+        eng_tot_cur = float(t_ga_cur.get("engagementRate") if t_ga_cur.get("engagementRate") is not None else 0.0)
+        eng_tot_prev = float(t_ga_prev.get("engagementRate") if t_ga_prev.get("engagementRate") is not None else 0.0)
+
+        tong.update(
+            ga4_co_mo_rong=bool(ga_cur.get("co_mo_rong")),
+            co_ky_truoc_ga4=bool(has_prev_period and s_tot_prev > 0),
+            ga4_sessions=s_tot_cur,
+            ga4_sessions_truoc=s_tot_prev,
+            ga4_users=u_tot_cur,
+            ga4_users_truoc=u_tot_prev,
+            ga4_new_users=int(t_ga_cur.get("newUsers") or 0),
+            ga4_new_users_truoc=int(t_ga_prev.get("newUsers") or 0),
+            ga4_key_events=ke_tot_cur,
+            ga4_key_events_truoc=ke_tot_prev,
+            ga4_events=ev_tot_cur,
+            ga4_events_truoc=ev_tot_prev,
+            ga4_engagement_rate=eng_tot_cur,
+            ga4_engagement_rate_truoc=eng_tot_prev,
+            ga4_bounce_rate=float(t_ga_cur.get("bounceRate") if t_ga_cur.get("bounceRate") is not None else (max(0.0, 1.0 - eng_tot_cur) if s_tot_cur else 0.0)),
+            ga4_bounce_rate_truoc=float(t_ga_prev.get("bounceRate") if t_ga_prev.get("bounceRate") is not None else (max(0.0, 1.0 - eng_tot_prev) if s_tot_prev else 0.0)),
+            ga4_avg_sec=float(t_ga_cur.get("avgEngagementSec") or 0.0),
+            ga4_avg_sec_truoc=float(t_ga_prev.get("avgEngagementSec") or 0.0),
+            ga4_views=int(t_ga_cur.get("pageViews") or 0),
+            ga4_views_truoc=int(t_ga_prev.get("pageViews") or 0),
+        )
 
     return {"tong": tong, "pages": pages, "keywords": keywords, "co_hoi": co_hoi, "ctr_thap": ctr_rows,
             "tranh": tranh, "ga4": ga_tables, "ga4_loi": ga.get("loi") if ga else None, "issues": sort_issues(issues)}

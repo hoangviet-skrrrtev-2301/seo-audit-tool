@@ -24,6 +24,13 @@ CREATE TABLE IF NOT EXISTS ga4_ngay (
     date TEXT, kieu TEXT, a TEXT, b TEXT, sessions INTEGER, users INTEGER, engaged INTEGER, key_events REAL,
     PRIMARY KEY (date, kieu, a, b)
 );
+CREATE TABLE IF NOT EXISTS ga4_mo_rong (
+    date TEXT, kieu TEXT, a TEXT, b TEXT, c TEXT,
+    sessions INTEGER DEFAULT 0, total_users INTEGER DEFAULT 0, new_users INTEGER DEFAULT 0,
+    engaged_sessions INTEGER DEFAULT 0, key_events REAL DEFAULT 0, event_count INTEGER DEFAULT 0,
+    engagement_sec REAL DEFAULT 0, page_views INTEGER DEFAULT 0,
+    PRIMARY KEY (date, kieu, a, b, c)
+);
 CREATE TABLE IF NOT EXISTS dong_bo (nguon TEXT PRIMARY KEY, tu TEXT, den TEXT, luc TEXT, site TEXT);
 """
 GSC_LUU_TOI_DA = 486          # Search Console giữ ~16 tháng
@@ -165,10 +172,14 @@ def sync(cfg, progress=None, today=None):
             gc = gcfg(cfg)
             start, row = _span(con, "ga4", today, s["ga4_property"])
             host_f = ("hostName", "exact", host)
+            ai_flt = ("or", [
+                ("sessionDefaultChannelGroup", "exact", "AI Assistant"),
+                ("sessionSource", "regex", f".*({gc['nguon_ai']}).*"),
+            ])
             reports = [
                 ("kenh", ["date", "sessionDefaultChannelGroup"], [host_f]),
                 ("organic", ["date", "landingPage"], [host_f, ("sessionDefaultChannelGroup", "exact", "Organic Search")]),
-                ("ai", ["date", "sessionSource", "landingPage"], [host_f, ("sessionSource", "regex", f".*({gc['nguon_ai']}).*")]),
+                ("ai", ["date", "sessionSource", "landingPage"], [host_f, ai_flt]),
             ]
             rows = []
             try:
@@ -250,6 +261,53 @@ def sync(cfg, progress=None, today=None):
                     out["ga4_trang"] = (str(t_start), str(end), len(t_rows))
                 except g.GoogleError as e:
                     out["ga4_trang_loi"] = str(e)
+                # ---- GA4 mở rộng: tổng toàn site, thu nạp người dùng, nguồn/phương tiện, mọi sự kiện, AI tạo sinh chi tiết & trang đích
+                try:
+                    prev_mr = con.execute("SELECT * FROM dong_bo WHERE nguon = 'ga4_mr'").fetchone()
+                    co_mr = con.execute("SELECT 1 FROM ga4_mo_rong LIMIT 1").fetchone()
+                    mr_start = start if (prev_mr and prev_mr["site"] == s["ga4_property"] and co_mr) else date.fromisoformat(first)
+                    if progress:
+                        progress(6, 7, f"GA4: thu nạp người dùng, sự kiện & AI tạo sinh {mr_start:%d/%m/%Y} → {end:%d/%m/%Y}")
+                    mets_7 = ["sessions", "totalUsers", "newUsers", "engagedSessions", "keyEvents", "eventCount", "userEngagementDuration"]
+                    mets_8 = [*mets_7, "screenPageViews"]
+                    mr_specs = [
+                        ("tong_ngay", ["date"], mets_8, [host_f]),
+                        ("thu_nap_luu_luong", ["date", "sessionDefaultChannelGroup"], mets_7, [host_f]),
+                        ("thu_nap_nguoi_dung", ["date", "firstUserDefaultChannelGroup"], mets_7, [host_f]),
+                        ("nguon_phuong_tien", ["date", "sessionSourceMedium"], mets_7, [host_f]),
+                        ("su_kien", ["date", "eventName"], ["eventCount", "totalUsers", "keyEvents"], [host_f]),
+                        ("ai_chi_tiet", ["date", "sessionSource", "landingPage", "sessionDefaultChannelGroup"], mets_7, [host_f, ai_flt]),
+                        ("trang_dich", ["date", "landingPage", "sessionDefaultChannelGroup"], mets_7, [host_f]),
+                    ]
+                    mr_rows = []
+                    for mr_kieu, mr_dims, mr_mets, mr_flt in mr_specs:
+                        for r in g.ga4_report(sess, s, mr_start, end, mr_dims, mr_mets, filters=mr_flt, limit=100000):
+                            d_raw = r["date"]
+                            d_iso = f"{d_raw[:4]}-{d_raw[4:6]}-{d_raw[6:]}"
+                            a_val = r.get(mr_dims[1], "") if len(mr_dims) > 1 else ""
+                            b_val = r.get(mr_dims[2], "") if len(mr_dims) > 2 else ""
+                            c_val = r.get(mr_dims[3], "") if len(mr_dims) > 3 else ""
+                            mr_rows.append((
+                                d_iso, mr_kieu, a_val, b_val, c_val,
+                                int(r.get("sessions", 0) or 0),
+                                int(r.get("totalUsers", 0) or 0),
+                                int(r.get("newUsers", 0) or 0),
+                                int(r.get("engagedSessions", 0) or 0),
+                                float(r.get("keyEvents", 0) or 0.0),
+                                int(r.get("eventCount", 0) or 0),
+                                float(r.get("userEngagementDuration", 0) or 0.0),
+                                int(r.get("screenPageViews", 0) or 0),
+                            ))
+                    if not (prev_mr and prev_mr["site"] == s["ga4_property"] and co_mr):
+                        con.execute("DELETE FROM ga4_mo_rong")
+                    else:
+                        con.execute("DELETE FROM ga4_mo_rong WHERE date >= ?", (str(mr_start),))
+                    con.executemany("INSERT OR REPLACE INTO ga4_mo_rong VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", mr_rows)
+                    con.execute("INSERT OR REPLACE INTO dong_bo VALUES ('ga4_mr', ?, ?, ?, ?)",
+                                (first, str(end), datetime.now().isoformat(timespec="seconds"), s["ga4_property"]))
+                    out["ga4_mr"] = (str(mr_start), str(end), len(mr_rows))
+                except g.GoogleError as e:
+                    out["ga4_mr_loi"] = str(e)
     if progress:
         progress(7, 7, "Xong")
     return out
@@ -320,14 +378,175 @@ def _ga4_period(con, a, b):
             rec = {names[0]: k[0]}
             if len(names) > 1:
                 rec[names[1]] = k[1]
-            rec.update(sessions=x[0], totalUsers=x[1], engagedSessions=x[2], keyEvents=x[3],
-                       engagementRate=x[2] / x[0] if x[0] else 0)
+            s_cnt, e_cnt = x[0], x[2]
+            eng_rate = e_cnt / s_cnt if s_cnt else 0.0
+            rec.update(sessions=s_cnt, totalUsers=x[1], engagedSessions=e_cnt, keyEvents=x[3],
+                       engagementRate=eng_rate, bounceRate=max(0.0, 1.0 - eng_rate) if s_cnt else 0.0)
             res.append(rec)
         return sorted(res, key=lambda r: -r["sessions"])
 
-    return {"kenh": agg("kenh", ["sessionDefaultChannelGroup"]),
-            "trang_dich_organic": agg("organic", ["landingPage"]),
-            "ai": agg("ai", ["sessionSource", "landingPage"])}
+    def agg_mr(kieu, key_cols):
+        buckets = {}
+        for r in con.execute("SELECT * FROM ga4_mo_rong WHERE kieu = ? AND date BETWEEN ? AND ?", (kieu, str(a), str(b))):
+            k = tuple(r[c_name] for c_name in key_cols)
+            x = buckets.setdefault(k, [0, 0, 0, 0, 0.0, 0, 0.0, 0])
+            x[0] += r["sessions"] or 0
+            x[1] += r["total_users"] or 0
+            x[2] += r["new_users"] or 0
+            x[3] += r["engaged_sessions"] or 0
+            x[4] += r["key_events"] or 0.0
+            x[5] += r["event_count"] or 0
+            x[6] += r["engagement_sec"] or 0.0
+            x[7] += r["page_views"] or 0
+        out_list = []
+        for k, x in buckets.items():
+            s_cnt, e_cnt = x[0], x[3]
+            eng_rate = e_cnt / s_cnt if s_cnt else 0.0
+            rec = {col: val for col, val in zip(key_cols, k)}
+            rec.update(
+                sessions=s_cnt,
+                totalUsers=x[1],
+                newUsers=x[2],
+                engagedSessions=e_cnt,
+                keyEvents=x[4],
+                eventCount=x[5],
+                engagementSec=x[6],
+                avgEngagementSec=(x[6] / s_cnt) if s_cnt else 0.0,
+                pageViews=x[7],
+                engagementRate=eng_rate,
+                bounceRate=max(0.0, 1.0 - eng_rate) if s_cnt else 0.0,
+            )
+            out_list.append(rec)
+        return out_list
+
+    kenh = agg("kenh", ["sessionDefaultChannelGroup"])
+    organic = agg("organic", ["landingPage"])
+    ai_legacy = agg("ai", ["sessionSource", "landingPage"])
+
+    has_mr = bool(con.execute(
+        "SELECT 1 FROM ga4_mo_rong WHERE date BETWEEN ? AND ? LIMIT 1", (str(a), str(b))
+    ).fetchone())
+
+    tong_rows = agg_mr("tong_ngay", [])
+    if tong_rows:
+        tong_site = tong_rows[0]
+    else:
+        s_sum = sum(r["sessions"] for r in kenh)
+        u_sum = sum(r["totalUsers"] for r in kenh)
+        e_sum = sum(r["engagedSessions"] for r in kenh)
+        k_sum = sum(r["keyEvents"] for r in kenh)
+        dur_row = con.execute(
+            "SELECT SUM(key_events) sec FROM ga4_ngay WHERE kieu = 'trang' AND date BETWEEN ? AND ?",
+            (str(a), str(b)),
+        ).fetchone()
+        dur_sum = float(dur_row["sec"] or 0.0) if dur_row else 0.0
+        eng_r = e_sum / s_sum if s_sum else 0.0
+        tong_site = {
+            "sessions": s_sum,
+            "totalUsers": u_sum,
+            "newUsers": 0,
+            "engagedSessions": e_sum,
+            "keyEvents": k_sum,
+            "eventCount": 0,
+            "engagementSec": dur_sum,
+            "avgEngagementSec": (dur_sum / s_sum) if s_sum else 0.0,
+            "pageViews": 0,
+            "engagementRate": eng_r,
+            "bounceRate": max(0.0, 1.0 - eng_r) if s_sum else 0.0,
+        }
+
+    # Dữ liệu theo ngày cho AI tạo sinh (số phiên & danh sách URL được AI trích dẫn theo ngày)
+    ai_daily_map = defaultdict(lambda: {"sessions": 0, "users": 0, "engaged": 0, "key_events": 0.0, "events": 0, "urls": set()})
+    mr_ai_rows = list(con.execute(
+        "SELECT * FROM ga4_mo_rong WHERE kieu = 'ai_chi_tiet' AND date BETWEEN ? AND ?", (str(a), str(b))
+    ))
+    if mr_ai_rows:
+        for r in mr_ai_rows:
+            d_b = ai_daily_map[r["date"]]
+            d_b["sessions"] += r["sessions"] or 0
+            d_b["users"] += r["total_users"] or 0
+            d_b["engaged"] += r["engaged_sessions"] or 0
+            d_b["key_events"] += r["key_events"] or 0.0
+            d_b["events"] += r["event_count"] or 0
+            if (r["b"] or "").strip() and r["b"] != "(not set)":
+                d_b["urls"].add(r["b"].split("?")[0].split("#")[0] or "/")
+    else:
+        for r in con.execute("SELECT * FROM ga4_ngay WHERE kieu = 'ai' AND date BETWEEN ? AND ?", (str(a), str(b))):
+            d_b = ai_daily_map[r["date"]]
+            d_b["sessions"] += r["sessions"] or 0
+            d_b["users"] += r["users"] or 0
+            d_b["engaged"] += r["engaged"] or 0
+            d_b["key_events"] += r["key_events"] or 0.0
+            if (r["b"] or "").strip() and r["b"] != "(not set)":
+                d_b["urls"].add(r["b"].split("?")[0].split("#")[0] or "/")
+
+    ai_ngay = []
+    d_iter = a
+    while d_iter <= b:
+        ds = str(d_iter)
+        info_d = ai_daily_map.get(ds)
+        ai_ngay.append({
+            "date": ds,
+            "sessions": info_d["sessions"] if info_d else 0,
+            "users": info_d["users"] if info_d else 0,
+            "key_events": info_d["key_events"] if info_d else 0.0,
+            "so_url": len(info_d["urls"]) if info_d else 0,
+            "_urls": sorted(info_d["urls"]) if info_d else [],
+        })
+        d_iter += timedelta(days=1)
+
+    # Sự kiện chính theo trang (từ ga4_ngay kieu='cta' và 'cta_ev' + thời gian trang kieu='trang')
+    cta_by_page = {}
+    for r in con.execute("SELECT a, SUM(users) u, SUM(key_events) k FROM ga4_ngay WHERE kieu = 'cta' AND date BETWEEN ? AND ? GROUP BY a", (str(a), str(b))):
+        if r["a"]:
+            cta_by_page[r["a"]] = {"path": r["a"], "users": int(r["u"] or 0), "key_events": float(r["k"] or 0)}
+    cta_ev_by_name = {}
+    cta_ev_by_page = defaultdict(dict)
+    for r in con.execute("SELECT a, b, SUM(users) u, SUM(key_events) k FROM ga4_ngay WHERE kieu = 'cta_ev' AND date BETWEEN ? AND ? GROUP BY a, b", (str(a), str(b))):
+        ev_n = r["b"] or ""
+        if ev_n:
+            cur_ev = cta_ev_by_name.setdefault(ev_n, {"eventName": ev_n, "users": 0, "eventCount": 0})
+            cur_ev["users"] += int(r["u"] or 0)
+            cur_ev["eventCount"] += int(round(r["k"] or 0))
+            if r["a"]:
+                cta_ev_by_page[r["a"]][ev_n] = cta_ev_by_page[r["a"]].get(ev_n, 0) + int(round(r["k"] or 0))
+
+    trang_hanh_vi = {}
+    for r in con.execute("SELECT a, SUM(sessions) s, SUM(users) u, SUM(engaged) e, SUM(key_events) dur FROM ga4_ngay WHERE kieu = 'trang' AND date BETWEEN ? AND ? GROUP BY a", (str(a), str(b))):
+        if r["a"]:
+            s_p = int(r["s"] or 0)
+            e_p = int(r["e"] or 0)
+            dur_p = float(r["dur"] or 0.0)
+            er_p = e_p / s_p if s_p else 0.0
+            trang_hanh_vi[r["a"]] = {
+                "path": r["a"],
+                "sessions": s_p,
+                "totalUsers": int(r["u"] or 0),
+                "engagedSessions": e_p,
+                "engagementSec": dur_p,
+                "avgEngagementSec": (dur_p / s_p) if s_p else 0.0,
+                "engagementRate": er_p,
+                "bounceRate": max(0.0, 1.0 - er_p) if s_p else 0.0,
+            }
+
+    return {
+        "co_mo_rong": has_mr,
+        "tong": tong_site,
+        "kenh": kenh,
+        "trang_dich_organic": organic,
+        "ai": ai_legacy,
+        "ai_ngay": ai_ngay,
+        "thu_nap_luu_luong": sorted(agg_mr("thu_nap_luu_luong", ["a"]), key=lambda r: -r["sessions"]),
+        "thu_nap_nguoi_dung": sorted(agg_mr("thu_nap_nguoi_dung", ["a"]), key=lambda r: -(r["newUsers"] or r["totalUsers"])),
+        "nguon_phuong_tien": sorted(agg_mr("nguon_phuong_tien", ["a"]), key=lambda r: -r["sessions"]),
+        "su_kien": sorted(agg_mr("su_kien", ["a"]), key=lambda r: -r["eventCount"]),
+        "ai_chi_tiet": sorted(agg_mr("ai_chi_tiet", ["a", "b", "c"]), key=lambda r: -r["sessions"]),
+        "trang_dich": sorted(agg_mr("trang_dich", ["a", "b"]), key=lambda r: -r["sessions"]),
+        "cta_trang": cta_by_page,
+        "cta_ev_ten": cta_ev_by_name,
+        "cta_ev_trang": dict(cta_ev_by_page),
+        "trang_hanh_vi": trang_hanh_vi,
+    }
 
 
 def build_data(cfg, cur, prev=None):
@@ -364,6 +583,25 @@ def series(daily, unit="Ngày"):
         x[2] += r["position"] * r["impressions"]
     return [{"date": str(k), "clicks": x[0], "impressions": x[1], "ctr": x[0] / x[1] if x[1] else 0,
              "position": x[2] / x[1] if x[1] else None} for k, x in sorted(groups.items())]
+
+
+def ai_series(daily, unit="Ngày"):
+    """Gộp dữ liệu AI tạo sinh theo Ngày / Tuần / Tháng → [{date, sessions, users, key_events, so_url}]."""
+    groups = defaultdict(lambda: [0, 0, 0.0, set()])
+    for r in daily or []:
+        d = date.fromisoformat(r["date"])
+        k = d if unit == "Ngày" else (d - timedelta(days=d.weekday()) if unit == "Tuần" else d.replace(day=1))
+        x = groups[k]
+        x[0] += int(r.get("sessions", 0) or 0)
+        x[1] += int(r.get("users", 0) or 0)
+        x[2] += float(r.get("key_events", 0.0) or 0.0)
+        for u in (r.get("_urls") or []):
+            if u:
+                x[3].add(u)
+    return [
+        {"date": str(k), "sessions": x[0], "users": x[1], "key_events": x[2], "so_url": len(x[3])}
+        for k, x in sorted(groups.items())
+    ]
 
 
 def page_clicks(days=28):

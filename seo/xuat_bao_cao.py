@@ -30,6 +30,7 @@ from .config import load_config, site_base
 CAC_PHAN_GHEP = {
     "tong_quan": "Tổng quan & Chỉ số chính",
     "gsc_ga4": "Search Console, GA4 & Cơ hội tăng trưởng",
+    "ai_tao_sinh": "AI tạo sinh & URL được AI trích dẫn",
     "suy_giam": "Cảnh báo Suy giảm nội dung (Content Decay)",
     "topic_cluster": "Ma trận Cụm chủ đề (Topic Cluster)",
     "tu_khoa": "Bộ từ khoá mục tiêu",
@@ -400,8 +401,12 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
           <div class="card"><div class="lbl">Lượt hiển thị</div><div class="val">{_fmt_num(tc['impressions'])}</div><div class="delta">Kỳ trước: {_fmt_num(tp['impressions'])}</div></div>
           <div class="card"><div class="lbl">CTR %</div><div class="val">{tc['ctr']*100:.1f}%</div></div>
           <div class="card"><div class="lbl">Vị trí TB</div><div class="val">{tc['position']:.1f}</div></div>
+          <div class="card"><div class="lbl">Tổng người dùng (GA4)</div><div class="val">{_fmt_num(an['tong'].get('ga4_users', '–'))}</div></div>
           <div class="card"><div class="lbl">Phiên Organic (GA4)</div><div class="val">{_fmt_num(an['tong'].get('organic', '–'))}</div></div>
-          <div class="card"><div class="lbl">Khách từ AI (GA4)</div><div class="val">{_fmt_num(an['tong'].get('ai', '–'))}</div></div>
+          <div class="card"><div class="lbl">Sự kiện quan trọng (GA4)</div><div class="val">{_fmt_num(int(round(an['tong'].get('ga4_key_events', 0)))) if 'ga4_key_events' in an['tong'] else '–'}</div></div>
+          <div class="card"><div class="lbl">Tổng số sự kiện (GA4)</div><div class="val">{_fmt_num(an['tong'].get('ga4_events', '–'))}</div></div>
+          <div class="card"><div class="lbl">Phiên AI tạo sinh (GA4)</div><div class="val">{_fmt_num(an['tong'].get('ai', '–'))}</div></div>
+          <div class="card"><div class="lbl">URL được AI trích dẫn</div><div class="val">{_fmt_num(an['tong'].get('ai_urls', '–'))}</div></div>
         </div>
         """
         df_top_pages = pd.DataFrame([{
@@ -420,6 +425,38 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
         excel_sheets["GSC_Trang"] = df_top_pages
         if not df_co_hoi.empty:
             excel_sheets["GSC_Co_Hoi"] = df_co_hoi
+
+    # 2b. AI tạo sinh & URL được AI trích dẫn
+    if "ai_tao_sinh" in cac_phan and last_d:
+        from . import ai_tao_sinh as ats_mod
+        from .excel import ai_cited_urls_table, ai_platforms_table
+        gdata_ai = build_data(cfg, cur_range, prev_range)
+        an_ai = analyze(gdata_ai, cfg, crawl_run=latest_run)
+        has_prev_ai = bool(prev_range)
+        ai_res_g = ats_mod.phan_tich_ai_tao_sinh(gdata_ai, an_ai, cfg=cfg, crawl_run=latest_run, has_compare=has_prev_ai)
+        t_ai = ai_res_g["tong"]
+        co_mr_ai = bool(ai_res_g.get("co_mo_rong"))
+        ai_cards_h = f"""
+        <div class="cards">
+          <div class="card"><div class="lbl">Phiên từ AI tạo sinh</div><div class="val">{_fmt_num(t_ai['sessions'])}</div></div>
+          <div class="card"><div class="lbl">Người dùng từ AI</div><div class="val">{_fmt_num(t_ai['users'])}</div></div>
+          <div class="card"><div class="lbl">URL được AI trích dẫn</div><div class="val">{_fmt_num(t_ai['so_url'])}</div></div>
+          <div class="card"><div class="lbl">Nền tảng AI dẫn khách</div><div class="val">{_fmt_num(t_ai['so_nen_tang'])}</div></div>
+          <div class="card"><div class="lbl">Tỷ lệ tương tác AI</div><div class="val">{t_ai['engagement_rate']*100:.1f}%</div></div>
+          <div class="card"><div class="lbl">Sự kiện quan trọng từ AI</div><div class="val">{_fmt_num(int(round(t_ai['key_events'])))}</div></div>
+        </div>
+        """
+        df_ai_u = ai_cited_urls_table(ai_res_g, has_prev=has_prev_ai, co_mo_rong=co_mr_ai)
+        df_ai_p = ai_platforms_table(ai_res_g, has_prev=has_prev_ai, co_mo_rong=co_mr_ai)
+        html_sections.append(
+            f'<div class="sec"><h2>AI tạo sinh & URL được AI trích dẫn ({cur_range[0]:%d/%m/%Y} → {cur_range[1]:%d/%m/%Y})</h2>'
+            f'{ai_cards_h}<h3>Danh sách URL được AI trích dẫn (GA4)</h3>{_df_to_html_table(df_ai_u, 25)}'
+            f'<h3>Hiệu quả theo Nền tảng AI</h3>{_df_to_html_table(df_ai_p, 15)}</div>'
+        )
+        if not df_ai_u.empty:
+            excel_sheets["URL_AI_Trich_Dan"] = df_ai_u
+        if not df_ai_p.empty:
+            excel_sheets["Nen_Tang_AI"] = df_ai_p
 
     # 3. Suy giảm nội dung (Content Decay)
     if "suy_giam" in cac_phan and last_d:

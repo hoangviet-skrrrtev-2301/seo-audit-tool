@@ -231,24 +231,292 @@ def tranh_table(an):
 
 
 def ga4_organic_table(an):
-    return pd.DataFrame([{"Trang đích": r["path"], "Phiên từ Google": r["sessions"], "Kỳ trước": r["sessions_truoc"],
-                          "±": _delta(r["sessions"], r["sessions_truoc"]),
-                          "Tỷ lệ tương tác %": round(r["engagement"] * 100), "Sự kiện chính": r["key_events"]}
-                         for r in an["ga4"].get("organic", [])])
+    from .ai_tao_sinh import fmt_thoi_gian_tb
+    has_prev = bool(an["ga4"].get("has_prev", True))
+    rows = []
+    for r in an["ga4"].get("organic", []):
+        d = {
+            "URL": r["path"],
+            "Phiên từ Google": r["sessions"],
+        }
+        if has_prev:
+            d["Kỳ trước"] = r.get("sessions_truoc") or 0
+            d["±"] = _delta(r["sessions"], r.get("sessions_truoc") or 0)
+        d.update({
+            "Người dùng": r.get("users", 0),
+            "Tỷ lệ tương tác %": round(r["engagement"] * 100, 1),
+            "Tỷ lệ thoát %": round(r.get("bounce_rate", max(0.0, 1.0 - r["engagement"])) * 100, 1),
+            "Thời gian TB": fmt_thoi_gian_tb(r.get("avg_sec", 0)),
+            "Sự kiện quan trọng": int(round(r["key_events"] or 0)),
+        })
+        if r.get("events"):
+            d["Tổng sự kiện"] = int(r["events"])
+        rows.append(d)
+    return pd.DataFrame(rows)
+
+
+def ga4_landing_table(rows_lp, has_prev=True, co_mo_rong=False):
+    from .ai_tao_sinh import fmt_thoi_gian_tb
+    out = []
+    for r in rows_lp or []:
+        s_cnt = r["sessions"]
+        ke = float(r.get("key_events", 0) or 0.0)
+        d = {"URL": r["path"], "Phiên": s_cnt}
+        if has_prev:
+            p0 = r.get("sessions_truoc") or 0
+            d["Kỳ trước"] = p0
+            d["±"] = _delta(s_cnt, p0)
+        d["Người dùng"] = r.get("users", 0)
+        if co_mo_rong:
+            d["Người dùng mới"] = r.get("new_users", 0)
+        d.update({
+            "Tỷ lệ tương tác %": round(r.get("engagement", 0.0) * 100, 1),
+            "Tỷ lệ thoát %": round(r.get("bounce_rate", 0.0) * 100, 1),
+            "Thời gian TB": fmt_thoi_gian_tb(r.get("avg_sec", 0.0)),
+            "Sự kiện quan trọng": int(round(ke)),
+            "Tỷ lệ SK quan trọng %": round((ke / s_cnt) * 100, 1) if s_cnt else 0.0,
+        })
+        if co_mo_rong:
+            d["Tổng sự kiện"] = int(r.get("events", 0) or 0)
+        out.append(d)
+    return pd.DataFrame(out)
 
 
 def ga4_channels_table(an):
-    prev = an["ga4"].get("kenh_truoc", {})
-    return pd.DataFrame([{"Kênh": r["sessionDefaultChannelGroup"], "Phiên": r["sessions"],
-                          "Kỳ trước": prev.get(r["sessionDefaultChannelGroup"], {}).get("sessions", 0),
-                          "±": _delta(r["sessions"], prev.get(r["sessionDefaultChannelGroup"], {}).get("sessions", 0)),
-                          "Người dùng": r["totalUsers"], "Phiên có tương tác": r["engagedSessions"],
-                          "Sự kiện chính": r["keyEvents"]} for r in an["ga4"].get("kenh", [])])
+    from .ai_tao_sinh import fmt_thoi_gian_tb
+    ga = an.get("ga4") or {}
+    has_prev = bool(ga.get("has_prev", True))
+    co_mr = bool(ga.get("co_mo_rong"))
+    src_rows = ga.get("thu_nap_luu_luong")
+    if src_rows is None:
+        prev = ga.get("kenh_truoc", {})
+        return pd.DataFrame([{
+            "Kênh": r["sessionDefaultChannelGroup"],
+            "Phiên": r["sessions"],
+            **({"Kỳ trước": prev.get(r["sessionDefaultChannelGroup"], {}).get("sessions", 0),
+                "±": _delta(r["sessions"], prev.get(r["sessionDefaultChannelGroup"], {}).get("sessions", 0))} if has_prev else {}),
+            "Người dùng": r["totalUsers"],
+            "Phiên có tương tác": r["engagedSessions"],
+            "Tỷ lệ thoát %": round(max(0.0, 1.0 - (r["engagedSessions"] / r["sessions"] if r["sessions"] else 0.0)) * 100, 1),
+            "Sự kiện quan trọng": int(round(r["keyEvents"] or 0)),
+        } for r in ga.get("kenh", [])])
+
+    tot_s = sum(r["sessions"] for r in src_rows) or 0
+    out = []
+    for r in src_rows:
+        s_cnt = r["sessions"]
+        ke = float(r.get("key_events", 0) or 0.0)
+        d = {"Kênh phiên": r["kenh"], "Phiên": s_cnt}
+        if has_prev:
+            p0 = r.get("sessions_truoc") or 0
+            d["Kỳ trước"] = p0
+            d["±"] = _delta(s_cnt, p0)
+        d["Tỷ trọng %"] = round((s_cnt / tot_s) * 100, 1) if tot_s else 0.0
+        d["Người dùng"] = r["users"]
+        if co_mr:
+            d["Người dùng mới"] = r["new_users"]
+        d.update({
+            "Tỷ lệ tương tác %": round(r["engagement_rate"] * 100, 1),
+            "Tỷ lệ thoát %": round(r["bounce_rate"] * 100, 1),
+        })
+        if co_mr or r.get("avg_sec"):
+            d["Thời gian TB"] = fmt_thoi_gian_tb(r.get("avg_sec", 0.0))
+        d["Sự kiện quan trọng"] = int(round(ke))
+        d["Tỷ lệ SK quan trọng %"] = round((ke / s_cnt) * 100, 1) if s_cnt else 0.0
+        if co_mr:
+            d["Tổng sự kiện"] = int(r.get("events", 0) or 0)
+        out.append(d)
+    return pd.DataFrame(out)
+
+
+def ga4_user_acquisition_table(an):
+    from .ai_tao_sinh import fmt_thoi_gian_tb
+    ga = an.get("ga4") or {}
+    has_prev = bool(ga.get("has_prev", True))
+    rows = ga.get("thu_nap_nguoi_dung") or []
+    tot_nu = sum(r["new_users"] for r in rows) or 0
+    out = []
+    for r in rows:
+        nu = r["new_users"]
+        d = {"Kênh người dùng đầu tiên": r["kenh"], "Người dùng mới": nu}
+        if has_prev:
+            p0 = r.get("new_users_truoc") or 0
+            d["Kỳ trước"] = p0
+            d["±"] = _delta(nu, p0)
+        d.update({
+            "Tỷ trọng %": round((nu / tot_nu) * 100, 1) if tot_nu else 0.0,
+            "Tổng người dùng": r["users"],
+            "Phiên": r["sessions"],
+            "Tỷ lệ tương tác %": round(r["engagement_rate"] * 100, 1),
+            "Tỷ lệ thoát %": round(r["bounce_rate"] * 100, 1),
+            "Thời gian TB": fmt_thoi_gian_tb(r.get("avg_sec", 0.0)),
+            "Sự kiện quan trọng": int(round(r["key_events"] or 0)),
+            "Tổng sự kiện": int(r.get("events", 0) or 0),
+        })
+        out.append(d)
+    return pd.DataFrame(out)
+
+
+def ga4_source_medium_table(an):
+    from .ai_tao_sinh import fmt_thoi_gian_tb
+    ga = an.get("ga4") or {}
+    has_prev = bool(ga.get("has_prev", True))
+    rows = ga.get("nguon_phuong_tien") or []
+    out = []
+    for r in rows[:100]:
+        s_cnt = r["sessions"]
+        d = {"Nguồn / Phương tiện": r["nguon_pt"], "Phiên": s_cnt}
+        if has_prev:
+            p0 = r.get("sessions_truoc") or 0
+            d["Kỳ trước"] = p0
+            d["±"] = _delta(s_cnt, p0)
+        d.update({
+            "Người dùng": r["users"],
+            "Người dùng mới": r["new_users"],
+            "Tỷ lệ tương tác %": round(r["engagement_rate"] * 100, 1),
+            "Tỷ lệ thoát %": round(r["bounce_rate"] * 100, 1),
+            "Thời gian TB": fmt_thoi_gian_tb(r.get("avg_sec", 0.0)),
+            "Sự kiện quan trọng": int(round(r["key_events"] or 0)),
+            "Tổng sự kiện": int(r.get("events", 0) or 0),
+        })
+        out.append(d)
+    return pd.DataFrame(out)
+
+
+def ga4_events_table(an, chi_quan_trong=False):
+    ga = an.get("ga4") or {}
+    has_prev = bool(ga.get("has_prev", True))
+    rows = [r for r in (ga.get("su_kien") or []) if (not chi_quan_trong or r.get("la_quan_trong"))]
+    tot_ke = sum(r["key_events"] for r in rows) or 0.0
+    tot_ev = sum(r["event_count"] for r in rows) or 0
+    out = []
+    for r in rows:
+        ev_c = int(r["event_count"] or 0)
+        ke_c = int(round(r["key_events"] or 0))
+        u_c = int(r["users"] or 0)
+        if chi_quan_trong:
+            val_main = ke_c if ke_c > 0 else ev_c
+            p0 = int(round((r.get("key_events_truoc") if ke_c > 0 else r.get("event_count_truoc")) or 0))
+            d = {"Sự kiện quan trọng": r["ten_su_kien"], "Số lượt sự kiện quan trọng": val_main}
+            if has_prev:
+                d["Kỳ trước"] = p0
+                d["±"] = _delta(val_main, p0)
+            d.update({
+                "Tổng số lượt kích hoạt": ev_c,
+                "Người thực hiện": u_c,
+                "Tỷ trọng %": round((val_main / (tot_ke or tot_ev)) * 100, 1) if (tot_ke or tot_ev) else 0.0,
+            })
+        else:
+            d = {
+                "Tên sự kiện": r["ten_su_kien"],
+                "Phân loại": "🟢 Sự kiện quan trọng" if r.get("la_quan_trong") else "⚪ Sự kiện thường",
+                "Tổng số sự kiện": ev_c,
+            }
+            if has_prev:
+                p0 = int(r.get("event_count_truoc") or 0)
+                d["Kỳ trước"] = p0
+                d["±"] = _delta(ev_c, p0)
+            d.update({
+                "Người dùng": u_c,
+                "Sự kiện / người": round(ev_c / u_c, 1) if u_c else 0.0,
+                "Tính là SK quan trọng": ke_c,
+            })
+        out.append(d)
+    return pd.DataFrame(out)
+
+
+def ga4_key_events_pages_table(an):
+    ga = an.get("ga4") or {}
+    has_prev = bool(ga.get("has_prev", True))
+    out = []
+    for r in (ga.get("su_kien_trang") or []):
+        ke = int(round(r["key_events"] or 0))
+        d = {"URL": r["path"], "Sự kiện chính": ke}
+        if has_prev:
+            p0 = int(round(r.get("key_events_truoc") or 0))
+            d["Kỳ trước"] = p0
+            d["±"] = _delta(ke, p0)
+        d.update({
+            "Người bấm": r["users"],
+            "Phiên trên trang": r.get("sessions") or None,
+            "Tỷ lệ bấm / phiên %": round(r["ty_le_bam"] * 100, 1) if r.get("ty_le_bam") is not None else None,
+            "Chi tiết từng sự kiện": r.get("chi_tiet") or "",
+        })
+        out.append(d)
+    return pd.DataFrame(out)
 
 
 def ai_table(an):
-    return pd.DataFrame([{"Nguồn AI": r["nguon"], "Phiên": r["sessions"], "Sự kiện chính": r["key_events"],
-                          "Trang đích": r["trang"]} for r in an["ga4"].get("ai", [])])
+    return pd.DataFrame([{"Nguồn AI": r["nguon"], "Phiên": r["sessions"], "Người dùng": r.get("users", 0),
+                          "Sự kiện quan trọng": int(round(r["key_events"] or 0)), "Trang đích": r["trang"]}
+                         for r in an["ga4"].get("ai", [])])
+
+
+def ai_cited_urls_table(ai_res, has_prev=True, co_mo_rong=False):
+    from .ai_tao_sinh import fmt_thoi_gian_tb
+    out = []
+    for r in (ai_res.get("url_trich_dan") or []):
+        d = {
+            "URL": r["path"],
+            "Loại trang": r["loai_trang"],
+            "Tiêu đề trang": r["title"] or "–",
+            "Nền tảng AI trích dẫn": r["nen_tang"],
+            "Số nguồn AI": r["so_nen_tang"],
+            "Phiên từ AI": r["sessions"],
+        }
+        if has_prev:
+            p0 = r.get("sessions_truoc") or 0
+            d["Kỳ trước"] = p0
+            d["±"] = _delta(r["sessions"], p0)
+        d["Người dùng"] = r["users"]
+        if co_mo_rong:
+            d["Người dùng mới"] = r["new_users"]
+        d.update({
+            "Tỷ lệ tương tác %": round(r["engagement_rate"] * 100, 1),
+            "Tỷ lệ thoát %": round(r["bounce_rate"] * 100, 1),
+        })
+        if co_mo_rong or r.get("avg_sec"):
+            d["Thời gian TB"] = fmt_thoi_gian_tb(r.get("avg_sec", 0.0))
+        d["Sự kiện quan trọng"] = int(round(r["key_events"] or 0))
+        if co_mo_rong:
+            d["Tổng sự kiện"] = int(r.get("events", 0) or 0)
+        d.update({
+            "Nhấp Google (GSC)": r["gsc_clicks"],
+            "Vị trí TB (GSC)": _num(r["gsc_position"]) if r.get("gsc_position") else None,
+        })
+        out.append(d)
+    return pd.DataFrame(out)
+
+
+def ai_platforms_table(ai_res, has_prev=True, co_mo_rong=False):
+    from .ai_tao_sinh import fmt_thoi_gian_tb
+    out = []
+    for r in (ai_res.get("nen_tang") or []):
+        d = {
+            "Nền tảng AI": r["nen_tang"],
+            "Nguồn gốc (GA4)": r["nguon_goc"],
+            "Số URL trích dẫn": r["so_url"],
+            "Phiên": r["sessions"],
+        }
+        if has_prev:
+            p0 = r.get("sessions_truoc") or 0
+            d["Kỳ trước"] = p0
+            d["±"] = _delta(r["sessions"], p0)
+        d["Người dùng"] = r["users"]
+        if co_mo_rong:
+            d["Người dùng mới"] = r["new_users"]
+        d.update({
+            "Tỷ lệ tương tác %": round(r["engagement_rate"] * 100, 1),
+            "Tỷ lệ thoát %": round(r["bounce_rate"] * 100, 1),
+        })
+        if co_mo_rong or r.get("avg_sec"):
+            d["Thời gian TB"] = fmt_thoi_gian_tb(r.get("avg_sec", 0.0))
+        d["Sự kiện quan trọng"] = int(round(r["key_events"] or 0))
+        if co_mo_rong:
+            d["Tổng sự kiện"] = int(r.get("events", 0) or 0)
+        d["URL được trích dẫn"] = r["top_urls"]
+        out.append(d)
+    return pd.DataFrame(out)
 
 
 INDEX_TEN = {"PASS": "🟢 Đã index", "NEUTRAL": "⚪ Chưa index", "FAIL": "🔴 Lỗi", "PARTIAL": "🟡 Một phần"}
@@ -286,8 +554,15 @@ def export_google(d, an, index_run=None, idx_issues=None):
             ("CTR", f"{c['ctr'] * 100:.2f}%  (kỳ trước {p['ctr'] * 100:.2f}%)"),
             ("Vị trí trung bình", f"{c['position']:.1f}  (kỳ trước {p['position']:.1f})")]
     if "organic" in t:
-        rows += [("Phiên từ Google (GA4)", f"{t['organic']}  (kỳ trước {t['organic_truoc']})"),
-                 ("Phiên từ công cụ AI (GA4)", f"{t['ai']}  (kỳ trước {t['ai_truoc']})")]
+        rows += [
+            ("Tổng số người dùng (GA4)", f"{t.get('ga4_users', 0)}  (kỳ trước {t.get('ga4_users_truoc', 0)})"),
+            ("Phiên từ Google (GA4)", f"{t['organic']}  (kỳ trước {t['organic_truoc']})"),
+            ("Số lượt sự kiện quan trọng (GA4)", f"{int(round(t.get('ga4_key_events', 0)))}  (kỳ trước {int(round(t.get('ga4_key_events_truoc', 0)))})"),
+            ("Tổng số sự kiện (GA4)", f"{t.get('ga4_events', 0)}  (kỳ trước {t.get('ga4_events_truoc', 0)})"),
+            ("Tỷ lệ thoát (GA4)", f"{t.get('ga4_bounce_rate', 0) * 100:.1f}%"),
+            ("Phiên từ AI tạo sinh (GA4)", f"{t['ai']}  (kỳ trước {t['ai_truoc']})"),
+            ("Số URL được AI trích dẫn (GA4)", f"{t.get('ai_urls', 0)} URL"),
+        ]
     elif an.get("ga4_loi"):
         rows.append(("GA4", an["ga4_loi"]))
     from .google_data import sort_issues
@@ -300,8 +575,22 @@ def export_google(d, an, index_run=None, idx_issues=None):
               ("CTR thấp", ctr_table(an)), ("Tranh từ khoá", tranh_table(an)),
               ("Trang (GSC)", gsc_pages_table(an)), ("Từ khoá (GSC)", gsc_keywords_table(an["keywords"]))]
     if an["ga4"]:
-        sheets += [("Kênh (GA4)", ga4_channels_table(an)), ("Trang đích Google (GA4)", ga4_organic_table(an)),
-                   ("Công cụ AI (GA4)", ai_table(an))]
+        from .ai_tao_sinh import phan_tich_ai_tao_sinh
+        has_prev_ex = bool(an["ga4"].get("has_prev", True))
+        co_mr_ex = bool(an["ga4"].get("co_mo_rong"))
+        ai_res_ex = phan_tich_ai_tao_sinh(d, an, has_compare=has_prev_ex)
+        sheets += [
+            ("Thu nạp lưu lượng (GA4)", ga4_channels_table(an)),
+            ("Trang đích Google (GA4)", ga4_organic_table(an)),
+            ("URL AI trích dẫn (GA4)", ai_cited_urls_table(ai_res_ex, has_prev=has_prev_ex, co_mo_rong=co_mr_ex)),
+            ("Nền tảng AI (GA4)", ai_platforms_table(ai_res_ex, has_prev=has_prev_ex, co_mo_rong=co_mr_ex)),
+        ]
+        ua_df = ga4_user_acquisition_table(an)
+        if not ua_df.empty:
+            sheets.append(("Thu nạp người dùng (GA4)", ua_df))
+        ev_df = ga4_events_table(an)
+        if not ev_df.empty:
+            sheets.append(("Sự kiện (GA4)", ev_df))
     if index_run:
         sheets.append(("Index", index_table(index_run)))
     with pd.ExcelWriter(path, engine="openpyxl") as xw:

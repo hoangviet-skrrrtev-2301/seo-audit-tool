@@ -1079,6 +1079,98 @@ finally:
     _td_opt.STATE, _td_opt.LOG = _old_td_st, _old_td_lg
     shutil.rmtree(_tmp_td_opt, ignore_errors=True)
 
+print("AI tạo sinh (URL được AI trích dẫn) & GA4 mở rộng (Thu nạp người dùng, Sự kiện, Tỷ lệ thoát):")
+from seo import ai_tao_sinh as _ats_t  # noqa: E402
+from seo.google_api import _ga4_filter_expr  # noqa: E402
+from seo.google_data import analyze as _analyze_t  # noqa: E402
+from seo.google_sync import ai_series as _ai_series_t, build_data as _bdata_t  # noqa: E402
+from seo.excel import (ai_cited_urls_table as _ai_urls_tbl, ai_platforms_table as _ai_plats_tbl,  # noqa: E402
+                       ga4_channels_table as _ga4_ch_tbl, ga4_events_table as _ga4_ev_tbl,
+                       ga4_user_acquisition_table as _ga4_ua_tbl)
+
+_or_f = _ga4_filter_expr(("or", [("sessionDefaultChannelGroup", "exact", "AI Assistant"), ("sessionSource", "regex", ".*chatgpt.*")]))
+expect("orGroup" in _or_f and len(_or_f["orGroup"]["expressions"]) == 2,
+       "bộ lọc GA4 hỗ trợ orGroup (kết hợp kênh AI Assistant + nguồn AI regex)")
+
+_tmp_ai = Path(tempfile.mkdtemp(prefix="seo-ai-ga4-"))
+_old_db_ai = store.DB_PATH
+try:
+    store.DB_PATH = _tmp_ai / "seo.db"
+    import seo.google_sync as _gs_ai
+    with _gs_ai._con() as _cai:
+        _cai.execute("INSERT INTO dong_bo VALUES ('gsc', '2026-11-01', '2026-11-28', '2026-11-29T08:00:00', 'https://example.com/')")
+        _cai.execute("INSERT INTO dong_bo VALUES ('ga4', '2026-11-01', '2026-11-28', '2026-11-29T08:00:00', '999')")
+        _cai.execute("INSERT INTO dong_bo VALUES ('ga4_mr', '2026-11-01', '2026-11-28', '2026-11-29T08:00:00', '999')")
+        _cai.execute("INSERT INTO gsc_ngay VALUES ('2026-11-20', 'tong', '', '', 25, 400, 3200.0)")
+        _cai.execute("INSERT INTO gsc_ngay VALUES ('2026-11-20', 'trang', 'https://example.com/en/pricing/', '', 12, 180, 900.0)")
+        _cai.execute("INSERT INTO gsc_ngay VALUES ('2026-11-20', 'tk', 'https://example.com/en/pricing/', 'how to choose cloud analytics software for enterprise', 8, 120, 600.0)")
+        # GA4 cơ bản & mở rộng
+        _cai.execute("INSERT INTO ga4_ngay VALUES ('2026-11-20', 'kenh', 'Organic Search', '', 100, 80, 75, 18.0)")
+        _cai.execute("INSERT INTO ga4_ngay VALUES ('2026-11-20', 'ai', 'chatgpt.com', '/en/pricing?utm_source=chatgpt.com', 6, 5, 5, 2.0)")
+        _cai.execute("INSERT INTO ga4_ngay VALUES ('2026-11-21', 'ai', 'gemini.google.com', '/', 4, 4, 3, 1.0)")
+        _cai.execute("INSERT INTO ga4_mo_rong VALUES ('2026-11-20', 'tong_ngay', '', '', '', 200, 150, 110, 140, 30.0, 1250, 9600.0, 480)")
+        _cai.execute("INSERT INTO ga4_mo_rong VALUES ('2026-11-20', 'thu_nap_luu_luong', 'Organic Search', '', '', 100, 80, 60, 75, 18.0, 620, 5400.0, 0)")
+        _cai.execute("INSERT INTO ga4_mo_rong VALUES ('2026-11-20', 'thu_nap_nguoi_dung', 'Organic Search', '', '', 95, 80, 65, 72, 16.0, 590, 5100.0, 0)")
+        _cai.execute("INSERT INTO ga4_mo_rong VALUES ('2026-11-20', 'su_kien', 'page_view', '', '', 0, 150, 0, 0, 0.0, 480, 0.0, 0)")
+        _cai.execute("INSERT INTO ga4_mo_rong VALUES ('2026-11-20', 'su_kien', 'cta_click', '', '', 0, 24, 0, 0, 30.0, 30, 0.0, 0)")
+        _cai.execute("INSERT INTO ga4_mo_rong VALUES ('2026-11-20', 'ai_chi_tiet', 'chatgpt.com', '/en/pricing?utm_source=chatgpt.com', 'AI Assistant', 6, 5, 4, 5, 2.0, 42, 420.0, 0)")
+        _cai.execute("INSERT INTO ga4_mo_rong VALUES ('2026-11-21', 'ai_chi_tiet', 'gemini.google.com', '/', 'Referral', 4, 4, 3, 3, 1.0, 28, 240.0, 0)")
+
+    _d_ai = _bdata_t(cfg, (date(2026, 11, 15), date(2026, 11, 28)), prev=None)
+    _fake_crawl = make_run([page("/"), page("/en/pricing/", title="Enterprise Pricing Plans")])
+    _an_ai = _analyze_t(_d_ai, cfg, crawl_run=_fake_crawl)
+    _t_ai = _an_ai["tong"]
+    expect(
+        _t_ai["ga4_users"] == 150
+        and _t_ai["ga4_new_users"] == 110
+        and int(_t_ai["ga4_key_events"]) == 30
+        and _t_ai["ga4_events"] == 1250
+        and abs(_t_ai["ga4_bounce_rate"] - 0.30) < 1e-6
+        and _t_ai["ai"] == 10
+        and _t_ai["ai_urls"] == 2,
+        "tổng hợp chính xác Tổng người dùng (150), Người dùng mới (110), Sự kiện quan trọng (30), Tổng sự kiện (1250), Tỷ lệ thoát (30%) & AI (10 phiên, 2 URL)",
+    )
+
+    _res_ai = _ats_t.phan_tich_ai_tao_sinh(_d_ai, _an_ai, cfg=cfg, crawl_run=_fake_crawl, has_compare=False)
+    expect(
+        len(_res_ai["url_trich_dan"]) == 2
+        and _res_ai["url_trich_dan"][0]["path"] == "/en/pricing/"
+        and "ChatGPT (OpenAI)" in _res_ai["url_trich_dan"][0]["nen_tang"]
+        and _res_ai["url_trich_dan"][0]["gsc_clicks"] == 12,
+        "chuẩn hoá URL được AI trích dẫn (/en/pricing?utm_source=... → /en/pricing/), nhận diện nền tảng ChatGPT & ghép số liệu GSC",
+    )
+    expect(
+        len(_res_ai["truy_van_hoi_thoai"]) == 1 and _res_ai["truy_van_hoi_thoai"][0]["da_co_ai"] is True,
+        "nhận diện truy vấn câu hỏi hội thoại trên GSC và đánh dấu URL đã có khách từ AI",
+    )
+
+    _ch_df = _ga4_ch_tbl(_an_ai)
+    _ua_df = _ga4_ua_tbl(_an_ai)
+    _ev_df = _ga4_ev_tbl(_an_ai, chi_quan_trong=False)
+    _au_df = _ai_urls_tbl(_res_ai, has_prev=False, co_mo_rong=True)
+    _ap_df = _ai_plats_tbl(_res_ai, has_prev=False, co_mo_rong=True)
+    expect(
+        "Kỳ trước" not in _ch_df.columns and "Tỷ lệ thoát %" in _ch_df.columns and "Tổng sự kiện" in _ch_df.columns,
+        "khi chọn 'Không so sánh', bảng GA4 tự ẩn cột Kỳ trước / ± (không báo 'mới' giả) và hiển thị đủ Tỷ lệ thoát %, Tổng sự kiện",
+    )
+    expect(len(_ua_df) == 1 and _ua_df.iloc[0]["Người dùng mới"] == 65, "bảng Thu nạp người dùng mới (User Acquisition) chính xác")
+    expect(len(_ev_df) == 2 and int(_ev_df["Tổng số sự kiện"].sum()) == 510, "bảng Toàn bộ sự kiện & Sự kiện quan trọng chính xác")
+    expect(len(_au_df) == 2 and len(_ap_df) == 2, "bảng Danh sách URL được AI trích dẫn & Nền tảng AI tạo sinh chính xác")
+
+    _w_ai = _ai_series_t(_res_ai["ai_ngay"], "Tuần")
+    expect(sum(x["sessions"] for x in _w_ai) == 10 and max(x["so_url"] for x in _w_ai) == 2,
+           "gộp chuỗi biểu đồ AI tạo sinh & số URL được trích dẫn theo Tuần chính xác")
+
+    _cid, _cerr = _ats_t.add_citation("https://example.com/en/pricing", "Google AI Overviews", truy_van="cloud pricing", ngay="2026-11-28")
+    _clist = _ats_t.list_citations()
+    expect(_cid is not None and not _cerr and len(_clist) == 1 and _clist[0]["url"] == "/en/pricing/",
+           "Sổ ghi nhận URL được AI trích dẫn (bao gồm AI Overviews Zero-click) lưu & chuẩn hoá URL chính xác")
+    _ats_t.delete_citations([_cid])
+    expect(len(_ats_t.list_citations()) == 0, "xoá mục ghi nhận trích dẫn AI hoạt động chính xác")
+finally:
+    store.DB_PATH = _old_db_ai
+    shutil.rmtree(_tmp_ai, ignore_errors=True)
+
 
 import subprocess  # noqa: E402
 

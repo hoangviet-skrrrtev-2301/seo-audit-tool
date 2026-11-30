@@ -172,10 +172,29 @@ def gsc_inspect(sess, s, url, lang="vi"):
 
 
 # ---------------------------------------------------------------- GA4
+def _ga4_filter_expr(item):
+    """Chuyển 1 điều kiện lọc sang cấu trúc `FilterExpression` của GA4 Data API.
+    Hỗ trợ `(field, 'exact'|'regex', value)` hoặc `('or', [danh_sách_điều_kiện])`."""
+    if isinstance(item, (tuple, list)) and len(item) == 2 and item[0] == "or":
+        sub = [_ga4_filter_expr(x) for x in item[1] if x]
+        return sub[0] if len(sub) == 1 else {"orGroup": {"expressions": sub}}
+    d, kind, v = item
+    return {
+        "filter": {
+            "fieldName": d,
+            "stringFilter": {
+                "matchType": "FULL_REGEXP" if kind == "regex" else "EXACT",
+                "value": v,
+                "caseSensitive": False,
+            },
+        }
+    }
+
+
 def ga4_report(sess, s, start, end, dimensions, metrics, filters=None, limit=10000, order_metric=None):
     """runReport – trả danh sách dict {dimension: giá trị, metric: số}.
 
-    filters: list (dimension, kiểu, giá trị) với kiểu 'exact' | 'regex' – ghép bằng AND.
+    filters: list (dimension, kiểu, giá trị) với kiểu 'exact' | 'regex' (hoặc ('or', [...])) – ghép bằng AND.
     """
     if not s["ga4_property"]:
         raise GoogleError("Chưa điền GA4_PROPERTY_ID trong .env")
@@ -183,9 +202,7 @@ def ga4_report(sess, s, start, end, dimensions, metrics, filters=None, limit=100
             "dimensions": [{"name": d} for d in dimensions],
             "metrics": [{"name": m} for m in metrics], "limit": limit, "keepEmptyRows": False}
     if filters:
-        exprs = [{"filter": {"fieldName": d, "stringFilter": {
-            "matchType": "FULL_REGEXP" if kind == "regex" else "EXACT", "value": v, "caseSensitive": False}}}
-            for d, kind, v in filters]
+        exprs = [_ga4_filter_expr(item) for item in filters]
         body["dimensionFilter"] = exprs[0] if len(exprs) == 1 else {"andGroup": {"expressions": exprs}}
     if order_metric:
         body["orderBys"] = [{"metric": {"metricName": order_metric}, "desc": True}]
