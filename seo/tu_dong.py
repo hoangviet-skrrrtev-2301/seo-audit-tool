@@ -576,14 +576,27 @@ def run(jobs=None, today=None, log=print, cfg=None):
             "tom_tat": ", ".join(done_bc),
             "giay": 0,
         })
-    # dọn bản quét cũ theo quy tắc trong cau-hinh.yaml (mục luu_tru)
+    # dọn bản quét cũ + thu gọn mã nguồn thô (> giu_ma_nguon_ngay, mặc định 10 ngày) + nén VACUUM định kỳ
     try:
-        old = store.prune_plan(cfg.get("luu_tru"))
+        luu_tru_cfg = cfg.get("luu_tru") or {}
+        old = store.prune_plan(luu_tru_cfg, today=today)
         if old:
             store.delete_runs([r["id"] for r in old])
             log(f"Đã dọn {len(old)} bản quét cũ theo quy tắc lưu trữ")
+        n_src_clean = store.prune_page_sources(luu_tru_cfg, today=today)
+        if n_src_clean:
+            keep_src_d = int(luu_tru_cfg.get("giu_ma_nguon_ngay", 10) or 10)
+            log(f"Đã dọn mã HTML/văn bản thô của {n_src_clean} bản quét cũ (> {keep_src_d} ngày)")
+        st_db = store.db_storage_stats(luu_tru_cfg, today=today)
+        if state.get("vacuum_tuan") != week or st_db.get("freelist_mb", 0) >= 8.0:
+            b_mb, a_mb = store.vacuum_db()
+            state["vacuum_tuan"] = week
+            STATE.parent.mkdir(parents=True, exist_ok=True)
+            STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            if b_mb - a_mb >= 0.5:
+                log(f"Đã nén thu gọn cơ sở dữ liệu: {b_mb:.1f} MB → {a_mb:.1f} MB (giảm {b_mb - a_mb:.1f} MB)")
     except Exception as e:  # noqa: BLE001
-        log(f"Dọn bản quét cũ lỗi: {e}")
+        log(f"Dọn bản quét cũ / thu gọn DB lỗi: {e}")
     entry = {"bat_dau": started, "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": results}
     if results:
         LOG.parent.mkdir(parents=True, exist_ok=True)

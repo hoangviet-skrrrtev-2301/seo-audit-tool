@@ -519,6 +519,70 @@ def ai_platforms_table(ai_res, has_prev=True, co_mo_rong=False):
     return pd.DataFrame(out)
 
 
+def ai_zero_click_table(ai_res, has_prev=True):
+    """Bảng từ khoá Top 1–5 giữ hạng nhưng sụt CTR mạnh nghi bị AI Overviews / Zero-click chiếm nhấp."""
+    out = []
+    for r in (ai_res.get("nghi_zero_click") or []):
+        d = {
+            "Từ khoá (GSC)": r["tu_khoa"],
+            "Trang đích": r["trang"] or "–",
+            "Vị trí TB": _num(r["position"]) if r.get("position") else None,
+        }
+        if has_prev:
+            d["Vị trí trước"] = _num(r["position_truoc"]) if r.get("position_truoc") else None
+        d.update({
+            "Lượt nhấp": r["clicks"],
+            "Lượt hiển thị": r["impressions"],
+            "CTR %": round(r["ctr"] * 100, 1),
+        })
+        if has_prev and r.get("ctr_truoc") is not None:
+            d["CTR kỳ trước %"] = round(r["ctr_truoc"] * 100, 1)
+        d.update({
+            "Nhấp hụt ước tính": r.get("mat_nhap_uoc_tinh", 0),
+            "Dấu hiệu nhận diện": r["dau_hieu"],
+            "Việc nên làm": r["hanh_dong"],
+        })
+        out.append(d)
+    return pd.DataFrame(out)
+
+
+def ai_snippet_opps_table(ai_res):
+    """Bảng chấm độ sẵn sàng chiếm Đoạn trích nổi bật (Featured Snippet & AI Overviews) cho truy vấn Top 1–10."""
+    out = []
+    for r in (ai_res.get("co_hoi_doan_trich") or []):
+        out.append({
+            "Truy vấn câu hỏi / so sánh": r["tu_khoa"],
+            "URL đang xếp hạng": r["trang"] or "–",
+            "Vị trí TB": _num(r["position"]) if r.get("position") else None,
+            "Lượt nhấp": r["clicks"],
+            "Lượt hiển thị": r["impressions"],
+            "CTR %": round(r["ctr"] * 100, 1),
+            "Điểm cấu trúc (/4)": r.get("diem_cau_truc"),
+            "Hiện trạng HTML trang đích": r.get("chi_tiet_cau_truc") or "–",
+            "Việc cần sửa trên bài để chiếm đoạn trích": r.get("goi_y_toi_uu") or "–",
+        })
+    return pd.DataFrame(out)
+
+
+def internal_link_opps_table(opps_list):
+    """Bảng Cơ hội chèn Internal Link tự động theo từ khoá đích."""
+    out = []
+    for r in (opps_list or []):
+        out.append({
+            "Trang đặt link (mở bài này sửa)": r["src_path"],
+            "Loại trang đặt": r["src_loai"],
+            "Sức mạnh trang đặt": round(float(r.get("src_suc_manh") or 0), 1),
+            "Chữ neo gợi ý (có sẵn trong bài)": r["tu_khoa"],
+            "Trỏ về Trang đích": r["dst_path"],
+            "Loại trang đích": r["dst_loai"],
+            "Link nội dung đang có": int(r.get("dst_vao_nd") or 0),
+            "Trích đoạn câu văn (Ctrl+F trong bài)": r["trich_doan"],
+            "Nguồn từ khoá": r["nguon"],
+            "Chữ neo phụ (nếu có)": r.get("anchor_phu_str") or "",
+        })
+    return pd.DataFrame(out)
+
+
 INDEX_TEN = {"PASS": "🟢 Đã index", "NEUTRAL": "⚪ Chưa index", "FAIL": "🔴 Lỗi", "PARTIAL": "🟡 Một phần"}
 
 
@@ -575,16 +639,25 @@ def export_google(d, an, index_run=None, idx_issues=None):
               ("CTR thấp", ctr_table(an)), ("Tranh từ khoá", tranh_table(an)),
               ("Trang (GSC)", gsc_pages_table(an)), ("Từ khoá (GSC)", gsc_keywords_table(an["keywords"]))]
     if an["ga4"]:
+        from . import store
         from .ai_tao_sinh import phan_tich_ai_tao_sinh
         has_prev_ex = bool(an["ga4"].get("has_prev", True))
         co_mr_ex = bool(an["ga4"].get("co_mo_rong"))
-        ai_res_ex = phan_tich_ai_tao_sinh(d, an, has_compare=has_prev_ex)
+        _fr_ex = [r for r in store.list_runs("live", limit=10) if r["mode"] == "full"]
+        _crun_ex = store.get_run(_fr_ex[0]["id"]) if _fr_ex else None
+        ai_res_ex = phan_tich_ai_tao_sinh(d, an, crawl_run=_crun_ex, has_compare=has_prev_ex)
         sheets += [
             ("Thu nạp lưu lượng (GA4)", ga4_channels_table(an)),
             ("Trang đích Google (GA4)", ga4_organic_table(an)),
             ("URL AI trích dẫn (GA4)", ai_cited_urls_table(ai_res_ex, has_prev=has_prev_ex, co_mo_rong=co_mr_ex)),
             ("Nền tảng AI (GA4)", ai_platforms_table(ai_res_ex, has_prev=has_prev_ex, co_mo_rong=co_mr_ex)),
         ]
+        zc_df = ai_zero_click_table(ai_res_ex, has_prev=has_prev_ex)
+        if not zc_df.empty:
+            sheets.append(("Nghi Zero-click AIO", zc_df))
+        sn_df = ai_snippet_opps_table(ai_res_ex)
+        if not sn_df.empty:
+            sheets.append(("Cơ hội Đoạn trích", sn_df))
         ua_df = ga4_user_acquisition_table(an)
         if not ua_df.empty:
             sheets.append(("Thu nạp người dùng (GA4)", ua_df))

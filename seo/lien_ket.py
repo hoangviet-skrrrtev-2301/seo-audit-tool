@@ -248,3 +248,428 @@ def goi_y(run, rows, url, huong="nguon", n=3):
         out.append((sim, r["suc_manh"], r["path"]))
     out.sort(key=lambda x: (-x[0], -x[1]))
     return [p for s, _, p in out[:n] if s > 0] or [p for _, _, p in sorted(out, key=lambda x: -x[1])[:n]]
+
+
+# ---------------------------------------------------------------- phát hiện Cơ hội Internal Link tự động theo Từ khoá đích
+NGUON_TU_KHOA_LINK = {
+    "tu_khoa": "Từ khoá mục tiêu",
+    "topic_cluster": "Ma trận Cụm chủ đề",
+    "gsc": "Từ khoá thực tế (GSC)",
+}
+
+_SKIP_SRC_PATH_RX = ("/lien-he/", "/en/contact/", "/contact/")
+_PARAS_CACHE: dict[tuple, dict[str, list[str]]] = {}
+
+
+def _chuan_path(raw_u: str, base: str = "") -> str:
+    from urllib.parse import urlparse
+
+    s = (raw_u or "").strip()
+    if not s:
+        return ""
+    if s.startswith(("http://", "https://")):
+        if base and not s.lower().startswith(base.rstrip("/").lower()):
+            return ""
+        s = urlparse(s).path or "/"
+    else:
+        s = s.split("?", 1)[0].split("#", 1)[0] or "/"
+    if not s.startswith("/"):
+        s = "/" + s
+    return s
+
+
+def _doan_van_chua_link(rec: dict, src_item: dict | None = None) -> list[str]:
+    """Trích các đoạn văn/ý liệt kê trong vùng nội dung chính CHƯA nằm trong thẻ `<a>` (bỏ menu/header/footer/aside).
+    Thay thế `<a>...</a>` bằng dấu ngăn `[đã gắn link]` để không bắt nhầm chữ đã có link và không ghép dính 2 vế quanh link."""
+    import re
+    from bs4 import BeautifulSoup
+
+    src_item = src_item or {}
+    html_raw = src_item.get("html") or rec.get("_html") or ""
+    if html_raw:
+        try:
+            soup = BeautifulSoup(html_raw, "lxml")
+            body = soup.body or soup
+            for t in body.find_all(["script", "style", "noscript", "template", "svg", "form", "button"]):
+                t.decompose()
+            main = soup.find("main") or soup.find("article") or soup.find(attrs={"role": "main"}) or body
+            for t_nav in main.find_all(["nav", "aside", "footer"]):
+                t_nav.decompose()
+            sec_rx = re.compile(r"(author|bio|related|post-nav|share|social|comment|breadcrumb|pagination|toc)", re.I)
+            for blk in list(main.find_all(["div", "section"])):
+                if not getattr(blk, "attrs", None):
+                    continue
+                cls_id = " ".join([*(blk.get("class") or []), blk.get("id") or ""])
+                if cls_id and sec_rx.search(cls_id):
+                    blk.decompose()
+            for a_el in main.find_all("a"):
+                a_el.replace_with(" [·] ")
+            paras = []
+            for el in main.find_all(["p", "li", "td"]):
+                if el.find_parent(["nav", "aside", "header", "footer"]) or el.find(["p", "li"]):
+                    continue
+                txt = re.sub(r"\s+", " ", el.get_text(" ", strip=True).replace("\xa0", " ")).strip()
+                if len(txt) >= 25:
+                    paras.append(txt)
+            if paras:
+                return paras
+        except Exception:  # noqa: BLE001
+            pass
+
+    txt_fallback = src_item.get("text") or rec.get("_main_text") or rec.get("_text") or rec.get("mo_bai") or ""
+    txt_clean = re.sub(r"\s+", " ", txt_fallback.replace("\xa0", " ")).strip()
+    return [txt_clean] if txt_clean else []
+
+
+def _trich_cau_chua_tu_khoa(text: str, match_obj, radius: int = 75) -> str:
+    import re
+
+    s = max(0, match_obj.start() - radius)
+    e = min(len(text), match_obj.end() + radius)
+    pre = re.sub(r"\s+", " ", text[s:match_obj.start()]).lstrip()
+    kw_hit = re.sub(r"\s+", " ", text[match_obj.start():match_obj.end()]).strip()
+    post = re.sub(r"\s+", " ", text[match_obj.end():e]).rstrip()
+    out = f"{'…' if s > 0 else ''}{pre} «{kw_hit}» {post}{'…' if e < len(text) else ''}"
+    return re.sub(r"\s+", " ", out.replace("[·]", "…")).strip()
+
+
+def thu_thap_tu_khoa_dich(
+    run: dict,
+    cfg: dict | None = None,
+    gsc_an: dict | None = None,
+    nguon_chon: list[str] | tuple[str, ...] | None = None,
+) -> list[dict]:
+    """Gom danh sách cặp `(tu_khoa, dst_path, nguon)` từ 3 nguồn (có lọc trang hợp lệ Index 200).
+    Trả về list[{tu_khoa, dst_path, dst_url, nguon, nguon_ma}]."""
+    import re
+    from . import cum_chu_de as ccd, tu_khoa as tk
+
+    if not run or not isinstance(run.get("pages"), dict):
+        return []
+    base = (run.get("base") or "").rstrip("/")
+    nguon_set = set(nguon_chon or ("tu_khoa", "topic_cluster"))
+    nodes, _, _ = graph(run)
+    path_to_url = {}
+    for u, p in nodes.items():
+        if not p.get("noindex"):
+            pth = p.get("path") or _chuan_path(u, base)
+            path_to_url[pth] = u
+            if pth != "/" and pth.endswith("/"):
+                path_to_url.setdefault(pth.rstrip("/"), u)
+            elif pth != "/":
+                path_to_url.setdefault(pth + "/", u)
+
+    def _resolve_dst(raw_p: str) -> tuple[str, str]:
+        cp = _chuan_path(raw_p, base)
+        if not cp or cp not in path_to_url:
+            return "", ""
+        u_full = path_to_url[cp]
+        real_p = nodes[u_full].get("path") or _chuan_path(u_full, base)
+        return real_p, u_full
+
+    gsc_top_page = {}
+    if gsc_an and isinstance(gsc_an.get("keywords"), list):
+        for gk in gsc_an["keywords"]:
+            gq = (gk.get("tu_khoa") or "").strip().lower()
+            if gq and gk.get("trang_chinh"):
+                gsc_top_page.setdefault(gq, gk["trang_chinh"])
+
+    by_pair = {}
+
+    def _add_kw(kw_raw: str, dst_raw: str, label: str, code: str):
+        kw_clean = re.sub(r"\s+", " ", (kw_raw or "").strip())
+        if len(kw_clean) < 3 or kw_clean.startswith(("http://", "https://", "/")):
+            return
+        # Bỏ từ đơn quá ngắn dễ nhiễu (< 4 ký tự nếu chỉ có 1 từ)
+        if " " not in kw_clean and len(kw_clean) < 4:
+            return
+        dp, du = _resolve_dst(dst_raw)
+        if not dp:
+            return
+        key = (kw_clean.lower(), dp)
+        cur = by_pair.get(key)
+        if not cur:
+            by_pair[key] = {
+                "tu_khoa": kw_clean,
+                "dst_path": dp,
+                "dst_url": du,
+                "nguon_list": [label],
+                "nguon_codes": {code},
+            }
+        else:
+            if label not in cur["nguon_list"]:
+                cur["nguon_list"].append(label)
+            cur["nguon_codes"].add(code)
+
+    if "tu_khoa" in nguon_set:
+        try:
+            for bo in tk.list_sets():
+                for k in tk.list_keywords(bo["id"]):
+                    tds = tk.parse_trang_dich(k.get("trang_dich"))
+                    if not tds:
+                        fb_p = gsc_top_page.get((k.get("tu_khoa") or "").strip().lower(), "")
+                        tds = [fb_p] if fb_p else []
+                    for td in tds:
+                        _add_kw(k["tu_khoa"], td, f"Từ khoá ({bo['ten']})", "tu_khoa")
+        except Exception:  # noqa: BLE001
+            pass
+
+    if "topic_cluster" in nguon_set:
+        try:
+            for cl in ccd.list_clusters():
+                for ck in ccd.danh_sach_tu_khoa_cum(cl):
+                    td = ck.get("trang_dich") or (cl["pillars"][0] if cl.get("pillars") else "")
+                    if td:
+                        _add_kw(ck["tu_khoa"], td, f"Cụm chủ đề ({cl['ten']})", "topic_cluster")
+        except Exception:  # noqa: BLE001
+            pass
+
+    if "gsc" in nguon_set and gsc_an and isinstance(gsc_an.get("keywords"), list):
+        min_imp = int(((cfg or {}).get("google") or {}).get("luot_hien_thi_toi_thieu", 20) or 20)
+        custom_pl = (cfg or {}).get("phan_loai_trang")
+        for gk in gsc_an["keywords"]:
+            if gk.get("thuong_hieu"):
+                continue
+            imp = int(gk.get("hien_thi_trang") or gk.get("impressions") or 0)
+            q_str = (gk.get("tu_khoa") or "").strip()
+            tp = gk.get("trang_chinh") or ""
+            if imp < min_imp or len(q_str) < 5 or not tp:
+                continue
+            dp, du = _resolve_dst(tp)
+            if not dp:
+                continue
+            loai_dst = loai_trang(dp, rec=nodes.get(du), custom_rules=custom_pl)
+            if loai_dst in ("Chính sách", "Blog – danh mục") or any(dp.startswith(x) for x in _SKIP_SRC_PATH_RX):
+                continue
+            _add_kw(q_str, dp, f"GSC ({imp} hiển thị)", "gsc")
+
+    out = []
+    for item in by_pair.values():
+        out.append({
+            "tu_khoa": item["tu_khoa"],
+            "dst_path": item["dst_path"],
+            "dst_url": item["dst_url"],
+            "nguon": " · ".join(item["nguon_list"][:2]),
+            "nguon_codes": item["nguon_codes"],
+        })
+    return out
+
+
+def co_hoi_chen_link(
+    run: dict,
+    cfg: dict | None = None,
+    sources: dict | None = None,
+    gsc_an: dict | None = None,
+    nguon_chon: list[str] | tuple[str, ...] | None = None,
+    chi_tu_blog: bool = False,
+    loc_trang_dich: str = "",
+    limit: int = 300,
+) -> dict:
+    """Rà soát nội dung các trang cho phép Index để phát hiện cơ hội chèn Internal Link tự động theo từ khoá đích.
+    Mỗi cặp `(Trang đặt link → Trang đích)` được gom thành 1 dòng hành động rõ ràng (ưu tiên cụm từ khoá dài/chính xác nhất)
+    để tránh chèn trùng nhiều link về cùng 1 đích trong 1 bài viết.
+    """
+    import re
+    from . import store
+
+    if not run or not isinstance(run.get("pages"), dict):
+        return {"co_hoi": [], "so_tu_khoa_quet": 0, "co_noi_dung_day_du": False}
+
+    nodes, edges, _ = graph(run)
+    if sources is None and run.get("id"):
+        cache_key = (str(store.DB_PATH), int(run["id"]), len(run["pages"]))
+    else:
+        cache_key = None
+
+    paras_by_url = _PARAS_CACHE.get(cache_key) if cache_key else None
+    if paras_by_url is None:
+        if sources is None and run.get("id"):
+            try:
+                sources = store.get_page_sources(run["id"])
+            except Exception:  # noqa: BLE001
+                sources = {}
+        sources = sources or {}
+        paras_by_url = {u: _doan_van_chua_link(rec, sources.get(u)) for u, rec in nodes.items() if not rec.get("noindex")}
+        if cache_key is not None:
+            if len(_PARAS_CACHE) >= 8:
+                _PARAS_CACHE.clear()
+            _PARAS_CACHE[cache_key] = paras_by_url
+    co_day_du = bool(sources) or any(bool(v) for v in (paras_by_url or {}).values()) or any(
+        "_html" in r or "_text" in r for r in run["pages"].values()
+    )
+
+    kw_targets = thu_thap_tu_khoa_dich(run, cfg=cfg, gsc_an=gsc_an, nguon_chon=nguon_chon)
+    if loc_trang_dich:
+        kw_targets = [x for x in kw_targets if x["dst_path"] == loc_trang_dich]
+    if not kw_targets:
+        return {"co_hoi": [], "so_tu_khoa_quet": 0, "co_noi_dung_day_du": co_day_du}
+
+    lk_rows, _ = metrics(run)
+    row_by_url = {r["url"]: r for r in lk_rows}
+    # Chỉ loại trừ khi trang nguồn ĐÃ CÓ link trong nội dung ('noi_dung') trỏ tới trang đích
+    have_content_link = {(s, t) for s, t, z in edges if z == "noi_dung"}
+    custom_pl = (cfg or {}).get("phan_loai_trang")
+
+    # Biên dịch regex tên công cụ / thương hiệu dài hơn (vd: "Acme Cloud Suite", "Brand Pro") để không cắt nửa tên thương hiệu làm anchor chung
+    brand_parts = []
+    _g_brx = str((((cfg or {}).get("google") or {}).get("tu_khoa_thuong_hieu") or "")).strip()
+    if _g_brx:
+        brand_parts.append(f"(?:{_g_brx})")
+    for _sc_val in (((cfg or {}).get("schema") or {}).get("ten_mong_doi") or {}).values():
+        _sv = str(_sc_val or "").strip()
+        if len(_sv) >= 4:
+            brand_parts.append(re.escape(_sv))
+            brand_parts.append(re.escape(_sv) + r"\s+pro")
+    brand_enclose_rx = None
+    if brand_parts:
+        try:
+            brand_enclose_rx = re.compile("|".join(brand_parts), re.I)
+        except re.error:
+            brand_enclose_rx = None
+
+    # Biên dịch regex ranh giới từ cho từng từ khoá độc nhất
+    unique_kws = {x["tu_khoa"].lower(): x["tu_khoa"] for x in kw_targets}
+    kw_rx_map = {}
+    for kw_low, kw_orig in unique_kws.items():
+        try:
+            kw_rx_map[kw_low] = re.compile(r"(?<!\w)" + re.escape(kw_orig) + r"(?!\w)", re.I)
+        except re.error:
+            continue
+
+    # Chuẩn bị danh sách đoạn văn chưa gắn link của từng trang nguồn hợp lệ
+    src_pages = []
+    for u, rec in nodes.items():
+        if rec.get("noindex"):
+            continue
+        p_src = rec.get("path") or _chuan_path(u, run.get("base") or "")
+        if re.search(r"/page/\d+/?$", p_src) or any(p_src == x or p_src.startswith(x) for x in _SKIP_SRC_PATH_RX):
+            continue
+        loai_s = loai_trang(u, rec=rec, custom_rules=custom_pl)
+        if loai_s in ("Chính sách", "Blog – danh mục"):
+            continue
+        if chi_tu_blog and loai_s != "Bài blog":
+            continue
+        paras = paras_by_url.get(u) or []
+        if not paras:
+            continue
+        src_pages.append({
+            "url": u,
+            "path": p_src,
+            "title": rec.get("title") or (rec.get("h1") or [""])[0] or p_src,
+            "loai": loai_s,
+            "lang": ngon_ngu(u, cfg=cfg, run=run),
+            "suc_manh": (row_by_url.get(u) or {}).get("suc_manh", 0.0),
+            "paras": paras,
+            "full_lower": "\n".join(paras).lower(),
+        })
+
+    # Tự động bỏ các đoạn văn mẫu lặp lại y hệt trên ≥ 3 trang (khung tác giả, hộp CTA chân bài dùng chung)
+    if len(src_pages) >= 5:
+        para_freq = defaultdict(int)
+        for sp in src_pages:
+            for pr_u in set(sp["paras"]):
+                para_freq[pr_u] += 1
+        boilerplate_paras = {pr_u for pr_u, cnt in para_freq.items() if cnt >= 3}
+        if boilerplate_paras:
+            for sp in src_pages:
+                sp["paras"] = [pr_u for pr_u in sp["paras"] if pr_u not in boilerplate_paras]
+                sp["full_lower"] = "\n".join(sp["paras"]).lower()
+
+    # Khớp từng cặp (src_page, kw_target), gom theo (src_path, dst_path) để 1 bài chỉ gợi ý 1 link tốt nhất về 1 đích
+    grouped = {}
+    for kt in kw_targets:
+        kw_low = kt["tu_khoa"].lower()
+        rx = kw_rx_map.get(kw_low)
+        if not rx:
+            continue
+        dst_u = kt["dst_url"]
+        dst_p = kt["dst_path"]
+        dst_rec = nodes.get(dst_u) or {}
+        dst_lang = ngon_ngu(dst_u, cfg=cfg, run=run)
+        dst_loai = loai_trang(dst_u, rec=dst_rec, custom_rules=custom_pl)
+        dst_vao_nd = (row_by_url.get(dst_u) or {}).get("vao_nd", 0)
+
+        for sp in src_pages:
+            if sp["url"] == dst_u or sp["lang"] != dst_lang:
+                continue
+            if (sp["url"], dst_u) in have_content_link:
+                continue
+            if kw_low not in sp["full_lower"]:
+                continue
+            hit_count = 0
+            first_snippet = ""
+            for pr_txt in sp["paras"]:
+                raw_matches = list(rx.finditer(pr_txt))
+                if not raw_matches:
+                    continue
+                if brand_enclose_rx is not None:
+                    b_spans = [(bm.start(), bm.end()) for bm in brand_enclose_rx.finditer(pr_txt)]
+                    matches = [
+                        m for m in raw_matches
+                        if not any(bs <= m.start() and be >= m.end() and (be - bs) > (m.end() - m.start()) for bs, be in b_spans)
+                    ]
+                else:
+                    matches = raw_matches
+                if matches:
+                    hit_count += len(matches)
+                    if not first_snippet:
+                        first_snippet = _trich_cau_chua_tu_khoa(pr_txt, matches[0])
+            if not hit_count:
+                continue
+
+            pair_key = (sp["path"], dst_p)
+            cand_score = (
+                1 if "tu_khoa" in kt["nguon_codes"] else (0.8 if "topic_cluster" in kt["nguon_codes"] else 0.5),
+                len(kt["tu_khoa"].split()),
+                len(kt["tu_khoa"]),
+                hit_count,
+            )
+            cur = grouped.get(pair_key)
+            if not cur:
+                grouped[pair_key] = {
+                    "_best_score": cand_score,
+                    "src_path": sp["path"],
+                    "src_title": sp["title"],
+                    "src_loai": sp["loai"],
+                    "src_suc_manh": sp["suc_manh"],
+                    "lang": sp["lang"],
+                    "tu_khoa": kt["tu_khoa"],
+                    "so_lan_nhac": hit_count,
+                    "dst_path": dst_p,
+                    "dst_loai": dst_loai,
+                    "dst_vao_nd": dst_vao_nd,
+                    "trich_doan": first_snippet,
+                    "nguon": kt["nguon"],
+                    "anchor_phu": [],
+                }
+            else:
+                if cand_score > cur["_best_score"]:
+                    if cur["tu_khoa"] not in cur["anchor_phu"]:
+                        cur["anchor_phu"].append(cur["tu_khoa"])
+                    cur.update(
+                        _best_score=cand_score,
+                        tu_khoa=kt["tu_khoa"],
+                        so_lan_nhac=hit_count,
+                        trich_doan=first_snippet,
+                        nguon=kt["nguon"],
+                    )
+                elif kt["tu_khoa"] != cur["tu_khoa"] and kt["tu_khoa"] not in cur["anchor_phu"]:
+                    cur["anchor_phu"].append(kt["tu_khoa"])
+
+    # Xếp thứ tự ưu tiên SEO: Trang đích bán hàng (Sản phẩm / Bảng giá) → Bài viết/Pillar → Trang chủ để sau cùng
+    def _uu_tien_sort(item):
+        is_money = 2 if item["dst_loai"] in ("Sản phẩm / Dịch vụ", "Bảng giá") else (1 if item["dst_loai"] != "Trang chủ" else 0)
+        need_links = 1 if item["dst_vao_nd"] <= 2 else 0
+        return (-is_money, -need_links, -float(item["src_suc_manh"] or 0), -int(item["so_lan_nhac"] or 0), item["dst_path"])
+
+    rows_out = []
+    for it in sorted(grouped.values(), key=_uu_tien_sort)[:limit]:
+        it.pop("_best_score", None)
+        it["anchor_phu_str"] = ", ".join(it["anchor_phu"][:4])
+        rows_out.append(it)
+
+    return {
+        "co_hoi": rows_out,
+        "so_tu_khoa_quet": len(kw_targets),
+        "co_noi_dung_day_du": co_day_du,
+    }

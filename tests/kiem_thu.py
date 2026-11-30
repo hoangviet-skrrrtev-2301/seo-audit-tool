@@ -1222,6 +1222,154 @@ finally:
     _td_early.STATE, _td_early.LOG = _old_td_state, _old_td_log
     shutil.rmtree(_tmp_td_dir, ignore_errors=True)
 
+# ============================================================== Kiểm thử 3 nâng cấp mới: Thu gọn DB (10 ngày) · Cơ hội Internal Link · Chẩn đoán AI Overviews / Snippet
+print("\n=== Thu gọn dung lượng DB (giữ 10 ngày) · Cơ hội Internal Link · Chẩn đoán AI Overviews & Đoạn trích ===")
+from seo import lien_ket as _lk_t, ai_tao_sinh as _aio_t  # noqa: E402
+from seo.google_data import analyze as _gd_analyze_t  # noqa: E402
+from seo.excel import ai_snippet_opps_table as _sn_tbl_t, ai_zero_click_table as _zc_tbl_t, internal_link_opps_table as _il_tbl_t  # noqa: E402
+
+_tmp_3up = Path(tempfile.mkdtemp(prefix="seo-3up-"))
+_old_db_3up = store.DB_PATH
+try:
+    store.DB_PATH = _tmp_3up / "seo.db"
+    _big_html = "<html><body><main><p>" + ("Nội dung mô phỏng dữ liệu HTML trang web dài để đo nén SQLite. " * 900) + "</p></main></body></html>"
+
+    def _mk_heavy_run(started_iso, note="", da_quet_full=True):
+        p_h = page(
+            "/",
+            _text="Văn bản thử nghiệm dung lượng " * 500,
+            _html=_big_html + started_iso,
+        )
+        dq = {"anh": True, "tai_nguyen": True, "link_ngoai": da_quet_full, "tim_link_noi_bo": True}
+        r_obj = make_run([p_h], started=started_iso, finished=started_iso, ghi_chu=note, da_quet=dq)
+        return store.save_run(r_obj, [])
+
+    _id_old_clean = _mk_heavy_run("2026-11-01T08:30:00")                        # > 10 ngày, không ghi chú → SẼ dọn page_sources
+    _id_old_note = _mk_heavy_run("2026-11-05T08:30:00", note="Mốc đối chiếu")   # > 10 ngày nhưng CÓ ghi chú → GIỮ
+    _id_old_part = _mk_heavy_run("2026-11-08T08:30:00", da_quet_full=False)     # > 10 ngày nhưng chờ Quét bổ sung → GIỮ
+    _id_recent_6d = _mk_heavy_run("2026-11-24T08:30:00")                        # Trong 10 ngày gần nhất → GIỮ
+    _id_today = _mk_heavy_run("2026-11-30T08:30:00")                            # Hôm nay → GIỮ
+
+    _pol_10d = {"giu_moi_ban_ngay": 30, "sau_do": "tuan", "giu_ma_nguon_ngay": 10}
+    _to_clean_ids = store.source_prune_ids(_pol_10d, today=date(2026, 11, 30))
+    expect(
+        _to_clean_ids == [_id_old_clean],
+        "source_prune_ids (giữ 10 ngày): chỉ dọn bản cũ > 10 ngày bình thường, bảo vệ đủ bản trong 10 ngày + bản có ghi chú + bản chờ quét bổ sung",
+    )
+    _cp_res = store.compact_db(_pol_10d, today=date(2026, 11, 30), delete_old_runs=False, run_vacuum=True)
+    expect(
+        _cp_res["cleaned_src_runs"] == 1
+        and store.get_page_sources(_id_old_clean) == {}
+        and bool(store.get_page_sources(_id_recent_6d))
+        and bool(store.get_page_sources(_id_old_note))
+        and bool(store.get_page_sources(_id_old_part))
+        and store.get_run(_id_old_clean) is not None,
+        "compact_db dọn sạch page_sources cũ + chạy VACUUM an toàn mà vẫn giữ nguyên 100% bản ghi runs/pages lịch sử",
+    )
+
+    # 2. Kiểm thử Cơ hội Internal Link tự động theo từ khoá đích
+    from seo import tu_khoa as _tk_3up
+    _bo_il = _tk_3up.add_set("Bộ Giải pháp Đám mây", "vn", 10)
+    _tk_3up.add_keywords_bulk(_bo_il, "bảng giá phần mềm đám mây", "chinh_xac", "/bang-gia/")
+
+    _p_pricing = page(
+        "/bang-gia/",
+        title="Bảng giá phần mềm đám mây Acme",
+        h1=["Bảng giá phần mềm đám mây"],
+        mo_bai=(
+            "Bảng giá phần mềm đám mây Acme cung cấp bốn gói dịch vụ linh hoạt từ cơ bản đến doanh nghiệp lớn, "
+            "minh bạch chi phí theo tháng và năm, kèm bảng đối chiếu tính năng chi tiết giúp đội ngũ dễ dàng lựa chọn giải pháp tối ưu nhất."
+        ),
+        h2_texts=["Bảng so sánh giá phần mềm đám mây theo gói", "Câu hỏi thường gặp về chi phí?"],
+        list_count=2,
+        table_count=1,
+        _html="<html><body><main><h1>Bảng giá</h1><p>Tham khảo chi tiết các gói cước dịch vụ linh hoạt cho doanh nghiệp.</p></main></body></html>",
+    )
+    _p_blog_opp = page(
+        "/blog/kinh-nghiem-trien-khai/",
+        title="Kinh nghiệm triển khai hệ thống cho doanh nghiệp",
+        internal_links=[B + "/"],
+        link_vi_tri={B + "/": "noi_dung"},
+        _html=(
+            "<html><body><main><p>Trước khi ký hợp đồng, doanh nghiệp nên đối chiếu kỹ "
+            "bảng giá phần mềm đám mây giữa các nhà cung cấp để tối ưu ngân sách vận hành.</p></main></body></html>"
+        ),
+    )
+    _p_blog_linked = page(
+        "/blog/bai-da-co-link/",
+        internal_links=[B + "/bang-gia/"],
+        link_vi_tri={B + "/bang-gia/": "noi_dung"},
+        _html="<html><body><main><p>Xem chi tiết bảng giá phần mềm đám mây tại đây.</p></main></body></html>",
+    )
+    _p_blog_anchor_used = page(
+        "/blog/da-gan-link-khac/",
+        internal_links=[B + "/"],
+        link_vi_tri={B + "/": "noi_dung"},
+        _html='<html><body><main><p>Tham khảo <a href="/khac/">bảng giá phần mềm đám mây</a> chi tiết.</p></main></body></html>',
+    )
+    _p_policy = page(
+        "/chinh-sach/dieu-khoan/",
+        internal_links=[B + "/"],
+        link_vi_tri={B + "/": "noi_dung"},
+        _html="<html><body><main><p>Điều khoản áp dụng theo bảng giá phần mềm đám mây hiện hành.</p></main></body></html>",
+    )
+    _il_run = make_run([_p_pricing, _p_blog_opp, _p_blog_linked, _p_blog_anchor_used, _p_policy])
+    _il_id = store.save_run(_il_run, [])
+    _il_loaded = store.get_run(_il_id)
+    _il_out = _lk_t.co_hoi_chen_link(_il_loaded, cfg=cfg, nguon_chon=["tu_khoa"])
+    _il_pairs = [(r["src_path"], r["dst_path"]) for r in _il_out["co_hoi"]]
+    expect(
+        _il_pairs == [("/blog/kinh-nghiem-trien-khai/", "/bang-gia/")]
+        and "«bảng giá phần mềm đám mây»" in _il_out["co_hoi"][0]["trich_doan"]
+        and len(_il_tbl_t(_il_out["co_hoi"])) == 1,
+        "co_hoi_chen_link bắt đúng bài viết chứa từ khoá chưa gắn link, loại trừ bài đã link nội dung, chữ nằm sẵn trong thẻ <a> và trang Chính sách",
+    )
+
+    # 3. Kiểm thử Chẩn đoán gián tiếp AI Overviews / Zero-click & Chấm cấu trúc Đoạn trích
+    _gsc_aio_data = {
+        "base": B,
+        "ky": ["2026-11-01", "2026-11-28"],
+        "ky_truoc": ["2026-10-04", "2026-10-31"],
+        "gsc": {
+            "cur": {
+                "tong": [{"clicks": 20, "impressions": 400, "ctr": 0.05, "position": 2.5}],
+                "trang": [{"page": B + "/bang-gia/", "clicks": 20, "impressions": 400, "ctr": 0.05, "position": 2.5}],
+                "tu_khoa": [
+                    {"query": "so sánh bảng giá phần mềm đám mây tốt nhất", "clicks": 12, "impressions": 240, "ctr": 0.05, "position": 2.2},
+                ],
+                "tu_khoa_trang": [
+                    {"query": "so sánh bảng giá phần mềm đám mây tốt nhất", "page": B + "/bang-gia/", "clicks": 12, "impressions": 240, "ctr": 0.05, "position": 2.2},
+                ],
+            },
+            "prev": {
+                "tong": [{"clicks": 38, "impressions": 220, "ctr": 0.1727, "position": 2.3}],
+                "trang": [{"page": B + "/bang-gia/", "clicks": 38, "impressions": 220, "ctr": 0.1727, "position": 2.3}],
+                "tu_khoa": [
+                    {"query": "so sánh bảng giá phần mềm đám mây tốt nhất", "clicks": 38, "impressions": 220, "ctr": 0.1727, "position": 2.3},
+                ],
+                "tu_khoa_trang": [],
+            },
+        },
+        "ga4": {"cur": {}, "prev": {}},
+    }
+    _an_aio = _gd_analyze_t(_gsc_aio_data, cfg, crawl_run=_il_loaded)
+    _aio_res = _aio_t.phan_tich_ai_tao_sinh(_gsc_aio_data, _an_aio, cfg=cfg, crawl_run=_il_loaded, has_compare=True)
+    expect(
+        any(i["ma"] == "gsc-nghi-ai-zero-click" and i["url"] == "/bang-gia/" for i in _an_aio["issues"])
+        and len(_aio_res["nghi_zero_click"]) == 1
+        and len(_zc_tbl_t(_aio_res, has_prev=True)) == 1,
+        "phát hiện từ khoá Top 1–5 giữ hạng (2.3 → 2.2) nhưng CTR sụt mạnh 17.3% → 5.0% nghi do AI Overviews / Zero-click hút nhấp",
+    )
+    expect(
+        len(_aio_res["co_hoi_doan_trich"]) == 1
+        and _aio_res["co_hoi_doan_trich"][0]["diem_cau_truc"] in (3, 4)
+        and len(_sn_tbl_t(_aio_res)) == 1,
+        "chấm điểm cấu trúc HTML sẵn sàng chiếm Đoạn trích (Featured Snippet & AI Overviews) cho truy vấn Top 1–10",
+    )
+finally:
+    store.DB_PATH = _old_db_3up
+    shutil.rmtree(_tmp_3up, ignore_errors=True)
+
 
 import subprocess  # noqa: E402
 

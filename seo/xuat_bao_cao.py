@@ -429,7 +429,7 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
     # 2b. AI tạo sinh & URL được AI trích dẫn
     if "ai_tao_sinh" in cac_phan and last_d:
         from . import ai_tao_sinh as ats_mod
-        from .excel import ai_cited_urls_table, ai_platforms_table
+        from .excel import ai_cited_urls_table, ai_platforms_table, ai_snippet_opps_table, ai_zero_click_table
         gdata_ai = build_data(cfg, cur_range, prev_range)
         an_ai = analyze(gdata_ai, cfg, crawl_run=latest_run)
         has_prev_ai = bool(prev_range)
@@ -442,21 +442,32 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
           <div class="card"><div class="lbl">Người dùng từ AI</div><div class="val">{_fmt_num(t_ai['users'])}</div></div>
           <div class="card"><div class="lbl">URL được AI trích dẫn</div><div class="val">{_fmt_num(t_ai['so_url'])}</div></div>
           <div class="card"><div class="lbl">Nền tảng AI dẫn khách</div><div class="val">{_fmt_num(t_ai['so_nen_tang'])}</div></div>
-          <div class="card"><div class="lbl">Tỷ lệ tương tác AI</div><div class="val">{t_ai['engagement_rate']*100:.1f}%</div></div>
-          <div class="card"><div class="lbl">Sự kiện quan trọng từ AI</div><div class="val">{_fmt_num(int(round(t_ai['key_events'])))}</div></div>
+          <div class="card"><div class="lbl">Nghi Zero-click / AIO</div><div class="val">{_fmt_num(t_ai.get('so_nghi_zero_click', 0))}</div></div>
+          <div class="card"><div class="lbl">Cơ hội Đoạn trích</div><div class="val">{_fmt_num(t_ai.get('so_co_hoi_doan_trich', 0))}</div></div>
         </div>
         """
         df_ai_u = ai_cited_urls_table(ai_res_g, has_prev=has_prev_ai, co_mo_rong=co_mr_ai)
         df_ai_p = ai_platforms_table(ai_res_g, has_prev=has_prev_ai, co_mo_rong=co_mr_ai)
+        df_ai_zc = ai_zero_click_table(ai_res_g, has_prev=has_prev_ai)
+        df_ai_sn = ai_snippet_opps_table(ai_res_g)
+        extra_ai_h = ""
+        if not df_ai_zc.empty:
+            extra_ai_h += f'<h3>Từ khoá Top 1–5 nghi bị AI Overviews / Zero-click hút nhấp</h3>{_df_to_html_table(df_ai_zc, 15)}'
+        if not df_ai_sn.empty:
+            extra_ai_h += f'<h3>Cơ hội tối ưu chiếm Đoạn trích (Featured Snippet & AI Overviews)</h3>{_df_to_html_table(df_ai_sn, 15)}'
         html_sections.append(
             f'<div class="sec"><h2>AI tạo sinh & URL được AI trích dẫn ({cur_range[0]:%d/%m/%Y} → {cur_range[1]:%d/%m/%Y})</h2>'
             f'{ai_cards_h}<h3>Danh sách URL được AI trích dẫn (GA4)</h3>{_df_to_html_table(df_ai_u, 25)}'
-            f'<h3>Hiệu quả theo Nền tảng AI</h3>{_df_to_html_table(df_ai_p, 15)}</div>'
+            f'<h3>Hiệu quả theo Nền tảng AI</h3>{_df_to_html_table(df_ai_p, 15)}{extra_ai_h}</div>'
         )
         if not df_ai_u.empty:
             excel_sheets["URL_AI_Trich_Dan"] = df_ai_u
         if not df_ai_p.empty:
             excel_sheets["Nen_Tang_AI"] = df_ai_p
+        if not df_ai_zc.empty:
+            excel_sheets["Nghi_Zero_Click_AIO"] = df_ai_zc
+        if not df_ai_sn.empty:
+            excel_sheets["Co_Hoi_Doan_Trich"] = df_ai_sn
 
     # 3. Suy giảm nội dung (Content Decay)
     if "suy_giam" in cac_phan and last_d:

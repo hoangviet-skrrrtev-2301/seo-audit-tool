@@ -367,3 +367,138 @@ def page_history(path):
             out.append({"id": r["id"], "started": r["started"], "mode": r["mode"], "nguon": r["nguon"],
                         "site": r["site"], "rec": rec})
     return out
+
+
+# ---------------------------------------------------------------- thu gọn dung lượng cơ sở dữ liệu (page_sources + VACUUM)
+def source_prune_ids(policy=None, today=None) -> list[int]:
+    """Danh sách `run_id` sẽ được xoá bớt mã HTML & văn bản thô (`page_sources`) để giảm dung lượng `seo.db`.
+    Giữ nguyên 100% bảng `runs`, `pages`, `issues`, `images` (So sánh 2 lần quét, Báo cáo, Lịch sử trang vẫn còn nguyên).
+    Luôn bảo vệ `page_sources` của:
+      - Mọi bản quét trong `giu_ma_nguon_ngay` (mặc định 10 ngày gần nhất).
+      - Tối thiểu 2 bản mới nhất của mỗi `(site, mode)` (phòng khi dự án lâu hơn 10 ngày chưa quét mới).
+      - Bản có `ghi_chu`.
+      - Bản còn hạng mục chưa quét đủ (`da_quet`) chờ *Quét bổ sung*.
+    """
+    from datetime import date, timedelta
+
+    policy = policy or {}
+    keep_days = max(int(policy.get("giu_ma_nguon_ngay", 10) or 10), 1)
+    cutoff = str((today or date.today()) - timedelta(days=keep_days))
+    runs = list_runs(limit=100000)
+    newest = {}
+    protect = set()
+    for r in runs:
+        newest.setdefault((r["site"], r["mode"]), []).append(r["id"])
+        if (r.get("started") or "")[:10] >= cutoff:
+            protect.add(r["id"])
+        if (r.get("ghi_chu") or "").strip():
+            protect.add(r["id"])
+        try:
+            dq = (json.loads(r.get("meta_json") or "{}")).get("da_quet")
+            if isinstance(dq, dict):
+                mode_r = r.get("mode", "full")
+                need_keys = ("anh", "tai_nguyen", "link_ngoai") if mode_r == "full" else (
+                    ("anh", "tai_nguyen") if mode_r == "nhanh" else ("anh",)
+                )
+                if not all(dq.get(k, True) for k in need_keys):
+                    protect.add(r["id"])
+        except Exception:  # noqa: BLE001
+            pass
+    for ids in newest.values():
+        protect.update(ids[:2])
+    with connect() as con:
+        have_src = {int(r[0]) for r in con.execute("SELECT DISTINCT run_id FROM page_sources")}
+    return sorted(have_src - protect)
+
+
+def db_storage_stats(policy=None, today=None) -> dict:
+    """Thống kê dung lượng thực tế của `seo.db` (MB) & lượng dung lượng có thể thu hồi ngay."""
+    total_mb = round(DB_PATH.stat().st_size / 1048576, 2) if DB_PATH.exists() else 0.0
+    if not DB_PATH.exists():
+        return {
+            "total_mb": 0.0,
+            "freelist_mb": 0.0,
+            "src_runs": 0,
+            "src_mb": 0.0,
+            "cleanable_src_runs": 0,
+            "cleanable_src_mb": 0.0,
+            "estimated_save_mb": 0.0,
+        }
+    clean_ids = source_prune_ids(policy=policy, today=today)
+    with connect() as con:
+        ps = int((con.execute("PRAGMA page_size").fetchone() or [4096])[0])
+        fl = int((con.execute("PRAGMA freelist_count").fetchone() or [0])[0])
+        freelist_mb = round((ps * fl) / 1048576, 2)
+        sr = con.execute(
+            "SELECT COUNT(DISTINCT run_id), COALESCE(SUM(LENGTH(text_z)), 0) + COALESCE(SUM(LENGTH(html_z)), 0) FROM page_sources"
+        ).fetchone()
+        src_runs = int((sr[0] if sr else 0) or 0)
+        src_mb = round(float((sr[1] if sr else 0) or 0) / 1048576, 2)
+        clean_src_mb = 0.0
+        if clean_ids:
+            q = f"SELECT COALESCE(SUM(LENGTH(text_z)), 0) + COALESCE(SUM(LENGTH(html_z)), 0) FROM page_sources WHERE run_id IN ({','.join('?' * len(clean_ids))})"
+            cb = con.execute(q, tuple(clean_ids)).fetchone()
+            clean_src_mb = round(float((cb[0] if cb else 0) or 0) / 1048576, 2)
+    return {
+        "total_mb": total_mb,
+        "freelist_mb": freelist_mb,
+        "src_runs": src_runs,
+        "src_mb": src_mb,
+        "cleanable_src_runs": len(clean_ids),
+        "cleanable_src_mb": clean_src_mb,
+        "estimated_save_mb": round(freelist_mb + clean_src_mb, 2),
+    }
+
+
+def prune_page_sources(policy=None, today=None) -> int:
+    """Xoá mã HTML & văn bản thô (`page_sources`) của các bản quét cũ ngoài ngưỡng `giu_ma_nguon_ngay` (mặc định 10 ngày),
+    đồng thời giữ gọn bảng ảnh chụp `google_runs` (`kind='search'`, tối đa 10 bản mới nhất vì dữ liệu ngày đã lưu riêng).
+    Trả về số bản quét đã dọn `page_sources`."""
+    to_clean = source_prune_ids(policy=policy, today=today)
+    with connect() as con:
+        if to_clean:
+            q = f"DELETE FROM page_sources WHERE run_id IN ({','.join('?' * len(to_clean))})"
+            con.execute(q, tuple(to_clean))
+        con.execute(
+            "DELETE FROM google_runs WHERE kind = 'search' AND id NOT IN "
+            "(SELECT id FROM google_runs WHERE kind = 'search' ORDER BY id DESC LIMIT 10)"
+        )
+    return len(to_clean)
+
+
+def vacuum_db() -> tuple[float, float]:
+    """Chạy `VACUUM` trên `seo.db` để trả lại các vùng trống đã xoá cho ổ cứng → `(before_mb, after_mb)`."""
+    if not DB_PATH.exists():
+        return 0.0, 0.0
+    before_mb = round(DB_PATH.stat().st_size / 1048576, 2)
+    con = sqlite3.connect(DB_PATH, isolation_level=None)
+    try:
+        con.execute("VACUUM")
+    finally:
+        con.close()
+    after_mb = round(DB_PATH.stat().st_size / 1048576, 2)
+    return before_mb, after_mb
+
+
+def compact_db(policy=None, today=None, delete_old_runs: bool = True, run_vacuum: bool = True) -> dict:
+    """Dọn bản quét cũ quá hạn (tuỳ chọn), dọn mã HTML/văn bản thô cũ hơn `giu_ma_nguon_ngay` (mặc định 10 ngày)
+    và nén `VACUUM` thu hồi dung lượng ổ cứng."""
+    before_mb = round(DB_PATH.stat().st_size / 1048576, 2) if DB_PATH.exists() else 0.0
+    deleted_runs = 0
+    if delete_old_runs:
+        old = prune_plan(policy=policy, today=today)
+        if old:
+            delete_runs([r["id"] for r in old])
+            deleted_runs = len(old)
+    cleaned_src = prune_page_sources(policy=policy, today=today)
+    if run_vacuum and DB_PATH.exists():
+        _, after_mb = vacuum_db()
+    else:
+        after_mb = round(DB_PATH.stat().st_size / 1048576, 2) if DB_PATH.exists() else 0.0
+    return {
+        "before_mb": before_mb,
+        "after_mb": after_mb,
+        "saved_mb": round(max(0.0, before_mb - after_mb), 2),
+        "deleted_runs": deleted_runs,
+        "cleaned_src_runs": cleaned_src,
+    }

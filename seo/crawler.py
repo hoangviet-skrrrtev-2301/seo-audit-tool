@@ -387,6 +387,22 @@ class Crawler:
             if len(mo_bai) >= 150:
                 break
 
+        h2_texts = []
+        for h_el in main.find_all(["h2", "h3"]):
+            if h_el.find_parent(["nav", "aside", "header", "footer"]):
+                continue
+            ht = head_text(h_el).replace("\xa0", " ").strip()
+            if ht and ht not in h2_texts and len(h2_texts) < 15:
+                h2_texts.append(ht[:140])
+        list_count = sum(
+            1 for ul in main.find_all(["ul", "ol"])
+            if not ul.find_parent(["nav", "aside", "header", "footer"])
+        )
+        table_count = sum(
+            1 for tb_el in main.find_all("table")
+            if not tb_el.find_parent(["nav", "aside", "header", "footer"])
+        )
+
         return {
             "title": head_text(title_el) if title_el else None,
             "meta_description": meta(name="description"),
@@ -398,6 +414,9 @@ class Crawler:
             "html_lang": (soup.html.get("lang") if soup.html else None),
             "h1": [head_text(h) for h in soup.find_all("h1")],
             "h2_count": len(soup.find_all("h2")),
+            "h2_texts": h2_texts,
+            "list_count": list_count,
+            "table_count": table_count,
             "so_tu": len(text_main.split()),
             "og_title": meta(property="og:title"),
             "og_description": meta(property="og:description"),

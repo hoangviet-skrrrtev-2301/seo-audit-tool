@@ -69,11 +69,12 @@ from seo import xuat_bao_cao as xbc  # noqa: E402
 from seo.cwv import (DANH_GIA, NGUONG, TEN_CHI_SO, THIET_BI, cwv_issues, fmt, rate, source_in_use,  # noqa: E402
                      worst_rating)
 from seo.diff import DIFF_TEN  # noqa: E402
-from seo.excel import (ai_cited_urls_table, ai_platforms_table, ai_table, changes_table, ctr_table, cwv_table,  # noqa: E402
-                       export_cwv, export_google, export_run, ga4_channels_table, ga4_events_table,
-                       ga4_key_events_pages_table, ga4_landing_table, ga4_organic_table, ga4_source_medium_table,
-                       ga4_user_acquisition_table, gsc_keywords_table, gsc_pages_table, images_table,
-                       index_table, issues_table, pages_table, tranh_table)
+from seo.excel import (ai_cited_urls_table, ai_platforms_table, ai_snippet_opps_table, ai_table,  # noqa: E402
+                       ai_zero_click_table, changes_table, ctr_table, cwv_table, export_cwv, export_google,
+                       export_run, ga4_channels_table, ga4_events_table, ga4_key_events_pages_table,
+                       ga4_landing_table, ga4_organic_table, ga4_source_medium_table, ga4_user_acquisition_table,
+                       gsc_keywords_table, gsc_pages_table, images_table, index_table, internal_link_opps_table,
+                       issues_table, pages_table, tranh_table)
 from seo.google_api import GoogleError, check_connection  # noqa: E402
 from seo.google_api import settings as gsettings  # noqa: E402
 from seo import tu_dong  # noqa: E402
@@ -3157,19 +3158,36 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                 st.session_state.pop("del-sure", None)
                 st.toast(f"Đã xoá {len(sel)} lần quét")
                 st.rerun()
-    with st.expander("Dọn theo quy tắc lưu trữ"):
+    with st.expander("Dọn theo quy tắc lưu trữ & Thu gọn dung lượng cơ sở dữ liệu"):
         plan = store.prune_plan(pol)
-        if not plan:
-            st.success("Không có bản nào cần dọn theo quy tắc hiện tại.")
+        db_st = store.db_storage_stats(pol)
+        keep_src_d = int(pol.get("giu_ma_nguon_ngay", 10) or 10)
+        st.caption(
+            f"Dung lượng `seo.db` hiện tại: **{db_st['total_mb']:.1f} MB** · "
+            f"Mã HTML & văn bản thô đang giữ ở **{db_st['src_runs']}** bản quét (**{db_st['src_mb']:.1f} MB**, quy tắc: giữ **{keep_src_d} ngày** gần nhất) · "
+            f"Có thể giải phóng khoảng **~{db_st['estimated_save_mb']:.1f} MB**."
+        )
+        if not plan and db_st["estimated_save_mb"] < 0.5:
+            st.success("Cơ sở dữ liệu đang gọn nhẹ, không có bản quét hay vùng trống dư thừa nào cần dọn.")
         else:
-            st.markdown(f"Theo quy tắc, **{len(plan)} bản** sẽ bị xoá:")
-            st.markdown("\n".join(f"- {md_escape(run_label(r))}" for r in plan[:50]))
-            if st.button(f"Dọn {len(plan)} bản ngay"):
-                store.delete_runs([r["id"] for r in plan])
+            if plan:
+                st.markdown(f"Theo quy tắc, **{len(plan)} bản quét cũ** sẽ bị xoá:")
+                st.markdown("\n".join(f"- {md_escape(run_label(r))}" for r in plan[:50]))
+            if db_st["cleanable_src_runs"]:
+                st.markdown(
+                    f"Có **{db_st['cleanable_src_runs']} bản quét cũ (> {keep_src_d} ngày)** có thể dọn bớt mã HTML thô "
+                    "(vẫn giữ nguyên 100% lịch sử vấn đề, chỉ số trang, báo cáo và so sánh thay đổi)."
+                )
+            if st.button("Dọn lưu trữ & Thu gọn dung lượng DB ngay", type="primary", key="qls-compact-db-btn"):
+                res_cp = store.compact_db(pol, delete_old_runs=True, run_vacuum=True)
                 cached_run.clear()
                 run_counts.clear()
                 cached_decay.clear()
                 cached_phan_tich_cum.clear()
+                st.toast(
+                    f"Đã thu gọn DB: {res_cp['before_mb']:.1f} MB → {res_cp['after_mb']:.1f} MB "
+                    f"(giảm {res_cp['saved_mb']:.1f} MB)"
+                )
                 st.rerun()
     if site == "live":
         tieu_de("Lịch tự động", sub=True, guide="Lịch Windows chạy mỗi sáng: quét website, index URL mới, lấy số liệu "
@@ -3177,7 +3195,7 @@ elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
                 "bộ trang; ngày 3 báo cáo tháng. Đổi giờ ở Cài đặt › Lịch & lưu trữ.")
         auto_panel("auto-qls")
         nguon_dong_cuoi("scan")
-    _db_sz_mb = (store.DB_PATH.stat().st_size / 1e6) if store.DB_PATH.exists() else 0.0
+    _db_sz_mb = (store.DB_PATH.stat().st_size / 1048576) if store.DB_PATH.exists() else 0.0
     st.caption(f"Dữ liệu lưu tại {store.DB_PATH} ({_db_sz_mb:.1f} MB)  \n"
                f"Báo cáo Excel tại {REPORT_DIR}")
 
@@ -3927,6 +3945,41 @@ elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
                     format_func=lambda k_: k_ + ("  (chấm thử)" if k_ not in gan else ""),
                 )
             op_chi_tiet(res_[kws_.index(chon_)], "hs-op-ct")
+
+        st.markdown("---")
+        tieu_de("Cơ hội đặt Internal Link liên quan tới trang này", sub=True, guide=(
+            "Rà soát các đoạn văn nội dung (chưa gắn link) trên toàn website để tìm:\n"
+            "- **Các trang khác nên trỏ link về trang này**: bài viết đang nhắc sẵn từ khoá của trang này nhưng chưa đặt link nội dung trỏ về.\n"
+            "- **Các cụm từ trong trang này có thể trỏ sang trang đích khác**: từ khoá mục tiêu của trang khác đang xuất hiện trong bài này."))
+        _gsc_an_hs = None
+        if last:
+            try:
+                from seo.google_sync import build_data as _bd_hs
+                _cur_hs = preset_range("28 ngày", last)
+                _gsc_an_hs = analyze(_bd_hs(cfg, _cur_hs, None), cfg, crawl_run=run)
+            except Exception:  # noqa: BLE001
+                _gsc_an_hs = None
+        hs_inc_gsc = st.toggle("Bao gồm cả từ khoá thực tế từ Search Console", value=True, key="hs-il-gsc")
+        _ng_hs = ["tu_khoa", "topic_cluster"] + (["gsc"] if hs_inc_gsc else [])
+        _il_in = lk.co_hoi_chen_link(run, cfg=cfg, gsc_an=_gsc_an_hs, nguon_chon=_ng_hs, loc_trang_dich=path, limit=50)["co_hoi"]
+        _il_all_out = lk.co_hoi_chen_link(run, cfg=cfg, gsc_an=_gsc_an_hs, nguon_chon=_ng_hs, limit=300)["co_hoi"]
+        _il_out = [r for r in _il_all_out if r["src_path"] == path][:30]
+        st.markdown(f"**Trang khác đang nhắc từ khoá của `{path}` mà chưa đặt link về ({len(_il_in)})**")
+        if _il_in:
+            show_table(
+                internal_link_opps_table(_il_in),
+                "hs-il-in",
+                column_config={"Trích đoạn câu văn (Ctrl+F trong bài)": st.column_config.TextColumn(width="large")},
+            )
+        else:
+            st.caption("Chưa phát hiện trang nào nhắc từ khoá của trang này mà thiếu link nội dung (hoặc hãy bật thêm công tắc Search Console ở trên).")
+        if _il_out:
+            st.markdown(f"**Cụm từ có sẵn trong bài `{path}` nên gắn link sang trang đích khác ({len(_il_out)})**")
+            show_table(
+                internal_link_opps_table(_il_out),
+                "hs-il-out",
+                column_config={"Trích đoạn câu văn (Ctrl+F trong bài)": st.column_config.TextColumn(width="large")},
+            )
     elif tab == "Nội dung & mã":
         page_detail(rec)
         if rec.get("schema"):
@@ -4012,10 +4065,105 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
     k[3].metric("Link khối phụ", zc.get("phu", 0))
     k[4].metric("Trang", len(lk_rows))
 
-    tab = tab_bar(["Tổng quan", "Bản đồ", "Trang mồ côi", "Trang cụt", "Bảng đầy đủ"], "lk-tab", "lk_tab")
+    tab = tab_bar(["Tổng quan", "Cơ hội chèn link", "Bản đồ", "Trang mồ côi", "Trang cụt", "Bảng đầy đủ"], "lk-tab", "lk_tab")
     strength_col = {"Sức mạnh nội bộ": st.column_config.ProgressColumn("Sức mạnh nội bộ", min_value=0, max_value=100,
                                                                        format="%.0f")}
-    if tab == "Tổng quan":
+    if tab == "Cơ hội chèn link":
+        huong_dan(
+            "**Cơ hội chèn Internal Link tự động theo Từ khoá đích:**\n\n"
+            "- Quét nội dung các đoạn văn của mọi trang cho phép Index (tự động loại trừ *Chính sách*, *Liên hệ*, *Danh mục phân trang* và bỏ qua chữ đã nằm sẵn trong thẻ `<a>`).\n"
+            "- Chỉ ra chính xác: **mở bài nào ra sửa** → **`Ctrl + F` tìm câu văn nào** → **bôi chữ neo nào** → **gắn link về trang đích nào**.\n"
+            "- Mỗi cặp *(Trang đặt link → Trang đích)* được gom thành **1 dòng tốt nhất** để không chèn trùng nhiều link về cùng 1 đích trong một bài viết."
+        )
+        with st.container(key="loc-lk-co-hoi"):
+            il_c1, il_c2 = st.columns([3.2, 1.8], vertical_alignment="bottom")
+            il_sources = il_c1.pills(
+                "Nguồn từ khoá đích",
+                list(lk.NGUON_TU_KHOA_LINK),
+                default=["tu_khoa", "topic_cluster"],
+                selection_mode="multi",
+                format_func=lk.NGUON_TU_KHOA_LINK.get,
+                key="lk-il-src",
+                wrap=True,
+            ) or ["tu_khoa", "topic_cluster"]
+            il_blog_only = il_c2.toggle(
+                "Chỉ lấy Bài blog làm trang đặt link",
+                value=False,
+                key="lk-il-blog-only",
+                help="Bật khi bạn chỉ muốn đi link từ các bài viết Blog trỏ về trang Sản phẩm / Bảng giá / Pillar.",
+            )
+            if la_da_ngon_ngu(cfg, lrun):
+                il_f1, il_f2 = st.columns([1.3, 3.7], vertical_alignment="bottom")
+                il_langs = il_f1.pills("Ngôn ngữ", ["vi", "en"], default=["vi", "en"], selection_mode="multi",
+                                       format_func=str.upper, key="lk-il-lang") or ["vi", "en"]
+            else:
+                il_langs = ["vi", "en"]
+                il_f2 = st
+
+        _gsc_an_lk = None
+        _, _last_lk = data_bounds()
+        if _last_lk and ("gsc" in il_sources or "tu_khoa" in il_sources):
+            try:
+                from seo.google_sync import build_data as _bd_lk
+                _cur_lk = preset_range("28 ngày", _last_lk)
+                _gsc_an_lk = analyze(_bd_lk(cfg, _cur_lk, None), cfg, crawl_run=lrun)
+            except Exception:  # noqa: BLE001
+                _gsc_an_lk = None
+
+        il_res = lk.co_hoi_chen_link(
+            lrun,
+            cfg=cfg,
+            gsc_an=_gsc_an_lk,
+            nguon_chon=il_sources,
+            chi_tu_blog=il_blog_only,
+            limit=500,
+        )
+        all_il_rows = [r for r in il_res["co_hoi"] if r["lang"] in il_langs]
+        dst_avail = sorted({r["dst_path"] for r in all_il_rows})
+        pick_dst_il = chon_url_co_loc(
+            "Lọc theo Trang đích cần đẩy sức mạnh (tuỳ chọn)",
+            dst_avail,
+            "lk-il-dst",
+            allow_empty=True,
+            empty_label=f"— tất cả trang đích ({len(dst_avail)} URL) —",
+            container=il_f2,
+        ) if dst_avail else ""
+        shown_il = [r for r in all_il_rows if (not pick_dst_il or r["dst_path"] == pick_dst_il)]
+
+        if not il_res["co_noi_dung_day_du"]:
+            st.info("Bản quét đang chọn là bản cũ đã được thu gọn mã nguồn HTML thô – hãy chọn bản quét mới nhất (trong 10 ngày gần đây) để dò toàn văn chính xác nhất.")
+        if not il_res["so_tu_khoa_quet"]:
+            st.info(
+                "Chưa có cặp *(Từ khoá → Trang đích)* nào ở nguồn đang chọn. "
+                "Hãy bấm chọn thêm nút **Từ khoá thực tế (GSC)** ở thanh nguồn phía trên (hoặc thêm bộ từ khoá trong mục **Từ khoá** / **Theo dõi URL**)."
+            )
+        else:
+            st.caption(
+                f"Đã quét **{il_res['so_tu_khoa_quet']}** cặp *(Từ khoá → Trang đích)* trên bản quét #{lrun['id']} · "
+                f"Tìm thấy **{len(shown_il)}** cơ hội chèn link nội dung mới."
+            )
+            df_il = internal_link_opps_table(shown_il)
+            show_table(
+                df_il,
+                "lk-il-table",
+                empty="Không còn cơ hội chèn link nào khớp bộ lọc (các bài viết liên quan đã đặt đủ link nội dung).",
+                column_config={
+                    "Sức mạnh trang đặt": st.column_config.ProgressColumn("Sức mạnh trang đặt", min_value=0, max_value=100, format="%.0f"),
+                    "Trích đoạn câu văn (Ctrl+F trong bài)": st.column_config.TextColumn(width="large"),
+                },
+            )
+            if not df_il.empty:
+                buf_il = io.BytesIO()
+                with pd.ExcelWriter(buf_il, engine="openpyxl") as xw_il:
+                    df_il.to_excel(xw_il, sheet_name="Co_Hoi_Internal_Link", index=False)
+                st.download_button(
+                    f"Tải danh sách {len(df_il)} cơ hội chèn link (.xlsx)",
+                    buf_il.getvalue(),
+                    file_name=f"co-hoi-internal-link-{datetime.now():%Y-%m-%d}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="lk-il-dl-xlsx",
+                )
+    elif tab == "Tổng quan":
         huong_dan("**Sức mạnh nội bộ** (0–100, trang mạnh nhất = 100) cho biết trang nhận được bao nhiêu \"sức mạnh\" qua "
                     "link nội bộ – kiểu PageRank: link trong nội dung tính nặng nhất, khối phụ vừa, menu nhẹ. Trang quan trọng "
                     "để bán hàng nên nằm nhóm đầu.")
@@ -5144,25 +5292,67 @@ elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
                 column_config={"URL được trích dẫn": st.column_config.TextColumn(width="large")},
             )
 
+        zc_list = ai_res.get("nghi_zero_click") or []
         tieu_de(
-            f"Truy vấn câu hỏi / hội thoại tiềm năng cho AI Overviews & AI Search ({len(ai_res['truy_van_hoi_thoai'])})",
+            f"Từ khoá Top 1–5 nghi bị AI Overviews / Zero-click hút nhấp ({len(zc_list)})",
             sub=True,
-            tom_tat="Các truy vấn dạng câu hỏi hoặc cụm dài (≥ 6 từ) từ Search Console dễ kích hoạt câu trả lời AI tổng hợp – ưu tiên viết đoạn trả lời trực tiếp 40–60 chữ đầu bài cho các URL này.",
+            tom_tat="Các từ khoá phi thương hiệu giữ vững thứ hạng Top 1–5 (hiển thị không giảm) nhưng CTR sụt mạnh ≥ 35% hoặc thấp bất thường – dấu hiệu hộp AI Overviews / Featured Snippet chiếm câu trả lời trực tiếp trên SERP.",
+        )
+        if zc_list:
+            show_table(
+                ai_zero_click_table(ai_res, has_prev=has_prev_cmp),
+                "g-ai-zero-click",
+                column_config={
+                    "Dấu hiệu nhận diện": st.column_config.TextColumn(width="medium"),
+                    "Việc nên làm": st.column_config.TextColumn(width="large"),
+                },
+            )
+        else:
+            st.success("Không phát hiện từ khoá Top 1–5 nào bị sụt giảm CTR bất thường do Zero-click / AI Overviews trong kỳ này.")
+
+        sn_list = ai_res.get("co_hoi_doan_trich") or []
+        tieu_de(
+            f"Cơ hội tối ưu chiếm Đoạn trích (Featured Snippet & AI Overviews — Top 1–10) ({len(sn_list)})",
+            sub=True,
+            tom_tat="Đối chiếu trực tiếp các truy vấn câu hỏi / hướng dẫn / so sánh đang ở Top 1–10 với cấu trúc HTML thật của trang đích (Mở bài 40–60 chữ · H2 khớp câu hỏi · Danh sách ul/ol · Bảng table).",
+        )
+        if sn_list:
+            show_table(
+                ai_snippet_opps_table(ai_res),
+                "g-ai-snippet-opps",
+                column_config={
+                    "Truy vấn câu hỏi / so sánh": st.column_config.TextColumn(width="medium"),
+                    "Hiện trạng HTML trang đích": st.column_config.TextColumn(width="medium"),
+                    "Việc cần sửa trên bài để chiếm đoạn trích": st.column_config.TextColumn(width="large"),
+                },
+            )
+        else:
+            st.caption("Chưa có truy vấn câu hỏi / so sánh nào ở Top 1–10 đủ lượt hiển thị trong kỳ này.")
+
+        tieu_de(
+            f"Toàn bộ truy vấn câu hỏi / hội thoại tiềm năng cho AI Search ({len(ai_res['truy_van_hoi_thoai'])})",
+            sub=True,
+            tom_tat="Tất cả các truy vấn dạng câu hỏi hoặc cụm dài từ Search Console (kể cả ngoài Top 10) dễ kích hoạt câu trả lời AI tổng hợp.",
         )
         if ai_res["truy_van_hoi_thoai"]:
             df_conv = pd.DataFrame([{
                 "Truy vấn câu hỏi / hội thoại (GSC)": r["tu_khoa"],
                 "URL đang xếp hạng": r["trang"] or "–",
                 "Trích dẫn AI (GA4)": "🟢 Đã có khách từ AI" if r["da_co_ai"] else "⚪ Chưa có nhấp AI",
+                "Điểm HTML (/4)": r.get("diem_cau_truc"),
                 "Lượt nhấp (GSC)": r["clicks"],
                 "Lượt hiển thị (GSC)": r["impressions"],
                 "CTR %": round(r["ctr"] * 100, 1),
                 "Vị trí TB": round(r["position"], 1) if r.get("position") else None,
+                "Gợi ý cấu trúc bài": r.get("goi_y_toi_uu") or "",
             } for r in ai_res["truy_van_hoi_thoai"]])
             show_table(
                 df_conv,
                 "g-ai-conv-queries",
-                column_config={"Truy vấn câu hỏi / hội thoại (GSC)": st.column_config.TextColumn(width="large")},
+                column_config={
+                    "Truy vấn câu hỏi / hội thoại (GSC)": st.column_config.TextColumn(width="medium"),
+                    "Gợi ý cấu trúc bài": st.column_config.TextColumn(width="large"),
+                },
             )
         else:
             st.caption("Chưa có truy vấn dạng câu hỏi dài nào trong kỳ đang chọn.")
@@ -8381,17 +8571,43 @@ else:
             )
 
         with st.container(border=True, key="card-cd-luu-tru"):
-            st.markdown("#### 3. Lưu trữ bản quét cũ của dự án này")
+            st.markdown("#### 3. Lưu trữ bản quét cũ & Tự động thu gọn dung lượng cơ sở dữ liệu")
             lt = cfg.get("luu_tru") or {}
             SAU = {"tuan": "Mỗi tuần giữ 1 bản", "thang": "Mỗi tháng giữ 1 bản", "tat_ca": "Không xoá bản nào"}
-            r1, r2 = st.columns(2)
+            r1, r2, r3 = st.columns([1.2, 1.5, 1.5])
             giu = r1.number_input("Giữ mọi bản trong (ngày)", 7, 365, int(lt.get("giu_moi_ban_ngay", 30)), key=f"cd-lt-n-{cd_ver}")
             sau = r2.selectbox("Cũ hơn thì", list(SAU), format_func=SAU.get,
                                index=list(SAU).index(lt.get("sau_do", "tuan")) if lt.get("sau_do") in SAU else 0,
                                key=f"cd-lt-s-{cd_ver}")
-            n_xoa = len(store.prune_plan({"giu_moi_ban_ngay": int(giu), "sau_do": sau}))
-            st.caption(f"Theo quy tắc đang chọn, lần dọn tới sẽ xoá **{n_xoa}** bản quét" +
-                       (" (xem trước ở Quét & lịch sử › Dọn theo quy tắc lưu trữ)." if n_xoa else "."))
+            giu_src = r3.number_input(
+                "Giữ mã HTML & văn bản thô (ngày)",
+                3, 180, int(lt.get("giu_ma_nguon_ngay", 10) or 10),
+                key=f"cd-lt-src-{cd_ver}",
+                help="Mã HTML & văn bản thô (page_sources) chiếm ~80% dung lượng DB. Giữ trong 10 ngày gần nhất (+ bản có ghi chú & 2 bản mới nhất) là dư dả cho Tìm mã nguồn & Cơ hội chèn link, trong khi lịch sử vấn đề / chỉ số / báo cáo vẫn giữ nguyên vĩnh viễn.",
+            )
+            pol_preview = {"giu_moi_ban_ngay": int(giu), "sau_do": sau, "giu_ma_nguon_ngay": int(giu_src)}
+            n_xoa = len(store.prune_plan(pol_preview))
+            db_st_cd = store.db_storage_stats(pol_preview)
+            lt_c1, lt_c2 = st.columns([3.0, 1.4], vertical_alignment="center")
+            lt_c1.caption(
+                f"Dung lượng `seo.db` hiện tại: **{db_st_cd['total_mb']:.1f} MB** (mã nguồn thô: {db_st_cd['src_mb']:.1f} MB / {db_st_cd['src_runs']} bản) · "
+                f"Lần dọn tới sẽ xoá **{n_xoa}** bản cũ, dọn HTML thô của **{db_st_cd['cleanable_src_runs']}** bản (> {int(giu_src)} ngày) "
+                f"và giải phóng **~{db_st_cd['estimated_save_mb']:.1f} MB**."
+            )
+            if lt_c2.button(
+                f"Thu gọn dung lượng DB ngay (~{db_st_cd['estimated_save_mb']:.1f} MB)",
+                width="stretch",
+                disabled=(n_xoa == 0 and db_st_cd["estimated_save_mb"] < 0.3),
+                key=f"cd-btn-compact-db-{cd_ver}",
+            ):
+                res_cp_cd = store.compact_db(pol_preview, delete_old_runs=True, run_vacuum=True)
+                cached_run.clear()
+                run_counts.clear()
+                st.toast(
+                    f"Đã thu gọn DB: {res_cp_cd['before_mb']:.1f} MB → {res_cp_cd['after_mb']:.1f} MB "
+                    f"(giảm {res_cp_cd['saved_mb']:.1f} MB)"
+                )
+                st.rerun()
 
         b_l1, b_l2 = st.columns([1.8, 1.6])
         if b_l1.button("Lưu lịch chạy & quy tắc lưu trữ", type="primary", width="stretch", key="cd-save-5"):
@@ -8426,6 +8642,7 @@ else:
             ch_lt = {
                 ("luu_tru", "giu_moi_ban_ngay"): (lt.get("giu_moi_ban_ngay"), int(giu)),
                 ("luu_tru", "sau_do"): (lt.get("sau_do"), sau),
+                ("luu_tru", "giu_ma_nguon_ngay"): (lt.get("giu_ma_nguon_ngay", 10), int(giu_src)),
                 ("lich_tu_dong",): (raw_lich_old, lich_to_save),
             }
             if sel_che_do == "tuy_chinh":

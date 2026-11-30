@@ -67,10 +67,208 @@ _AI_PLATFORM_RULES = [
 
 _CONVERSATIONAL_RX = re.compile(
     r"(\b(cách|hướng dẫn|là gì|như thế nào|thế nào|tại sao|vì sao|khi nào|bao nhiêu|nên dùng|tốt nhất|so sánh|"
-    r"khác nhau|quy trình|kinh nghiệm|mẹo|lưu ý|có nên|ở đâu|"
-    r"how|what|why|when|where|which|who|best|vs|versus|compare|comparison|guide|tutorial|step by step|difference)\b|\?)",
+    r"khác nhau|quy trình|kinh nghiệm|mẹo|lưu ý|có nên|ở đâu|bảng giá|chi phí|"
+    r"how|what|why|when|where|which|who|best|vs|versus|compare|comparison|guide|tutorial|step by step|difference|pricing|cost)\b|\?)",
     re.I,
 )
+
+_TABLE_QUERY_RX = re.compile(
+    r"\b(so sánh|khác nhau|bảng giá|chi phí|tốt nhất|vs|versus|compare|comparison|pricing|cost|best|difference)\b",
+    re.I,
+)
+_LIST_QUERY_RX = re.compile(
+    r"\b(cách|hướng dẫn|quy trình|các bước|kinh nghiệm|mẹo|lưu ý|how|guide|tutorial|steps|step by step|tips)\b",
+    re.I,
+)
+_CTR_TOP_BENCHMARK = {1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05}
+_STOP_KW_TOKENS = {
+    "và", "của", "cho", "các", "với", "một", "những", "là", "gì", "có", "được", "trong", "khi", "này",
+    "để", "từ", "theo", "bằng", "như", "thế", "nào", "cách", "hướng", "dẫn", "tại", "sao", "vì", "nên",
+    "so", "sánh", "tốt", "nhất", "khác", "nhau", "bao", "nhiêu",
+    "the", "and", "for", "with", "how", "what", "why", "when", "where", "which", "who", "best", "guide", "to", "in", "of",
+    "compare", "comparison", "versus",
+}
+
+
+def phat_hien_nghi_zero_click(keywords: list[dict], min_imp: int = 20, has_compare: bool = True) -> list[dict]:
+    """Phát hiện các từ khoá phi thương hiệu đứng vững Top 1–5 nhưng sụt CTR mạnh ≥ 35% (hoặc Top 1–3 hiển thị lớn mà CTR cực thấp),
+    dấu hiệu điển hình khi Google bật hộp AI Overviews / Featured Snippet chiếm nhấp trực tiếp trên trang kết quả."""
+    out = []
+    min_i = max(int(min_imp or 20), 10)
+    for k in keywords or []:
+        q = (k.get("tu_khoa") or "").strip()
+        if not q or k.get("thuong_hieu"):
+            continue
+        pos_cur = k.get("vi_tri_trang") or k.get("position")
+        imp_cur = int(k.get("impressions") or 0)
+        clk_cur = int(k.get("clicks") or 0)
+        if not pos_cur or pos_cur > 5.5 or imp_cur < min_i:
+            continue
+        ctr_cur = clk_cur / imp_cur if imp_cur else 0.0
+        imp_prev = int(k.get("impressions_truoc") or 0)
+        clk_prev = int(k.get("clicks_truoc") or 0)
+        pos_prev = k.get("position_truoc")
+        ctr_prev = (clk_prev / imp_prev) if imp_prev > 0 else None
+
+        loai_tin_hieu = ""
+        ly_do = ""
+        chenh_ctr_pct = None
+        mat_nhap_uoc_tinh = 0
+
+        if (
+            has_compare
+            and imp_prev >= min_i
+            and pos_prev
+            and pos_prev <= 6.5
+            and (pos_cur - pos_prev) <= 1.0
+            and imp_cur >= imp_prev * 0.8
+            and ctr_prev is not None
+            and ctr_prev >= 0.04
+            and ctr_cur <= ctr_prev * 0.65
+            and (ctr_prev - ctr_cur) >= 0.03
+        ):
+            loai_tin_hieu = "sut_ctr_giu_hang"
+            chenh_ctr_pct = (ctr_cur - ctr_prev) / ctr_prev * 100.0
+            mat_nhap_uoc_tinh = max(1, int(round(imp_cur * (ctr_prev - ctr_cur))))
+            ly_do = (
+                f"Giữ Top {pos_cur:.1f} (kỳ trước {pos_prev:.1f}, hiển thị {imp_prev:,} → {imp_cur:,}) "
+                f"nhưng CTR sụt {chenh_ctr_pct:.0f}% ({ctr_prev * 100:.1f}% → {ctr_cur * 100:.1f}%)"
+            )
+        elif pos_cur <= 3.5 and imp_cur >= max(min_i * 2, 40):
+            exp_ctr = _CTR_TOP_BENCHMARK.get(min(max(round(pos_cur), 1), 5), 0.10)
+            if ctr_cur < exp_ctr * 0.25:
+                loai_tin_hieu = "ctr_rat_thap_top3"
+                mat_nhap_uoc_tinh = max(1, int(round(imp_cur * (exp_ctr * 0.5 - ctr_cur))))
+                ly_do = (
+                    f"Đứng Top {pos_cur:.1f} với {imp_cur:,} hiển thị nhưng CTR chỉ {ctr_cur * 100:.1f}% "
+                    f"(thấp hơn nhiều mức ~{exp_ctr * 100:.0f}% thường gặp ở Top 1–3)"
+                )
+
+        if loai_tin_hieu:
+            out.append({
+                "tu_khoa": q,
+                "trang": k.get("trang_chinh") or "",
+                "loai_tin_hieu": loai_tin_hieu,
+                "position": pos_cur,
+                "position_truoc": pos_prev if has_compare else None,
+                "impressions": imp_cur,
+                "impressions_truoc": imp_prev if has_compare else None,
+                "clicks": clk_cur,
+                "clicks_truoc": clk_prev if has_compare else None,
+                "ctr": ctr_cur,
+                "ctr_truoc": ctr_prev if has_compare else None,
+                "chenh_ctr_pct": chenh_ctr_pct,
+                "mat_nhap_uoc_tinh": mat_nhap_uoc_tinh,
+                "dau_hieu": ly_do,
+                "hanh_dong": (
+                    "Kiểm tra từ khoá trên Google xem hộp AI Overviews / Featured Snippet đang trích trang nào; "
+                    "bổ sung câu trả lời cô đọng 45–60 chữ + điểm khác biệt / số liệu độc quyền để kéo người đọc bấm vào bài (giữ nguyên Title SEO)."
+                ),
+            })
+
+    out.sort(key=lambda r: (0 if r["loai_tin_hieu"] == "sut_ctr_giu_hang" else 1, -r["mat_nhap_uoc_tinh"], -r["impressions"]))
+    return out
+
+
+def _trich_cau_truc_trang(rec: dict | None, src_item: dict | None = None) -> dict:
+    """Đọc các chỉ số cấu trúc phục vụ Featured Snippet / AI Overviews từ `rec` (hoặc fallback bóc từ `page_sources.html`)."""
+    if not rec:
+        return {"da_quet": False, "mo_bai_tu": 0, "h2_count": 0, "h2_texts": [], "list_count": 0, "table_count": 0}
+    mo_bai_tu = len((rec.get("mo_bai") or "").split())
+    h2_count = int(rec.get("h2_count") or 0)
+    h2_texts = rec.get("h2_texts")
+    list_count = rec.get("list_count")
+    table_count = rec.get("table_count")
+    if h2_texts is None or list_count is None or table_count is None:
+        html_raw = (src_item or {}).get("html") or rec.get("_html") or ""
+        if html_raw:
+            try:
+                from bs4 import BeautifulSoup
+
+                soup = BeautifulSoup(html_raw, "lxml")
+                body = soup.body or soup
+                main = soup.find("main") or soup.find("article") or body
+                if h2_texts is None:
+                    h2_texts = []
+                    for h_el in main.find_all(["h2", "h3"]):
+                        if h_el.find_parent(["nav", "aside", "header", "footer"]):
+                            continue
+                        ht = re.sub(r"\s+", " ", h_el.get_text(" ", strip=True)).strip()
+                        if ht and ht not in h2_texts and len(h2_texts) < 15:
+                            h2_texts.append(ht[:140])
+                if list_count is None:
+                    list_count = sum(1 for ul in main.find_all(["ul", "ol"]) if not ul.find_parent(["nav", "aside", "header", "footer"]))
+                if table_count is None:
+                    table_count = sum(1 for tb in main.find_all("table") if not tb.find_parent(["nav", "aside", "header", "footer"]))
+            except Exception:  # noqa: BLE001
+                pass
+    return {
+        "da_quet": True,
+        "mo_bai_tu": mo_bai_tu,
+        "h2_count": h2_count,
+        "h2_texts": list(h2_texts or []),
+        "list_count": int(list_count or 0),
+        "table_count": int(table_count or 0),
+    }
+
+
+def cham_do_san_sang_doan_trich(query: str, struct_info: dict) -> dict:
+    """Chấm điểm (0–4) độ sẵn sàng chiếm Featured Snippet / AI Overviews của trang đích đối với `query`."""
+    if not struct_info.get("da_quet"):
+        return {
+            "diem": None,
+            "nhan_diem": "Chưa quét HTML",
+            "chi_tiet_cau_truc": "Chưa có dữ liệu HTML của URL này trong bản quét",
+            "goi_y": "Quét lại URL này để kiểm tra cấu trúc mở bài, H2, danh sách & bảng",
+        }
+    q_tokens = [w for w in re.findall(r"\w+", (query or "").lower()) if len(w) > 2 and w not in _STOP_KW_TOKENS]
+    h2_all_lower = " | ".join(struct_info.get("h2_texts") or []).lower()
+
+    co_mo_bai = struct_info["mo_bai_tu"] >= 35
+    if struct_info.get("h2_texts"):
+        matched_toks = sum(1 for w in q_tokens if w in h2_all_lower)
+        need_toks = max(1, min(3, (len(q_tokens) + 1) // 2)) if q_tokens else 1
+        co_h2_khop = ("?" in h2_all_lower) or (matched_toks >= need_toks)
+    else:
+        co_h2_khop = struct_info["h2_count"] >= 2
+
+    co_list = struct_info["list_count"] >= 1
+    need_table = bool(_TABLE_QUERY_RX.search(query or ""))
+    need_list = bool(_LIST_QUERY_RX.search(query or ""))
+    co_table_or_deep = (struct_info["table_count"] >= 1) if need_table else (
+        struct_info["table_count"] >= 1 or struct_info["h2_count"] >= 3
+    )
+
+    diem = int(co_mo_bai) + int(co_h2_khop) + int(co_list) + int(co_table_or_deep)
+    parts_ct = [
+        f"{'✅' if co_mo_bai else '🔴'} Mở bài ({struct_info['mo_bai_tu']} từ)",
+        f"{'✅' if co_h2_khop else '🟡'} H2 khớp ý hỏi ({struct_info['h2_count']} H2)",
+        f"{'✅' if co_list else '🟡'} Danh sách ({struct_info['list_count']} ul/ol)",
+        f"{'✅' if struct_info['table_count'] >= 1 else ('🔴' if need_table else '⚪')} Bảng ({struct_info['table_count']} table)",
+    ]
+    tips = []
+    if not co_mo_bai:
+        tips.append("viết đoạn mở đầu 45–60 chữ trả lời trực tiếp câu hỏi")
+    if not co_h2_khop:
+        tips.append("đặt 1 thẻ H2/H3 sát câu hỏi truy vấn kèm câu trả lời gọn ngay bên dưới")
+    if not co_list:
+        tips.append("thêm danh sách các bước / ý chính (`<ul>`/`<ol>`)" if need_list else "gom ý chính thành danh sách gạch đầu dòng (`<ul>`)")
+    if need_table and struct_info["table_count"] == 0:
+        tips.append("bổ sung bảng `<table>` so sánh / bảng tóm tắt thông số")
+    elif not co_table_or_deep and not tips:
+        tips.append("chia rõ các mục H2 hoặc thêm bảng tóm tắt nhanh")
+
+    goi_y = (
+        "Nên bổ sung: " + "; ".join(tips) + " (giữ nguyên Title SEO)."
+        if tips
+        else "✅ Cấu trúc HTML đã rất tốt (4/4) để Google & AI cắt đoạn trích – kiểm tra thực tế và lưu vào Sổ trích dẫn."
+    )
+    return {
+        "diem": diem,
+        "nhan_diem": f"{diem}/4",
+        "chi_tiet_cau_truc": " · ".join(parts_ct),
+        "goi_y": goi_y,
+    }
 
 
 def _con():
@@ -335,31 +533,80 @@ def phan_tich_ai_tao_sinh(data: dict, an: dict, cfg: dict = None, crawl_run: dic
         "events": tot_ev,
     }
 
-    # 4. Truy vấn câu hỏi / hội thoại trên GSC dễ kích hoạt Google AI Overviews & AI Search
+    # 4. Chẩn đoán gián tiếp Google AI Overviews / Featured Snippet:
+    #    (a) Từ khoá Top 1–5 giữ hạng nhưng sụt CTR mạnh nghi bị AI Overviews / Zero-click chiếm nhấp
+    #    (b) Cơ hội tối ưu chiếm Đoạn trích nổi bật (Featured Snippet & AI Overviews) trên Top 1–10 (đối chiếu HTML trang đích)
+    min_imp_cfg = int((((cfg or {}).get("google") or {}).get("luot_hien_thi_toi_thieu", 20)) or 20)
+    nghi_zc = phat_hien_nghi_zero_click(an.get("keywords") or [], min_imp=min_imp_cfg, has_compare=has_compare)
+
+    crawl_sources = {}
+    if crawl_run and crawl_run.get("id"):
+        need_src_fallback = any(
+            "h2_texts" not in r or "list_count" not in r or "table_count" not in r
+            for r in (crawl_run.get("pages") or {}).values()
+            if r.get("status") == 200
+        )
+        if need_src_fallback:
+            try:
+                crawl_sources = store.get_page_sources(crawl_run["id"])
+            except Exception:  # noqa: BLE001
+                crawl_sources = {}
+
+    struct_cache = {}
+
+    def _get_struct(p_path: str) -> dict:
+        if p_path in struct_cache:
+            return struct_cache[p_path]
+        rec_p = page_recs.get(p_path)
+        u_full = rec_p.get("url") if rec_p else ""
+        st_info = _trich_cau_truc_trang(rec_p, crawl_sources.get(u_full))
+        struct_cache[p_path] = st_info
+        return st_info
+
     cited_set = set(real_cited_urls)
     conv_rows = []
+    snippet_opps = []
     for k in (an.get("keywords") or []):
         q = (k.get("tu_khoa") or "").strip()
         if not q or k.get("thuong_hieu"):
             continue
         w_cnt = len(q.split())
-        if w_cnt >= 6 or _CONVERSATIONAL_RX.search(q):
-            p_target = k.get("trang_chinh") or ""
-            conv_rows.append({
-                "tu_khoa": q,
-                "trang": p_target,
-                "clicks": k.get("clicks", 0),
-                "impressions": k.get("impressions", 0),
-                "ctr": k.get("ctr", 0.0),
-                "position": k.get("vi_tri_trang") or k.get("position"),
-                "da_co_ai": p_target in cited_set,
-            })
+        pos_k = k.get("vi_tri_trang") or k.get("position")
+        imp_k = int(k.get("impressions") or 0)
+        is_conv = (w_cnt >= 5) or bool(_CONVERSATIONAL_RX.search(q))
+        if not is_conv:
+            continue
+        p_target = k.get("trang_chinh") or ""
+        st_inf = _get_struct(p_target) if p_target else {"da_quet": False}
+        cham_sn = cham_do_san_sang_doan_trich(q, st_inf)
+        row_item = {
+            "tu_khoa": q,
+            "trang": p_target,
+            "clicks": int(k.get("clicks", 0) or 0),
+            "impressions": imp_k,
+            "ctr": float(k.get("ctr", 0.0) or 0.0),
+            "position": pos_k,
+            "da_co_ai": p_target in cited_set,
+            "diem_cau_truc": cham_sn["diem"],
+            "nhan_cau_truc": cham_sn["nhan_diem"],
+            "chi_tiet_cau_truc": cham_sn["chi_tiet_cau_truc"],
+            "goi_y_toi_uu": cham_sn["goi_y"],
+        }
+        conv_rows.append(row_item)
+        if pos_k and pos_k <= 10.5 and imp_k >= max(5, min_imp_cfg // 2):
+            snippet_opps.append(row_item)
+
     conv_rows.sort(key=lambda x: (-int(x["da_co_ai"]), -(x["impressions"] or 0)))
+    snippet_opps.sort(key=lambda x: (x["diem_cau_truc"] if x["diem_cau_truc"] is not None else 9, -(x["impressions"] or 0)))
+    tong_ai["so_nghi_zero_click"] = len(nghi_zc)
+    tong_ai["so_co_hoi_doan_trich"] = len(snippet_opps)
 
     return {
         "tong": tong_ai,
         "url_trich_dan": url_rows,
         "nen_tang": plat_rows,
+        "nghi_zero_click": nghi_zc[:100],
+        "co_hoi_doan_trich": snippet_opps[:100],
         "truy_van_hoi_thoai": conv_rows[:100],
         "ai_ngay": ga_cur.get("ai_ngay") or [],
         "co_mo_rong": bool(ga_cur.get("co_mo_rong")),

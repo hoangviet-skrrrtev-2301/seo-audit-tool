@@ -367,6 +367,28 @@ def analyze(data, cfg, crawl_run=None):
                   "(giữ nguyên title SEO). Kiểm tra trang có hiện đúng ảnh og và breadcrumb.")
     ctr_rows.sort(key=lambda r: -r["impressions"])
 
+    # Dấu hiệu bị AI Overviews / Zero-click hút nhấp: từ khoá phi thương hiệu giữ vững Top 1–5 nhưng CTR sụt mạnh ≥ 35%
+    from .ai_tao_sinh import phat_hien_nghi_zero_click
+
+    zc_all = phat_hien_nghi_zero_click(keywords, min_imp=min_imp, has_compare=tong["co_ky_truoc"])
+    zc_drops = [r for r in zc_all if r["loai_tin_hieu"] == "sut_ctr_giu_hang"]
+    zc_by_page = defaultdict(list)
+    for r in zc_drops:
+        zc_by_page[r["trang"] or "(chưa rõ trang)"].append(r)
+    for p_zc, r_list in sorted(zc_by_page.items(), key=lambda kv: -sum(x["mat_nhap_uoc_tinh"] for x in kv[1])):
+        lost_sum = sum(x["mat_nhap_uoc_tinh"] for x in r_list)
+        muc_zc = CANH_BAO if (p_zc in main_pages and lost_sum >= 10) else THONG_TIN
+        add(
+            p_zc,
+            muc_zc,
+            "AI & CTR",
+            "gsc-nghi-ai-zero-click",
+            f"{len(r_list)} từ khoá giữ Top 1–5 nhưng CTR sụt mạnh ≥ 35% (nghi do AI Overviews / Đoạn trích chiếm nhấp)",
+            "\n".join(f"• \"{x['tu_khoa']}\" – {x['dau_hieu']}" for x in r_list[:8])
+            + "\nViệc nên làm: xem tab AI tạo sinh để kiểm tra cấu trúc đoạn trích; bổ sung câu trả lời cô đọng 45–60 chữ "
+              "kèm số liệu / bảng so sánh độc quyền để kéo người đọc bấm vào bài (giữ nguyên Title SEO).",
+        )
+
     # Tranh từ khoá: ≥ 2 trang cùng ngôn ngữ (và không phải cặp hreflang đa vùng như en-us ↔ en-au) cùng nhận nhiều lượt hiển thị
     hl_alts = defaultdict(set)
     if crawl_run and isinstance(crawl_run.get("pages"), dict):

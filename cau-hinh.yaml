@@ -108,6 +108,7 @@ google:
 luu_tru:
   giu_moi_ban_ngay: 30
   sau_do: tuan
+  giu_ma_nguon_ngay: 10   # chỉ giữ mã HTML & văn bản thô trong 10 ngày gần nhất (+ bản có ghi chú & 2 bản mới nhất) để nhẹ DB
 
 # ---------- Lịch quét tự động & Tạo/Gửi báo cáo định kỳ riêng của dự án ----------
 # che_do: mac_dinh (chạy đầy đủ hằng ngày) · tuy_chinh (tuỳ biến tần suất & hạng mục) · tat (chỉ chạy thủ công khi bấm tay)
