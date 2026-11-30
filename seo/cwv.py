@@ -157,7 +157,7 @@ def _field(exp):
 
 
 # ---------------------------------------------------------------- hai nguồn đo
-def measure_pagespeed(url, strategy, key, timeout=120):
+def measure_pagespeed(url, strategy, key, timeout=(15, 90)):
     params = {"url": url, "strategy": strategy, "category": "performance", "locale": "vi", "key": key}
     r = requests.get(PSI_URL, params=params, timeout=timeout)
     data = r.json()

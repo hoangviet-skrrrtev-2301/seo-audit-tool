@@ -1171,6 +1171,57 @@ finally:
     store.DB_PATH = _old_db_ai
     shutil.rmtree(_tmp_ai, ignore_errors=True)
 
+# ============================================================== Kiểm thử tạo sớm Báo cáo trước bước CWV & chạy tiếp lịch bị ngắt giữa chừng
+print("\n=== Tạo sớm Báo cáo trước bước CWV & chạy tiếp lịch tự động khi bị ngắt ===")
+from unittest.mock import patch as _patch_td  # noqa: E402
+from seo import tu_dong as _td_early  # noqa: E402
+
+_st_half = {
+    "tuan": "2026-W48", "thang": "2026-10", "cwv_thang": "2026-11",
+    "quet_ngay": "2026-11-30", "quet_tuan": "2026-W49", "quet_thang": "2026-11",
+    "google_tuan": "2026-W49", "index_tuan": "2026-W49", "cwv_tuan": "2026-W48",
+}
+_due_half = _td_early.due_jobs(date(2026, 11, 30), _st_half, cfg=cfg)
+expect(
+    _due_half == ["url_moi", "dong_bo", "cwv"],
+    "lịch mặc định bị ngắt lúc đang đo CWV: chạy lại trong ngày không quét lại site / không gọi lại GSC & URL Inspection đã xong",
+)
+
+_tmp_td_dir = Path(tempfile.mkdtemp(prefix="seo-td-early-"))
+_old_td_state, _old_td_log = _td_early.STATE, _td_early.LOG
+try:
+    _td_early.STATE = _tmp_td_dir / "tu-dong.json"
+    _td_early.LOG = _tmp_td_dir / "tu-dong.jsonl"
+    _order_events = []
+
+    def _fake_sync(_c):
+        _order_events.append("dong_bo")
+        return {}
+
+    def _fake_bc_cap_nhat(*a, **kw):
+        _order_events.append("bao_cao")
+        return ["ngày 30/11", "tuần 23/11"]
+
+    def _fake_cwv_boom(*a, **kw):
+        _order_events.append("cwv_start")
+        raise RuntimeError("Giả lập tiến trình bị ngắt lúc đo CWV")
+
+    _cfg_no_notify = copy.deepcopy(cfg)
+    _cfg_no_notify["lich_tu_dong"] = {"che_do": "mac_dinh", "gui_thong_bao": False}
+    with _patch_td("seo.google_sync.sync", side_effect=_fake_sync), \
+         _patch_td("seo.bao_cao.cap_nhat", side_effect=_fake_bc_cap_nhat), \
+         _patch_td("seo.tu_dong.measure_cwv", side_effect=_fake_cwv_boom), \
+         _patch_td("seo.store.prune_plan", return_value=[]):
+        _td_early.run(jobs=["dong_bo", "cwv"], today=date(2026, 11, 30), log=lambda *a: None, cfg=_cfg_no_notify)
+
+    expect(
+        _order_events[:3] == ["dong_bo", "bao_cao", "cwv_start"] and _order_events.count("bao_cao") == 2,
+        "tu_dong.run tạo Báo cáo Ngày/Tuần/Tháng ngay sau bước đồng bộ (trước khi đo CWV) và cập nhật lại cuối phiên",
+    )
+finally:
+    _td_early.STATE, _td_early.LOG = _old_td_state, _old_td_log
+    shutil.rmtree(_tmp_td_dir, ignore_errors=True)
+
 
 import subprocess  # noqa: E402
 

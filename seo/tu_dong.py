@@ -264,9 +264,17 @@ def due_jobs(today=None, state=None, cfg=None):
 
     week = "%d-W%02d" % today.isocalendar()[:2]
     if lich["che_do"] == "mac_dinh":
-        jobs = ["quet", "url_moi", "dong_bo"]
+        jobs = []
+        if state.get("quet_ngay") != str(today):
+            jobs.append("quet")
+        jobs += ["url_moi", "dong_bo"]
         if state.get("tuan") != week:
-            jobs += ["google", "index", "cwv"]
+            if state.get("google_tuan") != week:
+                jobs.append("google")
+            if state.get("index_tuan") != week:
+                jobs.append("index")
+            if state.get("cwv_tuan") != week:
+                jobs.append("cwv")
         if today.day >= 3 and state.get("thang") != _prev_month(today):
             jobs.append("thang")
         if (cfg.get("cwv") or {}).get("do_toan_bo_hang_thang", True) and state.get("cwv_thang") != today.strftime("%Y-%m"):
@@ -278,7 +286,7 @@ def due_jobs(today=None, state=None, cfg=None):
     ts = lich["tan_suat_quet"]
     should_quet = False
     if ts == "hang_ngay":
-        should_quet = True
+        should_quet = state.get("quet_ngay") != str(today)
     elif ts == "hang_tuan":
         target_wd = lich["thu_quet"][0] if lich["thu_quet"] else 0
         if today.weekday() >= target_wd and state.get("quet_tuan") != week:
@@ -345,6 +353,10 @@ def run(jobs=None, today=None, log=print, cfg=None):
     weekly_ok = True
     synced_in_run = False
     gsc_perm_error = None
+    early_bc_job = "dong_bo" if "dong_bo" in jobs else ("quet" if "quet" in jobs else None)
+    early_bc_ran = False
+    post_early_jobs = False
+    done_bc = []
     for job in jobs:
         log(f"▶ {TEN.get(job, job)}")
         t0 = time.time()
@@ -520,7 +532,8 @@ def run(jobs=None, today=None, log=print, cfg=None):
             state["cwv_thang"] = today.strftime("%Y-%m")
         if job in ("cwv", "cwv_all", "google", "index") and weekly_ok:
             if lich["che_do"] == "mac_dinh":
-                if job in ("cwv", "cwv_all") and {"google", "index"} <= set(jobs):
+                if (state.get("google_tuan") == week and state.get("index_tuan") == week
+                        and state.get("cwv_tuan") == week):
                     state["tuan"] = week
             else:
                 w_req = []
@@ -534,13 +547,24 @@ def run(jobs=None, today=None, log=print, cfg=None):
                     state["tuan"] = week
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-    # báo cáo ngày / tuần / tháng (ảnh chụp cố định – mục 📑 Báo cáo); làm TRƯỚC khi dọn bản quét để giữ bản cần dùng
-    done_bc = []
-    try:
-        from . import bao_cao
-        done_bc = bao_cao.cap_nhat(today, log=log, cfg=cfg, tu_dong_chay=True) or []
-    except Exception as e:  # noqa: BLE001
-        log(f"Tạo báo cáo lỗi: {e}")
+        # Tạo sớm báo cáo ngày / tuần / tháng ngay sau khi Quét + Đồng bộ Google xong (~15–20 phút đầu),
+        # để không phải chờ bước đo tốc độ CWV kéo dài và không mất báo cáo nếu tiến trình bị ngắt giữa chừng.
+        if early_bc_ran:
+            post_early_jobs = True
+        elif job == early_bc_job:
+            try:
+                from . import bao_cao
+                done_bc = bao_cao.cap_nhat(today, log=log, cfg=cfg, tu_dong_chay=True) or []
+                early_bc_ran = True
+            except Exception as e:  # noqa: BLE001
+                log(f"Tạo báo cáo sớm lỗi: {e}")
+    # Cập nhật lại báo cáo ở cuối lượt chạy nếu có thêm kết quả Index / CWV / GEO mới; làm TRƯỚC khi dọn bản quét
+    if not early_bc_ran or post_early_jobs:
+        try:
+            from . import bao_cao
+            done_bc = (bao_cao.cap_nhat(today, log=log, cfg=cfg, tu_dong_chay=True) or []) or done_bc
+        except Exception as e:  # noqa: BLE001
+            log(f"Tạo báo cáo lỗi: {e}")
     if not results and done_bc:
         results.append({
             "viec": "bao_cao",
