@@ -1,6 +1,7 @@
 """Đo Core Web Vitals: PageSpeed Insights API (khi có key) hoặc Lighthouse chạy trên máy này."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,22 @@ from .config import ROOT, load_env, site_base
 
 PSI_URL = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
 LIGHTHOUSE_JS = ROOT / "node_modules" / "lighthouse" / "cli" / "index.js"
+_KEY_PARAM_RE = re.compile(r"([?&]key=)[^&\s'\"`)]+", re.I)
+_GOOGLE_KEY_RE = re.compile(r"\bAIza[0-9A-Za-z_\-]{10,}\b")
+
+
+def sanitize_cwv_error(err, key=None) -> str:
+    """Ẩn tuyệt đối PAGESPEED_API_KEY khỏi chuỗi lỗi và Việt hoá lỗi mất mạng / timeout."""
+    if isinstance(err, requests.exceptions.Timeout):
+        return "Quá thời gian chờ phản hồi từ Google PageSpeed (timeout)"
+    if isinstance(err, requests.exceptions.ConnectionError):
+        return "Không kết nối được tới Google PageSpeed (mất mạng hoặc máy tính tạm ngắt kết nối)"
+    text = str(err or "")
+    if key:
+        text = text.replace(str(key), "***")
+    text = _KEY_PARAM_RE.sub(r"\1***", text)
+    text = _GOOGLE_KEY_RE.sub("***", text)
+    return text
 
 # chỉ số → (ngưỡng "tốt", ngưỡng "kém"); điểm Lighthouse ngược chiều (cao là tốt)
 NGUONG = {
@@ -159,10 +176,16 @@ def _field(exp):
 # ---------------------------------------------------------------- hai nguồn đo
 def measure_pagespeed(url, strategy, key, timeout=(15, 90)):
     params = {"url": url, "strategy": strategy, "category": "performance", "locale": "vi", "key": key}
-    r = requests.get(PSI_URL, params=params, timeout=timeout)
-    data = r.json()
+    try:
+        r = requests.get(PSI_URL, params=params, timeout=timeout)
+    except requests.exceptions.RequestException as e:
+        raise RuntimeError(sanitize_cwv_error(e, key)) from None
+    try:
+        data = r.json()
+    except ValueError:
+        raise RuntimeError(f"PageSpeed trả về phản hồi không hợp lệ (HTTP {r.status_code})") from None
     if "error" in data:
-        msg = data["error"].get("message", "")
+        msg = sanitize_cwv_error(data["error"].get("message", ""), key)
         if data["error"].get("code") == 400 and "API key" in msg:
             msg = "API key không hợp lệ – kiểm tra PAGESPEED_API_KEY trong .env"
         raise RuntimeError(f"PageSpeed lỗi {data['error'].get('code')}: {msg[:200]}")
@@ -228,7 +251,7 @@ def run_cwv(cfg, site="live", progress=None, pages=None):
                 rec.update(measure_lighthouse(url, device, c.get("chrome"),
                                               verify_ssl=cfg["sites"][site].get("verify_ssl", True)))
         except Exception as e:  # một trang lỗi không làm hỏng cả lượt đo
-            rec["loi"] = str(e)
+            rec["loi"] = sanitize_cwv_error(e, key)
         run["results"].append(rec)
     progress(len(jobs), len(jobs), "Xong")
     run["finished"] = datetime.now().isoformat(timespec="seconds")
@@ -248,7 +271,7 @@ def cwv_issues(run, previous=None):
 
     for rec in run["results"]:
         if "loi" in rec:
-            add(rec, "canh_bao", "cwv-khong-do-duoc", "Không đo được", rec["loi"])
+            add(rec, "canh_bao", "cwv-khong-do-duoc", "Không đo được", sanitize_cwv_error(rec["loi"]))
             continue
         field = rec.get("thuc_te_trang") or {}
         for m in ("score", "lcp", "cls", "tbt"):

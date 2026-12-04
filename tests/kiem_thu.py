@@ -19,7 +19,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from seo.checks import robots_allows, run_checks  # noqa: E402
 from seo.config import load_config  # noqa: E402
-from seo.cwv import cwv_issues, fmt, rate, worst_rating  # noqa: E402
+from seo.cwv import cwv_issues, fmt, rate, sanitize_cwv_error, worst_rating  # noqa: E402
 from seo.diff import compare  # noqa: E402
 from seo.schema_check import validate as validate_schema  # noqa: E402
 
@@ -178,6 +178,20 @@ expect({"cwv-score", "cwv-lcp", "cwv-cls", "cwv-tut-diem", "cwv-tut-lcp"} <= ci,
 expect(cwv_issues(r1, None) == [], "chỉ số tốt thì không báo")
 expect(worst_rating({"score": 82, "lcp": 2000, "cls": 0.33, "tbt": 0}) == "kem",
        "xếp loại trang theo chỉ số tệ nhất (điểm 82 nhưng CLS kém → Kém)")
+import requests as _req_cwv  # noqa: E402
+_fake_key = "AIzaSyFakeTestKey1234567890ABCDEFG"
+_raw_err = f"HTTPSConnectionPool: /runPagespeed?url=https://example.com&strategy=desktop&key={_fake_key} (WinError 10065)"
+_clean_conn = sanitize_cwv_error(_req_cwv.exceptions.ConnectionError(_raw_err), key=_fake_key)
+_clean_to = sanitize_cwv_error(_req_cwv.exceptions.ReadTimeout(_raw_err), key=_fake_key)
+_clean_gen = sanitize_cwv_error(RuntimeError(_raw_err), key=_fake_key)
+_ci_err = cwv_issues({"source": "pagespeed", "results": [{"path": "/", "thiet_bi": "desktop", "loi": _raw_err}]})
+expect(
+    _fake_key not in _clean_conn and "Không kết nối được" in _clean_conn
+    and _fake_key not in _clean_to and "Quá thời gian chờ" in _clean_to
+    and _fake_key not in _clean_gen and "key=***" in _clean_gen
+    and _ci_err and _fake_key not in _ci_err[0]["chi_tiet"],
+    "ẩn tuyệt đối PAGESPEED_API_KEY khỏi lỗi mạng, timeout, lỗi chung và bảng cwv_issues",
+)
 
 print("Lịch tự động:")
 from datetime import date  # noqa: E402
