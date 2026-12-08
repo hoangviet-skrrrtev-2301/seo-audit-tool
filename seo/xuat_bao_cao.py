@@ -30,6 +30,7 @@ from .config import load_config, site_base
 CAC_PHAN_GHEP = {
     "tong_quan": "Tổng quan & Chỉ số chính",
     "gsc_ga4": "Search Console, GA4 & Cơ hội tăng trưởng",
+    "search_intent": "Ý định tìm kiếm (Search Intent) & Lệch Intent",
     "ai_tao_sinh": "AI tạo sinh & URL được AI trích dẫn",
     "suy_giam": "Cảnh báo Suy giảm nội dung (Content Decay)",
     "topic_cluster": "Ma trận Cụm chủ đề (Topic Cluster)",
@@ -425,6 +426,37 @@ def tao_bao_cao_ghep(cac_phan: list[str], cur_range=None, prev_range=None, cfg=N
         excel_sheets["GSC_Trang"] = df_top_pages
         if not df_co_hoi.empty:
             excel_sheets["GSC_Co_Hoi"] = df_co_hoi
+
+    # 2a. Ý định tìm kiếm (Search Intent)
+    if "search_intent" in cac_phan and last_d:
+        from . import search_intent as si_mod
+        from .excel import search_intent_detail_table, search_intent_mismatch_table, search_intent_summary_table
+        si_res = si_mod.phan_tich_intent(cur_range, prev_range, cfg=cfg)
+        if si_res.get("co_du_lieu"):
+            by_i = {r["ma"]: r for r in si_res["tong_hop"]}
+            si_cards = '<div class="cards">' + "".join(
+                f'<div class="card"><div class="lbl">{_html.escape(r["ngan"])}</div>'
+                f'<div class="val">{_fmt_num(r["clicks"])} nhấp</div>'
+                f'<div class="delta">{_fmt_num(r["impressions"])} hiển thị · {r["so_tu_khoa"]} từ khoá</div></div>'
+                for r in si_res["tong_hop"]
+            ) + '</div>'
+            df_si_sum = search_intent_summary_table(si_res, has_prev=bool(prev_range))
+            df_si_lech = search_intent_mismatch_table(si_res, limit=25)
+            df_si_det = search_intent_detail_table(si_res, limit=100)
+            extra_si = (
+                f'<h3>Cảnh báo Lệch Intent ({len(si_res["lech_intent"])} từ khoá)</h3>'
+                f'{_df_to_html_table(df_si_lech, 20)}'
+                if not df_si_lech.empty else ""
+            )
+            html_sections.append(
+                f'<div class="sec"><h2>Ý định tìm kiếm – Search Intent ({cur_range[0]:%d/%m/%Y} → {cur_range[1]:%d/%m/%Y})</h2>'
+                f'{si_cards}<h3>Phân bổ theo 4 nhóm Ý định</h3>{_df_to_html_table(df_si_sum, 10)}{extra_si}</div>'
+            )
+            excel_sheets["Intent_Tong_Hop"] = df_si_sum
+            if not df_si_lech.empty:
+                excel_sheets["Intent_Lech"] = df_si_lech
+            if not df_si_det.empty:
+                excel_sheets["Intent_Chi_Tiet"] = df_si_det
 
     # 2b. AI tạo sinh & URL được AI trích dẫn
     if "ai_tao_sinh" in cac_phan and last_d:

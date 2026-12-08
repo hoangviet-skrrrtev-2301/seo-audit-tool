@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS gsc_tb (
 );"""
 
 TEN_TB = {"MOBILE": "Điện thoại", "DESKTOP": "Máy tính", "TABLET": "Máy tính bảng"}
-CACH_XEM = ["Thị trường", "Thiết bị", "VI ↔ EN", "Thương hiệu", "Trang mang khách"]
+CACH_XEM = ["Thị trường", "Thiết bị", "VI ↔ EN", "Thương hiệu", "Trang mang khách", "Ý định tìm kiếm"]
 TOP_QG = 15                       # số quốc gia hiện riêng, còn lại gộp "Khác"
 HIEN_THI_DANG_KE = 30             # lượt hiển thị tối thiểu để nhận xét một nhóm / trang
 

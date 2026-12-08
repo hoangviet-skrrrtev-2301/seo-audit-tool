@@ -671,3 +671,76 @@ def export_google(d, an, index_run=None, idx_issues=None):
             df.to_excel(xw, sheet_name=name, index=False)
             _style(xw.sheets[name], df)
     return path
+
+
+def search_intent_summary_table(intent_res, has_prev=False):
+    rows = []
+    for r in intent_res.get("tong_hop") or []:
+        rec = {
+            "Nhóm ý định (Search Intent)": r["nhom"],
+            "Số từ khoá": r["so_tu_khoa"],
+            "Lượt nhấp (GSC)": r["clicks"],
+            "Tỉ trọng nhấp": f"{r['ti_trong_nhap'] * 100:.1f}%",
+            "Lượt hiển thị (GSC)": r["impressions"],
+            "Tỉ trọng hiển thị": f"{r['ti_trong_hien_thi'] * 100:.1f}%",
+            "CTR": f"{r['ctr'] * 100:.2f}%",
+            "Vị trí TB": round(r["position"], 1) if r.get("position") is not None else None,
+        }
+        if has_prev and "chenh_nhap" in r:
+            rec["± Nhấp kỳ trước"] = r["chenh_nhap"]
+            rec["± Hiển thị kỳ trước"] = r["chenh_hien_thi"]
+        rows.append(rec)
+    return pd.DataFrame(rows)
+
+
+def search_intent_detail_table(intent_res, limit=None):
+    items = intent_res.get("chi_tiet") or []
+    if limit:
+        items = items[:limit]
+    return pd.DataFrame([{
+        "Từ khoá": r["query"],
+        "Ý định (Intent)": r["intent_ten"],
+        "Nguồn phân loại": r["nguon_nhan"],
+        "Trang đích chính": r["page"],
+        "Loại trang": r["loai_trang"],
+        "Lượt nhấp": r["clicks"],
+        "Lượt hiển thị": r["impressions"],
+        "CTR": f"{r['ctr'] * 100:.2f}%",
+        "Vị trí TB": round(r["position"], 1) if r.get("position") is not None else None,
+        "Lệch Intent": ("🟡 Ưu tiên" if r["lech_muc"] == "canh_bao" else ("🔵 Ghi nhận" if r["lech_muc"] == "thong_tin" else "")),
+        "Lý do phân loại": r["ly_do"],
+    } for r in items])
+
+
+def search_intent_mismatch_table(intent_res, limit=None):
+    items = intent_res.get("lech_intent") or []
+    if limit:
+        items = items[:limit]
+    return pd.DataFrame([{
+        "Mức độ": "🟡 Ưu tiên" if r["lech_muc"] == "canh_bao" else "🔵 Ghi nhận",
+        "Từ khoá": r["query"],
+        "Ý định (Intent)": r["intent_ten"],
+        "Trang đích hiện tại": r["page"],
+        "Loại trang hiện tại": r["loai_trang"],
+        "Lượt nhấp": r["clicks"],
+        "Lượt hiển thị": r["impressions"],
+        "Vị trí TB": round(r["position"], 1) if r.get("position") is not None else None,
+        "Gợi ý tối ưu": r["goi_y_lech"],
+    } for r in items])
+
+
+def export_search_intent(intent_res, cur_range, has_prev=False):
+    """Xuất Excel báo cáo Search Intent (Tổng hợp + Cảnh báo Lệch Intent + Chi tiết từ khoá)."""
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+    path = REPORT_DIR / f"search-intent-{cur_range[0]}_{cur_range[1]}-{stamp}.xlsx"
+    sheets = [
+        ("Tổng hợp Intent", search_intent_summary_table(intent_res, has_prev=has_prev)),
+        ("Cảnh báo Lệch Intent", search_intent_mismatch_table(intent_res)),
+        ("Chi tiết từ khoá", search_intent_detail_table(intent_res)),
+    ]
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        for name, df in sheets:
+            df.to_excel(xw, sheet_name=name, index=False)
+            _style(xw.sheets[name], df)
+    return path

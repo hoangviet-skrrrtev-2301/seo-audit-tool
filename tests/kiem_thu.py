@@ -1384,6 +1384,109 @@ finally:
     store.DB_PATH = _old_db_3up
     shutil.rmtree(_tmp_3up, ignore_errors=True)
 
+# ============================================================== Kiểm thử Search Intent (Hybrid 2 lớp + Đa dự án + Gemini mock)
+print("\n=== Search Intent (Lớp 1 Quy tắc VI/EN đa dự án · Lớp 2 Gemini API cache · Khoá tay · Lệch Intent) ===")
+from seo import search_intent as _si_t  # noqa: E402
+from seo import excel as _ex_si  # noqa: E402
+
+_cfg_si_a = {
+    "sites": {"live": {"ten": "Shop A", "base": "https://acmeshop.vn", "verify_ssl": True}},
+    "google": {"tu_khoa_thuong_hieu": r"acme\s*shop|acmeshop", "gemini_model": "gemini-3.5-flash-lite"},
+}
+_brx_a = _si_t._build_brand_regex(_cfg_si_a)
+expect(_si_t.phan_loai_quy_tac("acmeshop đăng nhập", "", _brx_a)[0] == "navigational",
+       "Lớp 1 nhận diện Navigational theo thương hiệu / domain của dự án bất kỳ")
+expect(_si_t.phan_loai_quy_tac("acmeshop bảng giá", "", _brx_a)[0] == "transactional",
+       "Lớp 1 nhận diện Transactional khi thương hiệu đi kèm nhu cầu giá / mua")
+expect(_si_t.phan_loai_quy_tac("best photo editing software vs lightroom", "", _brx_a)[0] == "commercial",
+       "Lớp 1 nhận diện Commercial tiếng Anh (best / vs)")
+expect(_si_t.phan_loai_quy_tac("cách chụp ảnh nội thất đẹp", "", _brx_a)[0] == "informational",
+       "Lớp 1 nhận diện Informational tiếng Việt (cách / hướng dẫn)")
+expect(_si_t.phan_loai_quy_tac("gói doanh nghiệp", "Bảng giá", _brx_a)[0] == "transactional",
+       "Lớp 1 dùng tín hiệu loại trang đích (Bảng giá → Transactional) cho truy vấn trung tính")
+
+_err_sec = _si_t.sanitize_ai_error("HTTP 403 key=AIzaSySecretKey1234567890abcd", api_key="AIzaSySecretKey1234567890abcd")
+expect("AIzaSy" not in _err_sec and "***" in _err_sec,
+       "sanitize_ai_error ẩn tuyệt đối GEMINI_API_KEY trong thông báo lỗi")
+
+_tmp_si = Path(tempfile.mkdtemp(prefix="seo-intent-"))
+_old_db_si = store.DB_PATH
+try:
+    store.DB_PATH = _tmp_si / "seo.db"
+    import seo.google_sync as _gs_si
+    with _gs_si._con() as _csi:
+        _csi.execute("INSERT INTO gsc_ngay VALUES ('2026-12-01', 'tk', 'https://acmeshop.vn/blog/meo-chup/', 'mua gói chỉnh ảnh giá rẻ', 5, 100, 400.0)")
+        _csi.execute("INSERT INTO gsc_ngay VALUES ('2026-12-01', 'tk', 'https://acmeshop.vn/bang-gia/', 'cách cài đặt phần mềm là gì', 2, 60, 300.0)")
+        _csi.execute("INSERT INTO gsc_ngay VALUES ('2026-12-02', 'tk', 'https://acmeshop.vn/', 'acmeshop', 20, 80, 100.0)")
+        _csi.execute("INSERT INTO gsc_ngay VALUES ('2026-12-02', 'tk', 'https://acmeshop.vn/san-pham/', 'so sánh phần mềm chỉnh ảnh tốt nhất', 8, 90, 450.0)")
+
+    _res_si1 = _si_t.phan_tich_intent((date(2026, 12, 1), date(2026, 12, 5)), prev=None, cfg=_cfg_si_a, min_imp=10)
+    expect(
+        _res_si1["co_du_lieu"]
+        and len(_res_si1["tong_hop"]) == 4
+        and len(_res_si1["chi_tiet"]) == 4
+        and any(x["query"] == "mua gói chỉnh ảnh giá rẻ" and x["lech_muc"] == "canh_bao" for x in _res_si1["lech_intent"])
+        and any(x["query"] == "cách cài đặt phần mềm là gì" and x["lech_muc"] == "thong_tin" for x in _res_si1["lech_intent"]),
+        "phát hiện chính xác Lệch Intent ưu tiên (Transactional đổ về Blog) & ghi nhận (Informational đổ về Bảng giá)",
+    )
+
+    # Khoá tay 1 từ khoá
+    _si_t.luu_intent_thu_cong("so sánh phần mềm chỉnh ảnh tốt nhất", "transactional", "Khách hay mua từ khoá này")
+
+    # Mock Gemini API (test fallback 404 model + trả JSON + không ghi đè khoá tay)
+    class _FakeResp:
+        def __init__(self, code, payload):
+            self.status_code = code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    class _FakeSess:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, url, headers=None, json=None, timeout=30):
+            self.calls.append((url, headers))
+            if "gemini-3.5-flash-lite" in url:
+                return _FakeResp(404, {"error": {"message": "model not found"}})
+            return _FakeResp(200, {
+                "candidates": [{"content": {"parts": [{"text": (
+                    '[{"q": "mua gói chỉnh ảnh giá rẻ", "intent": "transactional", "reason": "Nhu cầu mua trực tiếp"},'
+                    '{"q": "acmeshop", "intent": "navigational", "reason": "Tìm thương hiệu"},'
+                    '{"q": "so sánh phần mềm chỉnh ảnh tốt nhất", "intent": "informational", "reason": "Không được ghi đè"}]'
+                )}]}}]
+            })
+
+    _fsess = _FakeSess()
+    _res_gem = _si_t.cham_bang_gemini(
+        _res_si1["chi_tiet"], cfg=_cfg_si_a, api_key="AIzaFakeTestKey1234567890",
+        session=_fsess, sleep_fn=lambda *_: None,
+    )
+    expect(
+        _res_gem["ok"] and _res_gem["da_cham"] == 2 and _res_gem["model"] == "gemini-2.5-flash-lite"
+        and all("x-goog-api-key" in h and "key=" not in u for u, h in _fsess.calls),
+        "Gemini Lớp 2 truyền key qua Header (không trên URL), tự fallback khi model 404 & lưu cache vào seo.db",
+    )
+    _res_si2 = _si_t.phan_tich_intent((date(2026, 12, 1), date(2026, 12, 5)), prev=None, cfg=_cfg_si_a, min_imp=10)
+    _by_q2 = {x["query"]: x for x in _res_si2["chi_tiet"]}
+    expect(
+        _by_q2["so sánh phần mềm chỉnh ảnh tốt nhất"]["nguon"] == "thu_cong"
+        and _by_q2["so sánh phần mềm chỉnh ảnh tốt nhất"]["intent"] == "transactional"
+        and _by_q2["mua gói chỉnh ảnh giá rẻ"]["nguon"] == "gemini",
+        "từ khoá đã khoá thủ công không bị Gemini ghi đè; từ khoá Gemini được đọc lại từ cache",
+    )
+    expect(
+        len(_ex_si.search_intent_summary_table(_res_si2)) == 4
+        and len(_ex_si.search_intent_detail_table(_res_si2)) == 4
+        and len(_ex_si.search_intent_mismatch_table(_res_si2)) >= 1,
+        "xuất bảng Excel Search Intent (Tổng hợp / Lệch Intent / Chi tiết) đầy đủ cột",
+    )
+finally:
+    store.DB_PATH = _old_db_si
+    shutil.rmtree(_tmp_si, ignore_errors=True)
+
 
 import subprocess  # noqa: E402
 

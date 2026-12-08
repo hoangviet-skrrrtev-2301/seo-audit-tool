@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS google_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT, started TEXT, tu TEXT, den TEXT, kieu TEXT, data_json TEXT
 );
+CREATE TABLE IF NOT EXISTS gsc_intent (
+    query TEXT PRIMARY KEY,
+    intent TEXT NOT NULL,
+    nguon TEXT NOT NULL,
+    model TEXT DEFAULT '',
+    ly_do TEXT DEFAULT '',
+    cap_nhat TEXT NOT NULL
+);
 """
 
 

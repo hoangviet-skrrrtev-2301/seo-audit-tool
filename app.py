@@ -31,7 +31,7 @@ _SEO_RELOAD_ORDER = (
     "seo.theo_trang", "seo.tu_khoa", "seo.onpage", "seo.theo_doi_url",
     "seo.cum_chu_de", "seo.suy_giam", "seo.nhat_ky_seo", "seo.tim_ma_nguon",
     "seo.nguon_du_lieu", "seo.cai_dat", "seo.geo", "seo.excel", "seo.core",
-    "seo.bao_cao", "seo.chuyen_sau", "seo.thong_bao", "seo.xuat_bao_cao",
+    "seo.bao_cao", "seo.chuyen_sau", "seo.search_intent", "seo.thong_bao", "seo.xuat_bao_cao",
     "seo.tong_quan", "seo.tu_dong", "seo.du_an",
 )
 for _mname in [*_SEO_RELOAD_ORDER, *(m for m in list(_sys.modules) if m.startswith("seo.") and m not in _SEO_RELOAD_ORDER)]:
@@ -2157,6 +2157,12 @@ def xem_chuyen_sau(cur, prev, gc):
                         "cau-hinh.yaml hoặc mục Cài đặt › Ngưỡng & Google).",
         cs.CACH_XEM[4]: "Ghép Search Console (lượt hiển thị, nhấp) với GA4 (phiên từ Google theo trang đích, sự kiện chính). "
                         f"\"Chỉ có lượt hiển thị\" = ≥ {gc['luot_hien_thi_toi_thieu']} lượt hiển thị, chưa có nhấp nào.",
+        cs.CACH_XEM[5]: "Tự động phân nhóm Search Query (GSC) theo **4 Ý định tìm kiếm**: **Giao dịch** (mua/giá/dùng thử), "
+                        "**Cân nhắc** (so sánh/review/công cụ tốt nhất), **Thông tin** (hướng dẫn/kiến thức) và **Thương hiệu**.\n\n"
+                        "- **Lớp 1 (mặc định, 0 chi phí):** Bộ quy tắc VI/EN + nhận diện thương hiệu/tên miền của dự án + loại trang đích.\n"
+                        "- **Lớp 2 (tuỳ chọn, Gemini API Free Tier):** Bấm **Chấm tinh bằng Gemini AI** để AI chấm các từ khoá mới "
+                        "và lưu cố định vào `seo.db` riêng của dự án (nhập `GEMINI_API_KEY` trong *Cài đặt › Ngưỡng & Google*).\n"
+                        "- **Khoá tay:** Sửa Intent của bất kỳ từ khoá nào bên dưới để khoá cứng, không bị ghi đè.",
     }
     with c_hd:
         huong_dan("Phần **tuỳ chọn** khi cần xem sâu: tách số liệu Search Console / GA4 theo thị trường, thiết bị, "
@@ -2221,7 +2227,7 @@ def xem_chuyen_sau(cur, prev, gc):
                                                 for q in r["top"][k]]), ["Vị trí TB"]),
                            f"cs-th-{k}", column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
                            empty="Không có từ khoá nào.", hint=False)
-    else:
+    elif xem == cs.CACH_XEM[4]:
         r = cs.trang_khach(cur, min_impr=gc["luot_hien_thi_toi_thieu"])
         if not r["co_du_lieu"]:
             st.info("Chưa có dữ liệu trong kỳ này.")
@@ -2244,6 +2250,176 @@ def xem_chuyen_sau(cur, prev, gc):
         show_table(so_hoa(pd.DataFrame(rows), ["Vị trí TB"]), "cs-trang",
                    column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
                    empty="Chọn ít nhất một nhóm trang.")
+    else:
+        from seo import search_intent as si
+        from seo import excel as ex_mod
+        cfg_si = load_config()
+        lang_opt = None
+        if DA_NGON_NGU:
+            l_chon = st.pills("Ngôn ngữ trang đích", ["Tất cả", "Tiếng Việt", "English (/en/)"],
+                              selection_mode="single", default="Tất cả", key="cs-si-lang") or "Tất cả"
+            lang_opt = "vi" if l_chon == "Tiếng Việt" else ("en" if l_chon.startswith("English") else None)
+        min_imp_si = max(5, min(20, int(gc.get("luot_hien_thi_toi_thieu", 10))))
+        r = si.phan_tich_intent(cur, prev, cfg=cfg_si, min_imp=min_imp_si, lang_filter=lang_opt)
+        if not r["co_du_lieu"]:
+            st.info("Chưa có dữ liệu từ khoá Search Console trong kỳ này. " + can_cap_nhat)
+            return
+
+        # 4 thẻ KPI theo 4 nhóm Intent
+        mc = st.columns(4)
+        for col, grp in zip(mc, r["tong_hop"]):
+            d_val = (f"{grp['chenh_nhap']:+,} nhấp" if so and "chenh_nhap" in grp else
+                     f"{grp['impressions']:,} hiển thị · {grp['so_tu_khoa']} từ khoá")
+            col.metric(
+                f"{grp['ngan']} (GSC)",
+                f"{grp['clicks']:,} nhấp",
+                delta=d_val,
+                delta_color="normal" if so and "chenh_nhap" in grp else "off",
+                help=f"{si.INTENT_MO_TA[grp['ma']]}\n\n"
+                     f"Hiển thị: {grp['impressions']:,} ({grp['ti_trong_hien_thi']*100:.1f}%) · "
+                     f"Số từ khoá: {grp['so_tu_khoa']:,}",
+            )
+
+        _cs_nhan_xet(r["nhan_xet"])
+
+        # Thanh trạng thái Lớp 2 (Gemini AI) + Xuất Excel
+        tkn = r["thong_ke_nguon"]
+        has_key = bool(si.lay_gemini_key())
+        cur_model = si.lay_gemini_model(cfg_si)
+        st.caption(
+            f"Nguồn phân loại kỳ này: **{tkn['gemini']:,}** Gemini AI · **{tkn['thu_cong']:,}** Khoá thủ công · "
+            f"**{tkn['quy_tac']:,}** Quy tắc tự động"
+            + (f" · Model: `{cur_model}`" if has_key else " · Chưa cấu hình `GEMINI_API_KEY` (dùng Lớp 1 tự động)")
+        )
+        b1, b2, b3 = st.columns([2, 1.4, 2.6])
+        if b1.button(
+            f"Chấm tinh bằng Gemini AI ({tkn['chua_cham_ai']:,} từ mới)",
+            type="primary" if has_key and tkn["chua_cham_ai"] > 0 else "secondary",
+            disabled=(not has_key or tkn["chua_cham_ai"] == 0),
+            key="cs-si-run-ai",
+            help="Chỉ gửi các từ khoá chưa có trong cache Gemini (tối đa 300 từ/lần, gộp 60 từ/request để tiết kiệm Free Tier).",
+        ):
+            st_box = st.status("Đang chấm Search Intent bằng Gemini AI…", expanded=True)
+            res_ai = si.cham_bang_gemini(
+                r["chi_tiet"], cfg=cfg_si, progress=lambda m: st_box.write(m)
+            )
+            if res_ai["ok"]:
+                msg_ok = f"Đã chấm & lưu cache {res_ai['da_cham']:,} từ khoá (model `{res_ai['model']}`)."
+                if res_ai["con_lai"]:
+                    msg_ok += f" Còn lại {res_ai['con_lai']:,} từ khoá (bấm lần nữa để chấm tiếp)."
+                st_box.update(label=msg_ok, state="complete")
+                st.rerun()
+            else:
+                st_box.update(label="Chưa chấm hoàn tất", state="error")
+                st.warning(res_ai["loi"])
+        if b2.button("Xuất Excel Intent", key="cs-si-xlsx"):
+            p_xlsx = ex_mod.export_search_intent(r, cur, has_prev=so)
+            st.success(f"Đã lưu báo cáo Excel: `{p_xlsx.name}`")
+        if not has_key:
+            b3.info("Muốn chấm tinh bằng AI miễn phí? Nhập `GEMINI_API_KEY` tại **Cài đặt › Ngưỡng & Google**.")
+
+        # Bảng tổng hợp 4 nhóm
+        show_table(
+            _cs_bang_nhom(r["tong_hop"], so, {"Số từ khoá": "so_tu_khoa"}),
+            "cs-si-tong", column_config=CS_COLS, hint=False,
+        )
+
+        # Biểu đồ xu hướng Nhóm ra tiền (Transactional + Commercial)
+        if len(r["xu_huong"]) >= 2:
+            st.markdown("**Xu hướng nhóm từ khoá gần chuyển đổi (Giao dịch + Cân nhắc)**")
+            c_ch1, c_ch2 = st.columns(2)
+            ch_c = daily_chart(r["xu_huong"], "money_clicks", "Lượt nhấp (Giao dịch + Cân nhắc)")
+            ch_i = daily_chart(r["xu_huong"], "money_impressions", "Lượt hiển thị (Giao dịch + Cân nhắc)")
+            if ch_c:
+                c_ch1.altair_chart(ch_c, width="stretch")
+            if ch_i:
+                c_ch2.altair_chart(ch_i, width="stretch")
+
+        # Cảnh báo Lệch Intent
+        if r["lech_intent"]:
+            st.markdown(f"**Cảnh báo Lệch Intent ({len(r['lech_intent'])} từ khoá)**")
+            df_lech = pd.DataFrame([{
+                "Mức độ": "🟡 Ưu tiên" if x["lech_muc"] == "canh_bao" else "🔵 Ghi nhận",
+                "Từ khoá": x["query"],
+                "Ý định": x["intent_ngan"],
+                "Trang đích": x["page"],
+                "Loại trang": x["loai_trang"],
+                "Nhấp": x["clicks"],
+                "Hiển thị": x["impressions"],
+                "Vị trí TB": round(x["position"], 1) if x["position"] is not None else None,
+                "Gợi ý tối ưu": x["goi_y_lech"],
+            } for x in r["lech_intent"]])
+            show_table(
+                so_hoa(df_lech, ["Vị trí TB"]), "cs-si-lech",
+                column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
+                hint=False,
+            )
+
+        # Chi tiết từ khoá + Khoá tay Intent
+        st.markdown("**Chi tiết từ khoá theo Ý định**")
+        f1, f2, f3 = st.columns([2.2, 1.5, 1.5])
+        loc_intent = f1.pills(
+            "Lọc nhóm Intent",
+            [si.INTENT_NGAN[k] for k in si.INTENT_ORDER],
+            selection_mode="multi",
+            default=[si.INTENT_NGAN[k] for k in si.INTENT_ORDER],
+            key="cs-si-loc-i",
+        ) or []
+        loc_nguon = f2.selectbox(
+            "Nguồn phân loại", ["Tất cả", "Gemini AI", "Khoá thủ công", "Quy tắc tự động"],
+            key="cs-si-loc-n",
+        )
+        tim_q = f3.text_input("Tìm từ khoá / URL", "", key="cs-si-tim").strip().lower()
+
+        filtered = [
+            x for x in r["chi_tiet"]
+            if x["intent_ngan"] in loc_intent
+            and (loc_nguon == "Tất cả" or x["nguon_nhan"] == loc_nguon)
+            and (not tim_q or tim_q in x["query"] or tim_q in x["page"].lower())
+        ]
+        df_det = pd.DataFrame([{
+            "Từ khoá": x["query"],
+            "Ý định": x["intent_ngan"],
+            "Nguồn": x["nguon_nhan"],
+            "Trang đích": x["page"],
+            "Loại trang": x["loai_trang"],
+            "Nhấp": x["clicks"],
+            "Hiển thị": x["impressions"],
+            "CTR": round(x["ctr"] * 100, 1),
+            "Vị trí TB": round(x["position"], 1) if x["position"] is not None else None,
+            "Lệch": "🟡" if x["lech_muc"] == "canh_bao" else ("🔵" if x["lech_muc"] == "thong_tin" else ""),
+            "Lý do": x["ly_do"],
+        } for x in filtered[:500]])
+        show_table(
+            so_hoa(df_det, ["CTR", "Vị trí TB"]), "cs-si-det",
+            column_config={
+                "CTR": st.column_config.NumberColumn(format="%.1f%%"),
+                "Vị trí TB": st.column_config.NumberColumn(format="%.1f"),
+            },
+            empty="Không có từ khoá khớp bộ lọc.",
+        )
+
+        # Hộp sửa & khoá cứng Intent cho từng từ khoá
+        if filtered:
+            with st.expander("Sửa & khoá cứng Intent cho từ khoá (không bị AI / quy tắc ghi đè)"):
+                e1, e2, e3, e4 = st.columns([2.6, 1.6, 1.0, 1.0], vertical_alignment="bottom")
+                q_opts = [x["query"] for x in filtered[:300]]
+                q_sel = e1.selectbox("Chọn từ khoá", q_opts, key="cs-si-edit-q")
+                cur_item = next((x for x in filtered if x["query"] == q_sel), None)
+                i_sel = e2.selectbox(
+                    "Gán Ý định mới",
+                    si.INTENT_ORDER,
+                    format_func=lambda k: si.INTENT_TEN[k],
+                    key="cs-si-edit-i",
+                )
+                if e3.button("Lưu khoá tay", type="primary", key="cs-si-edit-save"):
+                    si.luu_intent_thu_cong(q_sel, i_sel)
+                    st.success(f"Đã khoá `{q_sel}` → **{si.INTENT_NGAN[i_sel]}**.")
+                    st.rerun()
+                if e4.button("Bỏ khoá", disabled=(not cur_item or cur_item["nguon"] == "quy_tac"), key="cs-si-edit-del"):
+                    si.bo_khoa_intent(q_sel)
+                    st.info(f"Đã đưa `{q_sel}` về phân loại tự động.")
+                    st.rerun()
 
 
 @st.dialog("Báo cáo nhanh", width="large")
@@ -8275,6 +8451,32 @@ else:
         s1, s2 = st.columns(2)
         org = s1.text_input("Organization", sc.get("Organization", ""), key=f"cd-s-org-{cd_ver}")
         app_ = s2.text_input("SoftwareApplication", sc.get("SoftwareApplication", ""), key=f"cd-s-app-{cd_ver}")
+        st.markdown("**Gemini AI – Chấm tinh Search Intent (tuỳ chọn, dùng chung cho mọi dự án)**")
+        from seo import search_intent as _si_cd
+        from seo.config import save_env_vars as _save_env_cd
+        _cur_gkey = _si_cd.lay_gemini_key()
+        _cur_gmod = _si_cd.lay_gemini_model(cfg)
+        gm1, gm2, gm3 = st.columns([2.2, 1.8, 1.2], vertical_alignment="bottom")
+        gkey_in = gm1.text_input(
+            "GEMINI_API_KEY (lưu vào .env · " + ("🟢 đã cấu hình" if _cur_gkey else "⚪ chưa có") + ")",
+            value="",
+            type="password",
+            placeholder="Dán key mới từ Google AI Studio (để trống = giữ nguyên key cũ)",
+            key=f"cd-g-gemkey-{cd_ver}",
+        )
+        gmod_in = gm2.text_input(
+            "Model Gemini (mặc định: gemini-3.5-flash-lite)",
+            value=_cur_gmod,
+            key=f"cd-g-gemmod-{cd_ver}",
+            help="Hỗ trợ Free Tier: gemini-3.5-flash-lite, gemini-2.5-flash-lite, gemini-2.5-flash.",
+        )
+        if gm3.button("Kiểm tra Gemini", key=f"cd-g-gemtest-{cd_ver}"):
+            _res_gt = _si_cd.kiem_tra_gemini(api_key=gkey_in.strip() or _cur_gkey, model=gmod_in.strip() or _cur_gmod, cfg=cfg)
+            if _res_gt["ok"]:
+                st.success(f"Kết nối Gemini thành công (model `{_res_gt['model']}`)."
+                           + (" (tự chuyển sang model khả dụng)" if _res_gt.get("fallback") else ""))
+            else:
+                st.error(_res_gt["loi"])
         if st.button("Lưu ngưỡng & Google", type="primary", key="cd-save-3"):
             errs = [e for e in (cd.kiem_regex(th, "Mẫu thương hiệu"), cd.kiem_regex(ai, "Nguồn AI"),
                                 cd.kiem_regex(bq, "Trang bỏ qua")) if e]
@@ -8288,8 +8490,12 @@ else:
                        ("google", "tu_khoa_thuong_hieu"): (gg.get("tu_khoa_thuong_hieu"), th.strip()),
                        ("google", "nguon_ai"): (gg.get("nguon_ai"), ai.strip()),
                        ("google", "bo_qua_chua_hien_thi"): (gg.get("bo_qua_chua_hien_thi"), bq.strip()),
+                       ("google", "gemini_model"): (gg.get("gemini_model"), gmod_in.strip() or _si_cd.DEFAULT_GEMINI_MODEL),
                        ("schema", "ten_mong_doi", "Organization"): (sc.get("Organization"), org.strip()),
                        ("schema", "ten_mong_doi", "SoftwareApplication"): (sc.get("SoftwareApplication"), app_.strip())})
+            if not errs and gkey_in.strip():
+                _save_env_cd({"GEMINI_API_KEY": gkey_in.strip()})
+                st.toast("Đã lưu GEMINI_API_KEY vào file .env.")
             if DA_NGON_NGU:
                 ch[("tam_gac_en",)] = (tam_gac_en(cfg), bool(tgen_ng))
                 if not errs and tam_gac_en(cfg) != bool(tgen_ng):
