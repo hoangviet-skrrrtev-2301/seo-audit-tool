@@ -2163,6 +2163,10 @@ def xem_chuyen_sau(cur, prev, gc):
                         "- **Lớp 2 (tuỳ chọn, Gemini API Free Tier):** Bấm **Chấm tinh bằng Gemini AI** để AI chấm các từ khoá mới "
                         "và lưu cố định vào `seo.db` riêng của dự án (nhập `GEMINI_API_KEY` trong *Cài đặt › Ngưỡng & Google*).\n"
                         "- **Khoá tay:** Sửa Intent của bất kỳ từ khoá nào bên dưới để khoá cứng, không bị ghi đè.",
+        cs.CACH_XEM[6]: "Tách toàn bộ từ khoá GSC giữa **Kỳ này** và **Kỳ so sánh** thành 3 nhóm: **Từ khoá cũ** (ổn định ở cả 2 kỳ), "
+                        "**Từ khoá mới** (mới bắt đầu được Google cho hiển thị) và **Từ khoá biến mất**.\n\n"
+                        "Giúp giải thích ngay vì sao Vị trí TB và CTR toàn site có thể giảm nhẹ khi website mở rộng thêm nhiều từ khoá mới ở trang 2–4, "
+                        "trong khi tổng lượt nhấp và hiệu suất nhóm từ khoá cũ vẫn tăng trưởng.",
     }
     with c_hd:
         huong_dan("Phần **tuỳ chọn** khi cần xem sâu: tách số liệu Search Console / GA4 theo thị trường, thiết bị, "
@@ -2250,7 +2254,7 @@ def xem_chuyen_sau(cur, prev, gc):
         show_table(so_hoa(pd.DataFrame(rows), ["Vị trí TB"]), "cs-trang",
                    column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
                    empty="Chọn ít nhất một nhóm trang.")
-    else:
+    elif xem == cs.CACH_XEM[5]:
         from seo import search_intent as si
         from seo import excel as ex_mod
         cfg_si = load_config()
@@ -2420,6 +2424,97 @@ def xem_chuyen_sau(cur, prev, gc):
                     si.bo_khoa_intent(q_sel)
                     st.info(f"Đã đưa `{q_sel}` về phân loại tự động.")
                     st.rerun()
+    else:
+        r = cs.tu_khoa_cu_moi(cur, prev)
+        if r.get("can_so_sanh"):
+            st.info("Cần bật **So sánh** (ví dụ: *Kỳ liền trước* hoặc *Cùng kỳ năm trước*) ở thanh chọn kỳ phía trên để tách Từ khoá cũ và Từ khoá mới.")
+            return
+        if not r["co_du_lieu"]:
+            st.info("Chưa có dữ liệu từ khoá trong kỳ này. " + can_cap_nhat)
+            return
+
+        sk = r["so_tu_khoa"]
+        by_g = {x["ma"]: x for x in r["rows"]}
+        cu_g = by_g.get("cu") or {}
+        moi_g = by_g.get("moi") or {}
+        mat_g = by_g.get("mat") or {}
+
+        mc = st.columns(4)
+        mc[0].metric(
+            "Từ khoá có hiển thị (GSC)",
+            f"{sk['cur']:,}",
+            delta=f"{sk['cur'] - sk['prev']:+,} so với kỳ trước ({sk['prev']:,})",
+            help="Tổng số từ khoá khác nhau có lượt hiển thị trong kỳ hiện tại so với kỳ trước.",
+        )
+        mc[1].metric(
+            "Từ khoá cũ (ổn định)",
+            f"{sk['cu']:,} từ",
+            delta=f"{cu_g.get('chenh_nhap', 0):+,} nhấp ({cu_g.get('clicks_truoc', 0):,} → {cu_g.get('clicks', 0):,})",
+            help="Các từ khoá xuất hiện ở cả 2 kỳ – phản ánh hiệu suất thật sau khi loại bỏ hiệu ứng loãng từ khoá mới.",
+        )
+        pos_m = f"vị trí TB {moi_g['position']:.1f}" if moi_g.get("position") else "chưa có vị trí"
+        mc[2].metric(
+            "Từ khoá mới xuất hiện",
+            f"+{sk['moi']:,} từ",
+            delta=f"{pos_m} · CTR {moi_g.get('ctr', 0) * 100:.1f}%",
+            delta_color="off",
+            help="Từ khoá hoàn toàn mới xuất hiện ở kỳ này. Khi mới lên sóng ở trang 2–4, nhóm này thường kéo Vị trí TB & CTR toàn site xuống.",
+        )
+        mc[3].metric(
+            "Từ khoá không còn hiển thị",
+            f"{sk['mat']:,} từ",
+            delta=f"kỳ trước {mat_g.get('clicks_truoc', 0):,} nhấp · {mat_g.get('impressions_truoc', 0):,} hiển thị",
+            delta_color="off",
+            help="Từ khoá có hiển thị ở kỳ trước nhưng không xuất hiện trong kỳ này.",
+        )
+
+        _cs_nhan_xet(r["nhan_xet"])
+
+        # Bảng tổng hợp 3 nhóm
+        df_sum_cm = _cs_bang_nhom(r["rows"], True, {"Số từ khoá": "so_tu_khoa"})
+        show_table(df_sum_cm, "cs-cm-tong", column_config=CS_COLS, hint=False)
+
+        # Chi tiết từng nhóm từ khoá
+        nhom_opts = ["Từ khoá mới", "Từ khoá cũ (so 2 kỳ)", "Từ khoá biến mất"]
+        chon_cm = st.pills("Danh sách chi tiết", nhom_opts, selection_mode="single", default=nhom_opts[0], key="cs-cm-tab") or nhom_opts[0]
+        if chon_cm.startswith("Từ khoá mới"):
+            df_d = pd.DataFrame([{
+                "Từ khoá": x["query"], "Trang đích": x["page"],
+                "Nhấp": x["clicks"], "Hiển thị": x["impressions"],
+                "CTR": round(x["ctr"] * 100, 1),
+                "Vị trí TB": round(x["position"], 1) if x["position"] is not None else None,
+            } for x in r["danh_sach"]["moi"]])
+            show_table(
+                so_hoa(df_d, ["CTR", "Vị trí TB"]), "cs-cm-moi",
+                column_config={"CTR": st.column_config.NumberColumn(format="%.1f%%"),
+                               "Vị trí TB": st.column_config.NumberColumn(format="%.1f")},
+                empty="Không có từ khoá mới trong kỳ này.",
+            )
+        elif chon_cm.startswith("Từ khoá cũ"):
+            df_d = pd.DataFrame([{
+                "Từ khoá": x["query"], "Trang đích": x["page"],
+                "Nhấp": x["clicks"], "± Nhấp": x["chenh_nhap"],
+                "Hiển thị": x["impressions"], "± Hiển thị": x["chenh_hien_thi"],
+                "Vị trí TB": round(x["position"], 1) if x["position"] is not None else None,
+                "Vị trí kỳ trước": round(x["pos_truoc"], 1) if x["pos_truoc"] is not None else None,
+            } for x in r["danh_sach"]["cu"]])
+            show_table(
+                so_hoa(df_d, ["Vị trí TB", "Vị trí kỳ trước"]), "cs-cm-cu",
+                column_config={"Vị trí TB": st.column_config.NumberColumn(format="%.1f"),
+                               "Vị trí kỳ trước": st.column_config.NumberColumn(format="%.1f")},
+                empty="Không có từ khoá trùng ở cả 2 kỳ.",
+            )
+        else:
+            df_d = pd.DataFrame([{
+                "Từ khoá": x["query"], "Trang đích (kỳ trước)": x["page"],
+                "Nhấp kỳ trước": x["clicks"], "Hiển thị kỳ trước": x["impressions"],
+                "Vị trí TB kỳ trước": round(x["position"], 1) if x["position"] is not None else None,
+            } for x in r["danh_sach"]["mat"]])
+            show_table(
+                so_hoa(df_d, ["Vị trí TB kỳ trước"]), "cs-cm-mat",
+                column_config={"Vị trí TB kỳ trước": st.column_config.NumberColumn(format="%.1f")},
+                empty="Không có từ khoá nào biến mất.",
+            )
 
 
 @st.dialog("Báo cáo nhanh", width="large")

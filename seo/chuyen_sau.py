@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS gsc_tb (
 );"""
 
 TEN_TB = {"MOBILE": "Điện thoại", "DESKTOP": "Máy tính", "TABLET": "Máy tính bảng"}
-CACH_XEM = ["Thị trường", "Thiết bị", "VI ↔ EN", "Thương hiệu", "Trang mang khách", "Ý định tìm kiếm"]
+CACH_XEM = ["Thị trường", "Thiết bị", "VI ↔ EN", "Thương hiệu", "Trang mang khách", "Ý định tìm kiếm", "Từ khoá cũ / mới"]
 TOP_QG = 15                       # số quốc gia hiện riêng, còn lại gộp "Khác"
 HIEN_THI_DANG_KE = 30             # lượt hiển thị tối thiểu để nhận xét một nhóm / trang
 
@@ -363,3 +363,160 @@ def _nx_nhom(rows, ten_nhom, co_so_sanh, ctr=True):
                 nx.append(f"🟡 {head} dù vị trí TB {r['position']:.1f} – xem từ khoá của {ten_nhom} này có đúng "
                           "đối tượng khách không, và meta description có hợp với họ không.")
     return nx
+
+
+# ---------------------------------------------------------------- 7. Từ khoá cũ vs Từ khoá mới (hiệu ứng mở rộng / pha loãng)
+def tu_khoa_cu_moi(cur, prev, top=200):
+    """Tách từ khoá GSC thành 3 nhóm: Từ khoá cũ (có ở cả 2 kỳ) · Từ khoá mới (mới xuất hiện kỳ này) ·
+    Từ khoá biến mất (có kỳ trước, không còn kỳ này). Giúp phân biệt hiệu ứng pha loãng Vị trí TB & CTR
+    do mở rộng bộ từ khoá mới với tụt hạng thật sự."""
+    if prev is None:
+        return {"co_du_lieu": False, "can_so_sanh": True}
+
+    tk_sql = "SELECT page, query, clicks, impressions, pos_sum FROM gsc_ngay WHERE kieu = 'tk' AND date BETWEEN ? AND ?"
+    tong_sql = "SELECT clicks, impressions, pos_sum FROM gsc_ngay WHERE kieu = 'tong' AND date BETWEEN ? AND ?"
+
+    def _agg(rows):
+        tot = defaultdict(lambda: [0, 0, 0.0])
+        pages = defaultdict(lambda: defaultdict(int))
+        for r in rows:
+            q = " ".join((r["query"] or "").strip().lower().split())
+            if not q:
+                continue
+            x = tot[q]
+            x[0] += r["clicks"]
+            x[1] += r["impressions"]
+            x[2] += r["pos_sum"]
+            pages[q][_path(r["page"])] += r["impressions"]
+        top_page = {q: max(pm.items(), key=lambda kv: kv[1])[0] for q, pm in pages.items() if pm}
+        return tot, top_page
+
+    with _con() as con:
+        cur_tk = _range_rows(con, tk_sql, *cur)
+        prev_tk = _range_rows(con, tk_sql, *prev)
+        cur_tong = _stat(_sum(_range_rows(con, tong_sql, *cur), lambda r: "").get(""))
+        prev_tong = _stat(_sum(_range_rows(con, tong_sql, *prev), lambda r: "").get(""))
+
+    if not cur_tk and not prev_tk:
+        return {"co_du_lieu": False, "can_so_sanh": False}
+
+    qc, pc = _agg(cur_tk)
+    qp, pp = _agg(prev_tk)
+    set_cu = set(qc) & set(qp)
+    set_moi = set(qc) - set(qp)
+    set_mat = set(qp) - set(qc)
+
+    def _sum_set(d, keys):
+        out = [0, 0, 0.0]
+        for k in keys:
+            x = d[k]
+            out[0] += x[0]
+            out[1] += x[1]
+            out[2] += x[2]
+        return out
+
+    grp_cur = {
+        "cu": _sum_set(qc, set_cu),
+        "moi": _sum_set(qc, set_moi),
+        "mat": [0, 0, 0.0],
+    }
+    grp_prev = {
+        "cu": _sum_set(qp, set_cu),
+        "moi": [0, 0, 0.0],
+        "mat": _sum_set(qp, set_mat),
+    }
+    names = {
+        "cu": "Từ khoá cũ (có ở cả 2 kỳ)",
+        "moi": "Từ khoá mới (mới xuất hiện kỳ này)",
+        "mat": "Từ khoá biến mất (chỉ có kỳ trước)",
+    }
+    counts = {"cu": len(set_cu), "moi": len(set_moi), "mat": len(set_mat)}
+    rows = _rows(grp_cur, grp_prev, lambda k: names[k], order=["cu", "moi", "mat"])
+    for r in rows:
+        k = r["ma"]
+        r["so_tu_khoa"] = counts[k]
+        p_st = _stat(grp_prev[k])
+        r["ctr_truoc"] = p_st["ctr"]
+        r["pos_truoc"] = p_st["position"]
+
+    # Danh sách chi tiết từng nhóm
+    ds_moi = []
+    for q in set_moi:
+        st = _stat(qc[q])
+        ds_moi.append({"query": q, "page": pc.get(q, "/"), **st})
+    ds_moi.sort(key=lambda r: (-r["impressions"], -r["clicks"], r["query"]))
+
+    ds_cu = []
+    for q in set_cu:
+        a = _stat(qc[q])
+        b = _stat(qp[q])
+        chenh_pos = (b["position"] - a["position"]) if (a["position"] is not None and b["position"] is not None) else None
+        ds_cu.append({
+            "query": q, "page": pc.get(q, "/"), **a,
+            "clicks_truoc": b["clicks"], "impressions_truoc": b["impressions"],
+            "chenh_nhap": a["clicks"] - b["clicks"],
+            "chenh_hien_thi": a["impressions"] - b["impressions"],
+            "pos_truoc": b["position"],
+            "chenh_pos": chenh_pos,   # dương = tăng hạng (tốt), âm = tụt hạng
+        })
+    ds_cu.sort(key=lambda r: (-r["impressions"], -r["clicks"], r["query"]))
+
+    ds_mat = []
+    for q in set_mat:
+        b = _stat(qp[q])
+        ds_mat.append({"query": q, "page": pp.get(q, "/"), **b})
+    ds_mat.sort(key=lambda r: (-r["impressions"], -r["clicks"], r["query"]))
+
+    # Nhận xét tự động giải thích hiệu ứng pha loãng (dễ đọc cho cả sếp & SEOer)
+    nx = []
+    by = {r["ma"]: r for r in rows}
+    cu_r, moi_r, mat_r = by.get("cu"), by.get("moi"), by.get("mat")
+    site_pos_cur, site_pos_prev = cur_tong.get("position"), prev_tong.get("position")
+    site_ctr_cur, site_ctr_prev = cur_tong.get("ctr", 0.0), prev_tong.get("ctr", 0.0)
+    diluted = (
+        moi_r and moi_r["so_tu_khoa"] > 0
+        and cur_tong["clicks"] >= prev_tong["clicks"]
+        and (
+            (site_pos_cur and site_pos_prev and site_pos_cur > site_pos_prev + 0.5)
+            or (site_ctr_prev and site_ctr_cur < site_ctr_prev - 0.005)
+        )
+    )
+    if diluted:
+        pos_m = f"{moi_r['position']:.1f}" if moi_r.get("position") else "–"
+        pct_c = ((cur_tong["clicks"] - prev_tong["clicks"]) / prev_tong["clicks"] * 100) if prev_tong["clicks"] else 0.0
+        nx.append(
+            f"🟢 **Hiệu ứng mở rộng bộ từ khoá (bình thường – tích cực):** Kỳ này có thêm **{moi_r['so_tu_khoa']:,} từ khoá mới** "
+            f"bắt đầu hiển thị (vị trí TB **{pos_m}**, CTR **{_pct(moi_r['ctr'])}**). Chính nhóm từ khoá mới ở trang 2–4 này "
+            f"kéo Vị trí TB và CTR trung bình toàn site giảm xuống, trong khi tổng lượt nhấp toàn site vẫn tăng "
+            f"**{prev_tong['clicks']:,} → {cur_tong['clicks']:,}**"
+            + (f" (**+{pct_c:.0f}%**)" if prev_tong["clicks"] else "")
+            + f" và hiển thị tăng **{prev_tong['impressions']:,} → {cur_tong['impressions']:,}**."
+        )
+    if cu_r and cu_r["so_tu_khoa"] > 0:
+        c_now, c_prv = cu_r["clicks"], cu_r.get("clicks_truoc", 0)
+        i_now, i_prv = cu_r["impressions"], cu_r.get("impressions_truoc", 0)
+        if c_now >= c_prv:
+            nx.append(
+                f"🟢 **Tính riêng {cu_r['so_tu_khoa']:,} từ khoá cũ (ổn định):** Lượt nhấp tăng **{c_prv:,} → {c_now:,}** "
+                f"({c_now - c_prv:+,}) và hiển thị thay đổi **{i_prv:,} → {i_now:,}** ({i_now - i_prv:+,})."
+            )
+        elif c_prv >= 5 and c_now < c_prv * 0.7:
+            nx.append(
+                f"🟡 **Nhóm {cu_r['so_tu_khoa']:,} từ khoá cũ giảm lượt nhấp** ({c_prv:,} → {c_now:,}) – "
+                "xem bảng *Từ khoá cũ* bên dưới để kiểm tra các từ khoá tụt hạng thật sự."
+            )
+    if mat_r and mat_r["so_tu_khoa"] > 0 and (mat_r.get("clicks_truoc") or 0) >= 3:
+        nx.append(
+            f"🟡 Có **{mat_r['so_tu_khoa']:,} từ khoá không còn hiển thị kỳ này** (kỳ trước mang về "
+            f"{mat_r['clicks_truoc']:,} lượt nhấp / {mat_r['impressions_truoc']:,} hiển thị) – xem tab *Từ khoá biến mất*."
+        )
+
+    return {
+        "co_du_lieu": True,
+        "can_so_sanh": False,
+        "tong_site": {"cur": cur_tong, "prev": prev_tong},
+        "so_tu_khoa": {"cur": len(qc), "prev": len(qp), "cu": len(set_cu), "moi": len(set_moi), "mat": len(set_mat)},
+        "rows": rows,
+        "danh_sach": {"moi": ds_moi[:top], "cu": ds_cu[:top], "mat": ds_mat[:top]},
+        "nhan_xet": nx,
+    }

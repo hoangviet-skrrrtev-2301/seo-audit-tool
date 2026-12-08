@@ -113,5 +113,18 @@ expect(r["khong_ro"] == 14 and "(not set)" not in by, "(not set) đếm riêng")
 expect([x["nhom"] for x in r["rows"]] == ["chuyen_doi", "co_khach", "lech", "chi_hien_thi"], "sắp theo nhóm")
 expect(all("title" not in s.lower() for s in r["nhan_xet"]), "nhận xét không nhắc đổi title")
 
+print("Từ khoá cũ / mới:")
+expect(cs.tu_khoa_cu_moi(CUR, None)["can_so_sanh"] is True, "yêu cầu bật So sánh khi prev=None")
+with cs._con() as con:
+    con.execute("INSERT OR REPLACE INTO gsc_ngay VALUES ('2026-10-10', 'tk', 'https://example.com/blog/moi/', 'từ khoá mới toanh', 1, 80, 2800.0)")
+    con.execute("INSERT OR REPLACE INTO gsc_ngay VALUES ('2026-10-03', 'tk', 'https://example.com/blog/cu/', 'từ khoá đã biến mất', 2, 40, 600.0)")
+r = cs.tu_khoa_cu_moi(CUR, PREV)
+sk = r["so_tu_khoa"]
+expect(r["co_du_lieu"] and sk["cu"] >= 1 and sk["moi"] >= 1 and sk["mat"] >= 1,
+       "tách đúng 3 nhóm Từ khoá cũ / Từ khoá mới / Từ khoá biến mất")
+expect(any(x["query"] == "từ khoá mới toanh" for x in r["danh_sach"]["moi"])
+       and any(x["query"] == "từ khoá đã biến mất" for x in r["danh_sach"]["mat"]),
+       "danh sách chi tiết từng nhóm chính xác")
+
 print(f"\n{'TẤT CẢ ĐẠT' if not failures else f'{failures} MỤC KHÔNG ĐẠT'}")
 sys.exit(1 if failures else 0)
