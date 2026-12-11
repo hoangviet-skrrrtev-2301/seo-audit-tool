@@ -939,7 +939,7 @@ NGUON_DICH = {
     "quet": ("Quét & lịch sử", {"_cuon_toi": "neo-lich-su-quet"}, "Quét & lịch sử › Lịch sử quét"),
     "gsc": ("Search Console & GA4", {"gsc-tab__chuyen": "Việc cần làm"}, "Search Console & GA4"),
     "ga4": ("Search Console & GA4", {"gsc-tab__chuyen": "GA4"}, "Search Console & GA4 › tab GA4"),
-    "psi": ("Tốc độ (CWV)", {}, "Tốc độ (CWV)"),
+    "psi": ("Tốc độ - Core Web Vitals", {}, "Tốc độ - Core Web Vitals"),
     "index": ("Search Console & GA4", {"gsc-tab__chuyen": "Index"}, "Search Console & GA4 › tab Index"),
 }
 
@@ -1915,7 +1915,7 @@ def page_detail(rec):
 # Menu gộp còn 11 mục (đợt giao diện A, người dùng duyệt 09/11). 5 mục cũ cùng xem MỘT bản quét → tab trong "🧩 Website"
 # (WEB_TABS: tên tab → tên mục cũ; phần vẽ từng trang vẫn dùng tên mục cũ trong chuỗi elif bên dưới).
 NAV = [("", ["Tổng quan", "Báo cáo"]),
-       ("Website", ["Website", "Liên kết nội bộ", "Tốc độ (CWV)"]),
+       ("Website", ["Website", "Liên kết nội bộ", "Tốc độ - Core Web Vitals"]),
        ("Google", ["Search Console & GA4", "Từ khoá", "Theo dõi URL"]),
        ("Từng trang", ["Hồ sơ trang"]),
        ("", ["Quét & lịch sử", "Cài đặt"])]
@@ -1946,7 +1946,8 @@ def nav_css():
 
 CLEAN_PAGE_NAMES = {
     "🏠 Tổng quan": "Tổng quan", "📑 Báo cáo": "Báo cáo", "🧩 Website": "Website",
-    "🕸 Liên kết nội bộ": "Liên kết nội bộ", "⚡ Tốc độ (CWV)": "Tốc độ (CWV)",
+    "🕸 Liên kết nội bộ": "Liên kết nội bộ", "⚡ Tốc độ (CWV)": "Tốc độ - Core Web Vitals",
+    "Tốc độ (CWV)": "Tốc độ - Core Web Vitals",
     "📈 Search Console & GA4": "Search Console & GA4", "🎯 Từ khoá": "Từ khoá",
     "🔗 Theo dõi URL": "Theo dõi URL", "🔎 Hồ sơ trang": "Hồ sơ trang",
     "🔍 Quét & lịch sử": "Quét & lịch sử", "⚙️ Cài đặt": "Cài đặt",
@@ -1988,16 +1989,21 @@ def tab_bar(labels, key, pref_key=None):
         return next((lb for lb in labels if goc(lb) == goc(name)), None) if name else None
 
     init_key = f"{key}__mac_dinh"
+    labels_key = f"{key}__labels"
+    labels_tup = tuple(labels)
+    labels_changed = st.session_state.get(labels_key) != labels_tup
     jump = tim(st.session_state.pop(f"{key}__chuyen", None))   # goto(..., **{"<key>__chuyen": "GA4"})
     if jump:
         st.session_state[init_key] = jump
         st.session_state[key] = jump
-    elif st.session_state.get(init_key) not in labels:
-        # lần đầu trong phiên, hoặc số đếm trên tên tab đã đổi → giữ tab đang mở
-        st.session_state[init_key] = (tim(st.session_state.get(key)) or tim(st.session_state.get(init_key))
-                                      or tim(pref(pref_key) if pref_key else None) or labels[0])
-        if st.session_state.get(key) not in labels:
-            st.session_state.pop(key, None)
+    elif labels_changed or st.session_state.get(init_key) not in labels:
+        # Lần đầu trong phiên, hoặc danh sách nhãn tab đổi (vd. đổi khung thời gian làm số đếm trên tab khác đổi):
+        # Streamlit sẽ dựng lại st.tabs theo `default`, nên phải đồng bộ `default` về ĐÚNG tab đang mở.
+        active = (tim(st.session_state.get(key)) or tim(st.session_state.get(init_key))
+                  or tim(pref(pref_key) if pref_key else None) or labels[0])
+        st.session_state[init_key] = active
+        st.session_state[key] = active
+    st.session_state[labels_key] = labels_tup
     default = st.session_state[init_key]
     st.tabs(labels, key=key, default=default, on_change="rerun")
     cur = st.session_state.get(key)
@@ -4614,8 +4620,8 @@ elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
     tieu_de(f"Vấn đề đã hết ({len(het)})", sub=True)
     show_table(issues_table(het), "diff-het", empty="Không có vấn đề nào hết.")
 
-# ============================================================== Tốc độ (CWV)
-elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)"):
+# ============================================================== Tốc độ - Core Web Vitals
+elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)", "Tốc độ - Core Web Vitals"):
     c = cfg.get("cwv") or {}
     src = source_in_use(cfg)
     if site != "live" and src == "pagespeed":
