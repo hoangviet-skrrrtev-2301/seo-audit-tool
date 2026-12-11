@@ -4487,14 +4487,14 @@ elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
             st.info("Không có trang nào khớp bộ lọc.")
         else:
             dark = getattr(getattr(st.context, "theme", None), "type", None) == "dark"
-            st.iframe(lk.graph_html(lrun, shown, set(lk_zones), height=660, dark=dark), height=672)
+            st.iframe(lk.graph_html(lrun, shown, set(lk_zones), height=700, dark=dark), height=712)
             present = {lk._nhom_mau(r["loai"]) for r in shown}
             groups = {g: c for g, c in list(lk.MAU_LOAI.items()) + [(lk._nhom_mau("Trang khác"), lk.MAU_KHAC)]
                       if g in present}          # chú thích theo thứ tự màu cố định
             st.html('<div class="hdr-legend">' + "".join(
                 f'<span><i style="background:{c[1] if dark else c[0]}"></i>{g}</span>' for g, c in groups.items())
                 + '<span class="sep">Chấm to = sức mạnh nội bộ cao · viền đậm = mồ côi / cụt · viền đứt = noindex · '
-                  'đường liền = trong nội dung, đứt = khối phụ, mờ = menu</span></div>')
+                  'đường liền = trong nội dung, đứt = khối phụ, mờ = menu · khi chọn 1 trang: xanh lá = link vào, cam = link ra, tím = 2 chiều</span></div>')
     elif tab == "Trang mồ côi":
         huong_dan("**Trang mồ côi** = trang cho Google index nhưng **không bài / trang nào đặt link trong nội dung** trỏ "
                     "tới – chỉ có link ở menu / chân trang (hoặc không có link nào). Google ít coi trọng và người đọc khó "

@@ -90,8 +90,15 @@ expect(R["/blog/b/"]["suc_manh"] > 0 and pr_eq, "PageRank chạy được cả k
 old = {u: {k: v for k, v in p.items() if k != "link_vi_tri"} for u, p in pages.items()}
 _, _, est2 = lk.graph({"base": B, "pages": old})
 expect(est2, "bản quét cũ chưa có vị trí link → báo đang ước lượng")
-html_map = lk.graph_html(run, rows, {"noi_dung"})
+html_map = lk.graph_html(run, rows, {"noi_dung"}, clusters=[
+    {"ten": "Cụm HDR", "pillars": ["/blog/a/"], "categories": [], "clusters": ["/blog/b/"]}
+], layout="depth")
 expect("vis-network@9.1.9" in html_map and '"/blog/b/"' not in html_map.split("const D")[0], "tạo được HTML bản đồ")
+expect('"Cụm HDR"' in html_map and '"cluster_role": "pillar"' in html_map, "bản đồ gắn đúng Cụm chủ đề và vai trò Pillar")
+expect('"layout": "depth"' in html_map and "Theo tầng độ sâu" in html_map and "Gom theo cụm" in html_map, "bản đồ đủ 3 chế độ bố cục")
+expect("search-in" in html_map and "btn-png" in html_map and "btn-fs" in html_map and "panel-list" in html_map,
+       "bản đồ có tìm kiếm URL, tải PNG, toàn màn hình và thẻ chi tiết link vào/ra")
+expect("important" in html_map and "refreshLabels" in html_map, "bản đồ có ẩn/hiện nhãn thông minh theo mức zoom")
 
 if __name__ == "__main__":
     print(f"\n{'TẤT CẢ ĐẠT' if not failures else f'{failures} MỤC KHÔNG ĐẠT'}")
