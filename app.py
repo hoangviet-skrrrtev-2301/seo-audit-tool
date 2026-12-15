@@ -1784,7 +1784,7 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
         st.caption(empty)
         return [] if multi_select else None
     all_cols = list(full_raw_df.columns)
-    allow_col_select = len(all_cols) >= 3
+    allow_col_select = len(all_cols) >= 5
     vis_cols = get_saved_table_cols(key, all_cols) if allow_col_select else all_cols
     raw_df = full_raw_df[vis_cols].copy() if (allow_col_select and vis_cols != all_cols) else (
         full_raw_df.copy() if isinstance(full_raw_df, pd.DataFrame) else full_raw_df
@@ -1811,41 +1811,6 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
                         fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{int(round(v)):,}"
                     else:
                         fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{v:,.1f}"
-
-    # Đưa thanh gợi ý + nút Tuỳ chỉnh cột gọn lên góc trên bên phải bảng (không phải cuộn xuống đáy mới thấy)
-    if allow_col_select:
-        nk = _norm_tbl_key(key)
-        ver = st.session_state.get(f"_col_ver_{nk}", 0)
-        is_custom_cols = len(vis_cols) < len(all_cols)
-        pop_lbl = f"Tuỳ chỉnh cột ({len(vis_cols)}/{len(all_cols)})" if is_custom_cols else "Tuỳ chỉnh cột"
-        fc1, fc2 = st.columns([4.6, 1.3], vertical_alignment="center")
-        cap_parts = []
-        if hint:
-            cap_parts.append("Tích chọn một hoặc nhiều dòng để thao tác." if multi_select else "Bấm vào dòng để xem đủ nội dung.")
-        if is_custom_cols:
-            cap_parts.append(f"Đang hiện {len(vis_cols)}/{len(all_cols)} cột (đã lưu)")
-        if cap_parts:
-            fc1.caption(" · ".join(cap_parts))
-        with fc2.popover(pop_lbl, width="stretch"):
-            st.markdown("**Chọn các cột hiển thị trong bảng** (tự động nhớ cho những lần mở sau):")
-            picked_ms = st.multiselect(
-                "Các cột hiển thị",
-                all_cols,
-                default=[c for c in vis_cols if c in all_cols],
-                key=f"tbl-cols-ms-{key}-{ver}",
-            )
-            if st.button("Lưu cột hiển thị", type="primary", width="stretch", key=f"tbl-cols-save-{key}"):
-                final_cols = [c for c in all_cols if c in picked_ms] or [all_cols[0]]
-                set_saved_table_cols(key, final_cols, all_cols)
-                st.toast(f"Đã lưu hiển thị {len(final_cols)}/{len(all_cols)} cột cho bảng này")
-                st.rerun()
-            if is_custom_cols:
-                if st.button("Hiện tất cả cột (mặc định)", width="stretch", key=f"tbl-cols-reset-{key}"):
-                    set_saved_table_cols(key, None, all_cols)
-                    st.toast("Đã khôi phục tất cả cột của bảng")
-                    st.rerun()
-    elif hint:
-        st.caption("Tích chọn một hoặc nhiều dòng để thao tác." if multi_select else "Bấm vào dòng để xem đủ nội dung.")
 
     kw = {
         "width": "stretch",
@@ -1875,6 +1840,41 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
     # bấm ô vuông đầu dòng (rows) hoặc bấm vào bất kỳ ô nào (cells) đều mở dòng đó
     rows = list(getattr(sel, "rows", None) or []) or [c[0] for c in (getattr(sel, "cells", None) or [])]
     valid_rows = [i for i in rows if 0 <= i < len(full_raw_df)]
+
+    # Đặt thanh gợi ý + nút Tuỳ chỉnh cột (chỉ cho bảng >= 5 cột) ngay dưới đáy bảng để không bị thanh toolbar nổi góc trên của st.dataframe đè lên
+    if allow_col_select:
+        nk = _norm_tbl_key(key)
+        ver = st.session_state.get(f"_col_ver_{nk}", 0)
+        is_custom_cols = len(vis_cols) < len(all_cols)
+        pop_lbl = f"Tuỳ chỉnh cột ({len(vis_cols)}/{len(all_cols)})" if is_custom_cols else "Tuỳ chỉnh cột"
+        fc1, fc2 = st.columns([4.4, 1.4], vertical_alignment="center")
+        cap_parts = []
+        if hint and not valid_rows:
+            cap_parts.append("Tích chọn một hoặc nhiều dòng để thao tác." if multi_select else "Bấm vào dòng để xem đủ nội dung.")
+        if is_custom_cols:
+            cap_parts.append(f"Đang hiện {len(vis_cols)}/{len(all_cols)} cột (đã lưu)")
+        if cap_parts:
+            fc1.caption(" · ".join(cap_parts))
+        with fc2.popover(pop_lbl, width="stretch"):
+            st.markdown("**Chọn các cột hiển thị trong bảng** (tự động nhớ cho những lần mở sau):")
+            picked_ms = st.multiselect(
+                "Các cột hiển thị",
+                all_cols,
+                default=[c for c in vis_cols if c in all_cols],
+                key=f"tbl-cols-ms-{key}-{ver}",
+            )
+            if st.button("Lưu cột hiển thị", type="primary", width="stretch", key=f"tbl-cols-save-{key}"):
+                final_cols = [c for c in all_cols if c in picked_ms] or [all_cols[0]]
+                set_saved_table_cols(key, final_cols, all_cols)
+                st.toast(f"Đã lưu hiển thị {len(final_cols)}/{len(all_cols)} cột cho bảng này")
+                st.rerun()
+            if is_custom_cols:
+                if st.button("Hiện tất cả cột (mặc định)", width="stretch", key=f"tbl-cols-reset-{key}"):
+                    set_saved_table_cols(key, None, all_cols)
+                    st.toast("Đã khôi phục tất cả cột của bảng")
+                    st.rerun()
+    elif hint and not valid_rows:
+        st.caption("Tích chọn một hoặc nhiều dòng để thao tác." if multi_select else "Bấm vào dòng để xem đủ nội dung.")
 
     if multi_select:
         recs = [full_raw_df.iloc[i] for i in valid_rows]
