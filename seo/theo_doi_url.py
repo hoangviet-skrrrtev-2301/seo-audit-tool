@@ -56,21 +56,34 @@ def _danh_sach_su_kien_cfg(cfg=None):
         return ["cta_click"]
 
 
+def _danh_sach_su_kien_phu_cfg(cfg=None):
+    """Đọc danh sách sự kiện hành vi quan tâm mua hàng (lớp phụ) từ cau-hinh.yaml."""
+    try:
+        if cfg is None:
+            from .config import load_config
+            cfg = load_config()
+        from .google_data import gcfg
+        return gcfg(cfg).get("su_kien_phu_list") or []
+    except Exception:
+        return []
+
+
 def danh_sach_chi_so(cfg=None) -> dict:
     """Trả về dict mã chỉ số → nhãn hiển thị, tự động cập nhật theo các sự kiện GA4 trong Cài đặt.
-    - Nếu chỉ có 1 sự kiện (vd: cta_click) → 'su_kien': 'Sự kiện chính (cta_click)'
-    - Nếu có nhiều sự kiện (vd: cta_click, contact_click, generate_lead) →
-      + 'su_kien': 'Tổng sự kiện chính (cta_click, contact_click...)'
-      + 'ev:cta_click': 'Sự kiện: cta_click'
-      + 'ev:contact_click': 'Sự kiện: contact_click'
-      + 'ev:generate_lead': 'Sự kiện: generate_lead'
+    Tách rạch ròi 2 lớp:
+    - Lớp 1 (Chuyển đổi chính): 'su_kien' (tổng) + 'ev:<ten>' ('Sự kiện: <ten>')
+    - Lớp 2 (Hành vi quan tâm mua hàng – không cộng vào Sự kiện chính): 'ev:<ten>' ('Quan tâm: <ten>')
     """
     sk_list = _danh_sach_su_kien_cfg(cfg)
+    sk_phu = _danh_sach_su_kien_phu_cfg(cfg)
     lbl_all = f"Sự kiện chính ({sk_list[0]})" if len(sk_list) == 1 else f"Tổng sự kiện chính ({', '.join(sk_list)})"
     out = {"su_kien": lbl_all}
     if len(sk_list) > 1:
         for ev in sk_list:
             out[f"ev:{ev}"] = f"Sự kiện: {ev}"
+    for ev in sk_phu:
+        if f"ev:{ev}" not in out:
+            out[f"ev:{ev}"] = f"Quan tâm: {ev}"
     for k, v in CHI_SO.items():
         if k != "su_kien":
             out[k] = v

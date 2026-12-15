@@ -209,15 +209,19 @@ def sync(cfg, progress=None, today=None):
             if "ga4_loi" not in out:
                 try:
                     sk_list = gc.get("su_kien_chinh_list") or [gc["su_kien_chinh"]]
-                    sk_sig = "|".join(sk_list)
+                    sk_phu_list = gc.get("su_kien_phu_list") or []
+                    sk_all_list = gc.get("su_kien_theo_doi_list") or (sk_list + sk_phu_list)
+                    sk_chinh_set = set(sk_list)
+                    sk_sig = "|".join(sk_list) + ("::" + "|".join(sk_phu_list) if sk_phu_list else "")
                     prev_cta_sync = con.execute("SELECT site FROM dong_bo WHERE nguon = 'ga4_cta'").fetchone()
                     co = con.execute("SELECT 1 FROM ga4_ngay WHERE kieu = 'cta' LIMIT 1").fetchone()
                     co_ev = con.execute("SELECT 1 FROM ga4_ngay WHERE kieu = 'cta_ev' LIMIT 1").fetchone()
-                    sk_changed = bool(not prev_cta_sync or prev_cta_sync["site"] != sk_sig or (len(sk_list) > 1 and not co_ev))
+                    sk_changed = bool(not prev_cta_sync or prev_cta_sync["site"] != sk_sig or (len(sk_all_list) > 1 and not co_ev))
                     c_start = date.fromisoformat(first) if (not co or sk_changed) else start
                     if progress:
                         progress(6, 7, f"GA4: {gc['su_kien_chinh']} theo trang {c_start:%d/%m/%Y} → {end:%d/%m/%Y}")
-                    ev_filter = ("eventName", "exact", sk_list[0]) if len(sk_list) == 1 else ("eventName", "regex", gc["su_kien_chinh_regex"])
+                    ev_rx = gc.get("su_kien_theo_doi_regex") or gc["su_kien_chinh_regex"]
+                    ev_filter = ("eventName", "exact", sk_all_list[0]) if len(sk_all_list) == 1 else ("eventName", "regex", ev_rx)
                     c_rows = []
                     for r in g.ga4_report(sess, s, c_start, end, ["date", "pagePath", "eventName"],
                                           ["eventCount", "totalUsers"],
@@ -227,11 +231,12 @@ def sync(cfg, progress=None, today=None):
                         p_str = r.get("pagePath", "")
                         ev_name = r.get("eventName", "")
                         c_rows.append((d_str, "cta_ev", p_str, ev_name, 0, r["totalUsers"], 0, r["eventCount"]))
-                    # Gộp sẵn tổng mọi sự kiện chính theo (date, pagePath) vào kieu='cta' để giữ nguyên tốc độ cho Tổng quan / Báo cáo
+                    # CHỈ cộng các sự kiện chuyển đổi chính (sk_chinh_set) vào kieu='cta' — không lẫn hành vi quan tâm phụ!
                     agg_cta = defaultdict(lambda: [0, 0])
-                    for d_str, _, p_str, _, _, u_cnt, _, e_cnt in c_rows:
-                        agg_cta[(d_str, p_str)][0] += u_cnt
-                        agg_cta[(d_str, p_str)][1] += e_cnt
+                    for d_str, _, p_str, ev_name, _, u_cnt, _, e_cnt in c_rows:
+                        if ev_name in sk_chinh_set:
+                            agg_cta[(d_str, p_str)][0] += u_cnt
+                            agg_cta[(d_str, p_str)][1] += e_cnt
                     for (d_str, p_str), (u_sum, e_sum) in agg_cta.items():
                         c_rows.append((d_str, "cta", p_str, "", 0, u_sum, 0, e_sum))
                     if sk_changed:

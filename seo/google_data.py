@@ -72,6 +72,12 @@ def parse_su_kien_chinh(raw) -> list[str]:
     return list(dict.fromkeys(parts)) or ["cta_click"]
 
 
+def parse_su_kien_phu(raw) -> list[str]:
+    """Tách chuỗi cấu hình sự kiện hành vi quan tâm GA4 (cho phép rỗng)."""
+    parts = [x.strip() for x in re.split(r"[,;|]+", str(raw or "")) if x.strip()]
+    return list(dict.fromkeys(parts))
+
+
 def gcfg(cfg):
     out = dict(MAC_DINH)
     g_raw = cfg.get("google") or {}
@@ -82,6 +88,16 @@ def gcfg(cfg):
     out["su_kien_chinh"] = ", ".join(sk_list)
     out["su_kien_chinh_list"] = sk_list
     out["su_kien_chinh_regex"] = "|".join(re.escape(x) for x in sk_list)
+    # Lớp 2: Hành vi quan tâm mua hàng (Micro-conversions) – tách biệt hoàn toàn, không cộng vào Sự kiện chính
+    sk_phu_raw = g_raw.get("su_kien_phu_ga4") or g_raw.get("su_kien_phu") or ""
+    sk_chinh_set = set(sk_list)
+    sk_phu_list = [x for x in parse_su_kien_phu(sk_phu_raw) if x not in sk_chinh_set]
+    out["su_kien_phu"] = ", ".join(sk_phu_list)
+    out["su_kien_phu_list"] = sk_phu_list
+    out["su_kien_phu_regex"] = "|".join(re.escape(x) for x in sk_phu_list)
+    all_ev_list = sk_list + sk_phu_list
+    out["su_kien_theo_doi_list"] = all_ev_list
+    out["su_kien_theo_doi_regex"] = "|".join(re.escape(x) for x in all_ev_list)
     return out
 
 
@@ -674,7 +690,10 @@ def analyze(data, cfg, crawl_run=None):
         for p_cta, c_info in sorted((ga_cur.get("cta_trang") or {}).items(), key=lambda kv: -kv[1]["key_events"]):
             hv_p = trang_hv_cur.get(p_cta) or {}
             s_p = hv_p.get("sessions", 0)
-            ev_breakdown = cta_ev_p_map.get(p_cta) or {}
+            ev_breakdown = {
+                k: v for k, v in (cta_ev_p_map.get(p_cta) or {}).items()
+                if k in set(gc.get("su_kien_chinh_list") or ["cta_click"])
+            }
             detail_ev = ", ".join(f"{k}: {v}" for k, v in sorted(ev_breakdown.items(), key=lambda x: -x[1]))
             ga_tables["su_kien_trang"].append({
                 "path": p_cta,

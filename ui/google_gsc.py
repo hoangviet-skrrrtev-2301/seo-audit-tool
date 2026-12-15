@@ -855,11 +855,19 @@ def render_search_console(ctx):
                     column_config={"Chi tiết từng sự kiện": st.column_config.TextColumn(width="medium")},
                 )
 
+                all_ev_df = ga4_events_table(an, chi_quan_trong=False)
+                sk_phu_list = gc.get("su_kien_phu_list") or []
+                if sk_phu_list and not all_ev_df.empty and "Tên sự kiện" in all_ev_df.columns:
+                    phu_df = all_ev_df[all_ev_df["Tên sự kiện"].isin(sk_phu_list)].reset_index(drop=True)
+                    st.markdown(
+                        f"**Hành vi quan tâm mua hàng** *(tách riêng, không cộng vào Sự kiện chính: `{gc['su_kien_phu']}`)*"
+                    )
+                    show_table(phu_df, "g-ga4-micro-events", empty="Chưa ghi nhận hành vi quan tâm nào trong kỳ này.")
+
                 st.markdown(
                     f"**Toàn bộ Sự kiện trên website (`All Events` – tổng cộng {ev_tot_g:,} lượt sự kiện)**"
                     if co_mr_top else "**Toàn bộ Sự kiện trên website (`All Events`)**"
                 )
-                all_ev_df = ga4_events_table(an, chi_quan_trong=False)
                 if all_ev_df.empty or not co_mr_top:
                     st.caption("Bấm **Cập nhật từ Google** ở đầu trang để đồng bộ danh sách toàn bộ sự kiện (`page_view`, `scroll`, `user_engagement`, `click`…) từ GA4.")
                 if not all_ev_df.empty:
