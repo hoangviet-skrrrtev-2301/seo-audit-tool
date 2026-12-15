@@ -126,9 +126,18 @@ def bat_dau(loai: str, ten: str, params: dict, du_an_ten: str = "") -> tuple[boo
     if cur and cur.get("trang_thai") == "running":
         return False, f"Đang có tác vụ '{cur.get('ten')}' chạy ngầm (bắt đầu lúc {cur.get('bat_dau', '')[11:19]}). Vui lòng đợi xong hoặc bấm Dừng."
 
-    busy = core.busy_info()
-    if busy:
-        return False, f"Đang có tiến trình khác sử dụng dữ liệu ({busy.get('label', 'khác')}). Vui lòng thử lại sau."
+    lock_p = config.DATA_DIR / "dang-chay.lock"
+    if lock_p.exists():
+        try:
+            linfo = json.loads(lock_p.read_text(encoding="utf-8"))
+        except Exception:
+            linfo = {}
+        if linfo.get("pid") and _pid_alive(linfo["pid"]):
+            return False, f"Đang có tiến trình khác sử dụng dữ liệu ({core.TEN_VIEC.get(linfo.get('kind'), 'đang chạy')}). Vui lòng thử lại sau."
+        try:
+            lock_p.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     job_id = uuid.uuid4().hex[:8]
     now = datetime.now().isoformat(timespec="seconds")
@@ -164,7 +173,7 @@ def bat_dau(loai: str, ten: str, params: dict, du_an_ten: str = "") -> tuple[boo
     env["PYTHONUTF8"] = "1"
     env["SEO_DATA_DIR"] = str(config.DATA_DIR.resolve())
     env["SEO_CONFIG"] = str(config.CONFIG_PATH.resolve())
-    env["SEO_REPORTS_DIR"] = str(config.REPORTS_DIR.resolve())
+    env["SEO_REPORTS_DIR"] = str(config.REPORT_DIR.resolve())
 
     kwargs = {
         "cwd": str(config.ROOT.resolve()),
@@ -272,7 +281,7 @@ def _run_worker(job_file: str) -> int:
 
         elif loai == "google_sync":
             from . import bao_cao, google_sync
-            out = google_sync.sync(cfg, progress=_prog, force_full=bool(params.get("force_full", False)))
+            out = google_sync.sync(cfg, progress=_prog)
             _prog(7, 7, "Đang cập nhật Báo cáo Ngày / Tuần / Tháng…")
             try:
                 bao_cao.cap_nhat(log=None, cfg=cfg)

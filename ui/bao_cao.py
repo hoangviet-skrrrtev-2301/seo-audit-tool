@@ -44,21 +44,9 @@ def render_bao_cao(ctx):
             st.toast("Đã cập nhật: " + (", ".join(done) if done else "không có gì mới"))
         if f3.button("Đồng bộ Google & Cập nhật", type="primary", width="stretch",
                      disabled=not gsettings().get("email"),
-                     help="Lấy dữ liệu mới nhất từ Google (GSC + GA4) ngay lúc này rồi ghi đè lại các báo cáo Đang cập nhật "
-                          "(dùng khi kiểm tra lại vào buổi chiều/tối mà không cần chờ sáng hôm sau)"):
-            bar = st.progress(0.0, text="Đang đồng bộ dữ liệu từ Google…")
-            try:
-                google_sync(cfg, progress=lambda d_, t_, m_: bar.progress(min(d_ / max(t_, 1), 1.0), text=m_))
-            except GoogleError as e:
-                bar.empty()
-                st.error(str(e))
-                st.stop()
-            bar.progress(0.95, text="Đang ghi đè các báo cáo còn thiếu dữ liệu…")
-            done = bc.cap_nhat(log=None, cfg=cfg)
-            bar.empty()
-            period_data.clear()
-            st.toast("Đã đồng bộ Google & cập nhật: " + (", ".join(done) if done else "đã kiểm tra đầy đủ"))
-            st.rerun()
+                     help="Chạy ngầm lấy dữ liệu mới nhất từ Google (GSC + GA4) rồi tự cập nhật các báo cáo Đang cập nhật "
+                          "(bạn có thể chuyển sang trang khác làm việc trong lúc chờ)."):
+            chay_tac_vu_nen("google_sync", "Đồng bộ Google & Cập nhật Báo cáo", {"force_full": False})
         _cur_taobu_bc = bc.cho_phep_tao_bu_ngay(cfg)
         _bc_proj_ma = (du_an.dang_chon() or {}).get("ma") or "root"
         _new_taobu_bc = st.toggle(

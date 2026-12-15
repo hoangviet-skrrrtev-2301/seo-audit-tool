@@ -908,14 +908,9 @@ def render_search_console(ctx):
         if b_bad:
             st.warning(f"Bỏ qua {len(b_bad)} dòng không thuộc {ACTIVE_HOST}: " + ", ".join(b_bad[:5])
                        + (" …" if len(b_bad) > 5 else ""))
-        if st.button(f"Kiểm tra {len(b_ok[:300])} URL", disabled=not b_ok, key="idx-bulk-btn"):
-            bar = st.progress(0.0, text="Đang bắt đầu…")
-            try:
-                st.session_state["idx-bulk-res"] = google_index_paths(
-                    b_ok[:300], progress=lambda dn, tt, mm: bar.progress(min(dn / max(tt, 1), 1.0), text=mm))
-            except GoogleError as e:
-                st.error(str(e))
-            bar.empty()
+        if st.button(f"Kiểm tra {len(b_ok[:300])} URL", disabled=not b_ok, key="idx-bulk-btn",
+                     help="Chạy ngầm kiểm tra Index Google cho danh sách URL đã nhập và tự gộp vào bảng Index ở trên."):
+            chay_tac_vu_nen("kiem_index", f"Kiểm tra Index ({len(b_ok[:300])} URL)", {"paths": b_ok[:300]})
         bres = st.session_state.get("idx-bulk-res")
         if bres:
             bdf = index_table({"base": cfg["sites"]["live"]["base"].rstrip("/"), "results": bres})
