@@ -1041,7 +1041,7 @@ def render_theo_doi_url(ctx):
                      + (f'<span class="hdr-chip">{c_["co_so"]} / {sm["n"]} URL có số (GSC)</span>' if paths_g else "")
                      + (f'<span class="hdr-chip">{nn_url}: {len(paths_g)} / {len(paths_all_g)} URL</span>'
                         if nn_url != "Cả hai" else "")
-                     + (f'<span class="hdr-chip">⚠️ {len(al)} cảnh báo</span>' if al else "") + "</div>")
+                     + (f'<span class="hdr-chip">🟡 {len(al)} cảnh báo</span>' if al else "") + "</div>")
             all_url_cols_g = _cot_bang_nhom_url(hien_thi, bool(prev), chi_so_map, include_gsc_kw=True)
             cot_url_cur_g = get_saved_table_cols(f"url-tbl-{grp['id']}", all_url_cols_g)
             cot_url_kw_ct = get_saved_table_cols("url-multi-kw", COT_BANG_URL_KW_CT)
@@ -1249,7 +1249,7 @@ def render_theo_doi_url(ctx):
                         if multi_kw_rows:
                             show_table(pd.DataFrame(multi_kw_rows), f"url-multi-kw-{grp['id']}", hint=False)
                         else:
-                            st.caption(f"✓ URL `{sel_u_path}` chưa có từ khoá truy vấn nào hiển thị tên trong GSC ở kỳ này (chưa có lượt hiển thị hoặc truy vấn quá ít nên Google ẩn danh).")
+                            st.caption(f"URL `{sel_u_path}` chưa có từ khoá truy vấn nào hiển thị tên trong GSC ở kỳ này (chưa có lượt hiển thị hoặc truy vấn quá ít nên Google ẩn danh).")
                     elif multi_kw_rows:
                         st.markdown(f"**Chi tiết từ khoá truy vấn dẫn tới URL trong GSC ({len(target_urls_kw)} URL · {len(multi_kw_rows)} từ khoá)**")
                         show_table(pd.DataFrame(multi_kw_rows), f"url-multi-kw-{grp['id']}", hint=False)

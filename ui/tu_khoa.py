@@ -303,7 +303,7 @@ def render_tu_khoa(ctx):
                 f'<span class="hdr-chip">Chỉ số chính: {html_escape(tk.CHI_SO_BO.get(cs_bo, cs_bo))}</span>'
                 + (f'<span class="hdr-chip">{c_["co_so"]} / {sm["n"]} từ khoá có số (GSC)</span>' if rows_tk else "")
                 + (f'<span class="hdr-chip">{nn_tk}: {len(rows_tk)} / {n_bo} từ khoá</span>' if nn_tk != "Cả hai" else "")
-                + (f'<span class="hdr-chip">⚠️ {len([a for a in al if a["muc_do"] != "thong_tin"])} cảnh báo</span>'
+                + (f'<span class="hdr-chip">🟡 {len([a for a in al if a["muc_do"] != "thong_tin"])} cảnh báo</span>'
                    if any(a["muc_do"] != "thong_tin" for a in al) else "")
                 + "</div>"
             )
@@ -448,7 +448,7 @@ def render_tu_khoa(ctx):
                 if top_p in targets:
                     return "✅"
                 ranked = {p["page"] for p in (k["cur"].get("pages_detail") or [])}
-                return "🟡 (URL phụ)" if (ranked & set(targets)) else "⚠️"
+                return "🟡 (URL phụ)" if (ranked & set(targets)) else "🟡"
 
             def _fmt_onpage(kw):
                 rs = onp_list.get(kw) or []
@@ -525,7 +525,7 @@ def render_tu_khoa(ctx):
                     if multi_rows:
                         show_table(pd.DataFrame(multi_rows), f"tk-multi-url-{bo['id']}", hint=False)
                     elif sel_kw_val:
-                        st.caption(f"✓ Từ khoá `{sel_kw_val}` chưa có URL xếp hạng nào trong GSC ở kỳ này.")
+                        st.caption(f"Từ khoá `{sel_kw_val}` chưa có URL xếp hạng nào trong GSC ở kỳ này.")
                 if al:
                     show_issues(sort_issues(al), f"tk-al-{bo['id']}", default_levels=("loi", "canh_bao", "thong_tin"))
 

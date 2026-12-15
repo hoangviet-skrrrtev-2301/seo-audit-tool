@@ -64,13 +64,14 @@ def render_ho_so_trang(ctx):
     if is_bilingual_hs:
         cp, _, _ = vi_en_pairs(run, cfg)
         twin = next((x["en"] for x in cp if x["vi"] == path), None) or next((x["vi"] for x in cp if x["en"] == path), None)
-    k = st.columns(6)
-    k[0].metric("Mã", rec.get("status"))
-    k[1].metric("Index", ("noindex" if rec.get("noindex") else "index") if "title" in rec else "–")
-    k[2].metric("Cách trang chủ", f"{rec['do_sau']} nhấp" if rec.get("do_sau") is not None else "–")
-    k[3].metric("Link trỏ tới", rec.get("link_tro_toi", "–"))
-    k[4].metric("Số từ", rec.get("so_tu", "–"))
-    k[5].metric("Lỗi / cảnh báo", f"{cnt_i.get('loi', 0)} / {cnt_i.get('canh_bao', 0)}", help="🔴 lỗi / 🟡 cảnh báo của trang này trong bản quét")
+    k1 = st.columns(3)
+    k1[0].metric("Mã HTTP", rec.get("status"))
+    k1[1].metric("Trạng thái Index", ("noindex" if rec.get("noindex") else "index") if "title" in rec else "–")
+    k1[2].metric("Lỗi / cảnh báo", f"{cnt_i.get('loi', 0)} / {cnt_i.get('canh_bao', 0)}", help="🔴 lỗi / 🟡 cảnh báo của trang này trong bản quét")
+    k2 = st.columns(3)
+    k2[0].metric("Cách trang chủ", f"{rec['do_sau']} nhấp" if rec.get("do_sau") is not None else "–")
+    k2[1].metric("Link nội bộ trỏ tới", rec.get("link_tro_toi", "–"))
+    k2[2].metric("Số từ nội dung", rec.get("so_tu", "–"))
     a1, a2 = st.columns([4, 1.6], vertical_alignment="center")
     twin_note = (
         (f" · bản {'EN' if ngon_ngu(path, cfg=cfg, run=run) == 'vi' else 'VI'}: **{twin}**" if twin else " · chưa có bản ngôn ngữ còn lại")
@@ -320,7 +321,7 @@ def render_lien_ket(ctx):
             tom_tat="Nguồn: Quét website · việc chính: trang mồ côi và trang cụt")
     full_runs = [r for r in runs if r["mode"] == "full"]
     if not full_runs:
-        st.info("Chưa có lần quét toàn bộ site – vào Quét & lịch sử bấm **▶ Quét toàn bộ site**.")
+        st.info("Chưa có lần quét toàn bộ site – vào Quét & lịch sử bấm **Quét toàn bộ site**.")
         st.stop()
     with st.container(key="loc-lk"):
         lr = st.selectbox("Bản quét", full_runs, format_func=run_label, key="lk-run")
@@ -590,13 +591,14 @@ def render_lien_ket(ctx):
                 st.rerun()
 
             tq = bl_res["tong_quan"]
-            bk = st.columns(6)
-            bk[0].metric("Tổng Backlink", f"{tq['tong_backlink']:,}")
-            bk[1].metric("Referring Domains", f"{tq['so_domain']:,}")
-            bk[2].metric("Trang đích nhận link", f"{tq['so_trang_dich']:,}")
-            bk[3].metric("Tỷ lệ Dofollow", f"{tq['ty_le_dofollow']:.1f}%" if tq["ty_le_dofollow"] is not None else "—")
-            bk[4].metric("DR trung bình", f"{tq['dr_tb']:.1f}" if tq["dr_tb"] is not None else "—")
-            bk[5].metric(
+            bk1 = st.columns(3)
+            bk1[0].metric("Tổng Backlink", f"{tq['tong_backlink']:,}")
+            bk1[1].metric("Referring Domains", f"{tq['so_domain']:,}")
+            bk1[2].metric("Trang đích nhận link", f"{tq['so_trang_dich']:,}")
+            bk2 = st.columns(3)
+            bk2[0].metric("Tỷ lệ Dofollow", f"{tq['ty_le_dofollow']:.1f}%" if tq["ty_le_dofollow"] is not None else "—")
+            bk2[1].metric("DR trung bình", f"{tq['dr_tb']:.1f}" if tq["dr_tb"] is not None else "—")
+            bk2[2].metric(
                 "Trang đích lỗi",
                 tq["so_trang_loi"],
                 help="Số trang đích đang có backlink trỏ về nhưng trạng thái trên site là 404 / 301 / noindex",

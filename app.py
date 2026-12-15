@@ -1137,7 +1137,7 @@ def auto_panel(key_prefix="auto"):
                     n_red = sum(int(r.get("loi") or 0) for r in v_list)
                     prev_rows.append({
                         "Thời điểm": fmt_time(h["bat_dau"]),
-                        "Kết quả": f"✅ {n_ok}/{len(v_list)} việc xong" if n_ok == len(v_list) else f"⚠️ {n_ok}/{len(v_list)} việc xong",
+                        "Kết quả": f"✅ {n_ok}/{len(v_list)} việc xong" if n_ok == len(v_list) else f"🟡 {n_ok}/{len(v_list)} việc xong",
                         "Lỗi đỏ": n_red,
                         "Các hạng mục đã chạy": " · ".join(r["ten"] for r in v_list),
                     })
@@ -1331,7 +1331,7 @@ def ky_card(prefix, default="28 ngày gần nhất", nn=False):
         thieu = bool(prev and first and prev[0] < first)      # kỳ trước có ngày chưa có dữ liệu → không so (tránh ▲ ảo)
         st.caption(f"Kỳ: **{cur[0]:%d/%m/%Y} → {cur[1]:%d/%m/%Y}** ({(cur[1] - cur[0]).days + 1} ngày)"
                    + (f" · so với {prev[0]:%d/%m/%Y} → {prev[1]:%d/%m/%Y}" if prev and not thieu else "")
-                   + (f" · ⚠️ kỳ so sánh {prev[0]:%d/%m/%Y} → {prev[1]:%d/%m/%Y} có ngày chưa có dữ liệu Search Console "
+                   + (f" · 🟡 kỳ so sánh {prev[0]:%d/%m/%Y} → {prev[1]:%d/%m/%Y} có ngày chưa có dữ liệu Search Console "
                       f"(dữ liệu từ {first:%d/%m/%Y}) – chưa so sánh" if thieu else ""))
         if thieu:
             prev = None
@@ -1755,7 +1755,7 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
     """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới. Có lưu tuỳ chọn cột hiển thị."""
     full_raw_df = df.data if hasattr(df, "data") and isinstance(df.data, pd.DataFrame) else df
     if full_raw_df is None or full_raw_df.empty:
-        st.caption(f"✓ {empty}")
+        st.caption(empty)
         return None
     all_cols = list(full_raw_df.columns)
     allow_col_select = len(all_cols) >= 3
@@ -1884,16 +1884,22 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao"), enable_status=T
         df_iss = issues_table(rows)
         if enable_status:
             has_st = any((r.get("_trang_thai") or "chua_xu_ly") != "chua_xu_ly" for r in rows)
+            has_ld = any(bool(r.get("_ly_do")) for r in rows)
             if has_st:
                 df_iss.insert(
                     1,
                     "Trạng thái",
                     [
-                        (ttv.TRANG_THAI.get(r.get("_trang_thai", "chua_xu_ly"), "")
-                         + (f" ({r['_ly_do']})" if r.get("_ly_do") else ""))
-                        if (r.get("_trang_thai") or "chua_xu_ly") != "chua_xu_ly" else "⚪ Chưa xử lý"
+                        ttv.TRANG_THAI.get(r.get("_trang_thai", "chua_xu_ly"), "")
+                        if (r.get("_trang_thai") or "chua_xu_ly") != "chua_xu_ly" else ""
                         for r in rows
                     ],
+                )
+            if has_ld:
+                df_iss.insert(
+                    2 if has_st else 1,
+                    "Ghi chú / Lý do",
+                    [r.get("_ly_do") or "" for r in rows],
                 )
         sel_rec = show_table(
             df_iss,
@@ -2037,7 +2043,7 @@ def page_detail(rec):
     with st.expander(f"Ảnh trên trang ({len(rec['images'])})"):
         show_table(pd.DataFrame([{
             "Ảnh": urlparse(i["src"]).path,
-            "Alt": i["alt"] if i["co_alt"] else "⚠ KHÔNG CÓ",
+            "Alt": i["alt"] if i["co_alt"] else "Thiếu Alt",
             "Width / Height": ("Có" if i["co_kich_thuoc"] else "Thiếu") if "co_kich_thuoc" in i else "–",
             "Loading": i.get("loading") or "mặc định",
             "Vị trí": "Nội dung" if i.get("trong_main") else ("Ngoài nội dung" if "trong_main" in i else "–"),
@@ -2631,7 +2637,7 @@ with st.sidebar:
         if pcol2.button("+", key="btn-add-proj-sb", width="stretch", help="Thêm một website / dự án mới để theo dõi"):
             them_du_an_dialog()
     else:
-        if st.button("➕ Thiết lập Website đầu tiên", type="primary", width="stretch", key="btn-add-first-sb"):
+        if st.button("Thiết lập Website đầu tiên", type="primary", width="stretch", key="btn-add-first-sb"):
             them_du_an_dialog()
 
     _valid_sites = [k for k, v in cfg["sites"].items() if (v.get("base") or "").strip()] or ["live"]

@@ -573,7 +573,7 @@ def render_search_console(ctx):
         prev = compare_range(cur, cmp, custom_prev=custom_prev)
         st.caption(f"Kỳ đang xem: **{cur[0]:%d/%m/%Y} → {cur[1]:%d/%m/%Y}** ({(cur[1] - cur[0]).days + 1} ngày)"
                    + (f" · so với {prev[0]:%d/%m/%Y} → {prev[1]:%d/%m/%Y}" if prev else " · không so sánh")
-                   + (f"  \n⚠️ dữ liệu chỉ có từ {first:%d/%m/%Y}" if cur[0] < first else ""))
+                   + (f"  \n🟡 dữ liệu chỉ có từ {first:%d/%m/%Y}" if cur[0] < first else ""))
 
     _sync_sig = "|".join(f"{k}:{v.get('luc', '')}" for k, v in sorted(stt.items())) or stt["gsc"]["luc"]
     data, an = period_data(str(cur[0]), str(cur[1]), cmp, _sync_sig,
@@ -758,8 +758,8 @@ def render_search_console(ctx):
             if not co_mr_top:
                 st.info("Bấm nút **Cập nhật từ Google** ở thanh đầu trang một lần để tải đầy đủ lịch sử *Người dùng mới*, *Thu nạp người dùng*, *Tổng số sự kiện* và *Chi tiết từng sự kiện* từ GA4.")
 
-            # 6 thẻ sức khoẻ hành vi & sự kiện GA4
-            gk = st.columns(6)
+            # 6 thẻ sức khoẻ hành vi & sự kiện GA4 (chia 2 hàng × 3 cột thoáng mắt)
+            gk1 = st.columns(3)
             s_tot_g = int(t.get("ga4_sessions", 0) or 0)
             s_prev_g = int(t.get("ga4_sessions_truoc", 0) or 0)
             u_tot_g = int(t.get("ga4_users", 0) or 0)
@@ -776,31 +776,32 @@ def render_search_console(ctx):
             ev_tot_g = int(t.get("ga4_events", 0) or 0)
             ev_prev_g = int(t.get("ga4_events_truoc", 0) or 0)
 
-            gk[0].metric("Tổng phiên (GA4)", f"{s_tot_g:,}", delta=(s_tot_g - s_prev_g) if ga_so else None,
-                         help="Tổng phiên truy cập từ mọi kênh.")
-            gk[1].metric("Tổng người dùng", f"{u_tot_g:,}", delta=(u_tot_g - u_prev_g) if ga_so else None,
-                         help="Tổng số người dùng hoạt động theo ngày trong kỳ.")
-            gk[2].metric(
+            gk1[0].metric("Tổng phiên (GA4)", f"{s_tot_g:,}", delta=(s_tot_g - s_prev_g) if ga_so else None,
+                          help="Tổng phiên truy cập từ mọi kênh.")
+            gk1[1].metric("Tổng người dùng", f"{u_tot_g:,}", delta=(u_tot_g - u_prev_g) if ga_so else None,
+                          help="Tổng số người dùng hoạt động theo ngày trong kỳ.")
+            gk1[2].metric(
                 "Người dùng mới",
                 f"{nu_tot_g:,}" if co_mr_top else "–",
                 delta=(nu_tot_g - nu_prev_g) if (ga_so and co_mr_top) else None,
                 help=(f"Người dùng truy cập website lần đầu tiên ({(nu_tot_g / u_tot_g * 100):.1f}% tổng người dùng)."
                       if (co_mr_top and u_tot_g) else "Người dùng truy cập website lần đầu tiên trong kỳ."),
             )
-            gk[3].metric(
+            gk2 = st.columns(3)
+            gk2[0].metric(
                 "Tỷ lệ thoát",
                 f"{br_cur * 100:.1f}%",
                 delta=(f"{(br_cur - br_prev) * 100:+.1f} điểm %" if ga_so else None),
                 delta_color="inverse",
                 help=f"Tỷ lệ phiên không tương tác (= 100% − {er_cur * 100:.1f}% tỷ lệ tương tác). Giảm là tốt (màu xanh).",
             )
-            gk[4].metric(
+            gk2[1].metric(
                 "Thời gian tương tác TB",
                 ats.fmt_thoi_gian_tb(sec_cur) if sec_cur > 0 else "–",
                 delta=(f"{int(round(sec_cur - sec_prev)):+d}s" if (ga_so and sec_cur > 0 and sec_prev > 0) else None),
                 help=f"Thời gian tương tác trung bình mỗi phiên · Tỷ lệ tương tác: {er_cur * 100:.1f}%.",
             )
-            gk[5].metric(
+            gk2[2].metric(
                 "Sự kiện quan trọng",
                 f"{ke_tot_g:,}",
                 delta=(ke_tot_g - ke_prev_g) if ga_so else None,
@@ -970,7 +971,7 @@ def render_search_console(ctx):
         geo_en = gc2.toggle("Bao gồm cả trang tiếng Anh (/en/)", value=_def_inc_en_geo, key=f"geo-inc-en-{int(_def_inc_en_geo)}") if la_da_ngon_ngu(cfg, _c_run_gsc) else True
         gd = geo.phan_tich_geo(cfg, month=mg, crawl_run=_c_run_gsc, bao_gom_en=geo_en)
         if gd["ghi_chu_ky"]:
-            st.caption(f"⚠️ {gd['ghi_chu_ky']}")
+            st.caption(f"🟡 {gd['ghi_chu_ky']}")
         ct = gd["chi_tiet"]
         gsc_ct = ct.get("gsc") or {}
         gm = st.columns(5)

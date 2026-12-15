@@ -9,10 +9,10 @@ from datetime import datetime
 from . import store
 
 TRANG_THAI = {
-    "chua_xu_ly": "⚪ Chưa xử lý",
+    "chua_xu_ly": "Chưa xử lý",
     "dang_xu_ly": "🔵 Đang xử lý",
     "da_xong": "✅ Đã xử lý",
-    "bo_qua": "⏭ Bỏ qua",
+    "bo_qua": "Bỏ qua",
 }
 
 TRANG_THAI_AN_MAC_DINH = frozenset({"da_xong", "bo_qua"})

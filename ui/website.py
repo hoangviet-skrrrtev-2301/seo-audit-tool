@@ -419,7 +419,7 @@ def render_ket_qua_chi_tiet(ctx):
                             use_rows.append({
                                 "Trang": p_p,
                                 "Title trang": p_rec.get("title") or "",
-                                "Alt trên trang": im.get("alt") if im.get("co_alt") else "⚠ KHÔNG CÓ ALT",
+                                "Alt trên trang": im.get("alt") if im.get("co_alt") else "Thiếu Alt",
                                 "Width / Height": ("Có" if im.get("co_kich_thuoc") else "Thiếu") if "co_kich_thuoc" in im else "–",
                                 "Loading": im.get("loading") or "mặc định",
                                 "Vị trí": ("Ảnh đầu nội dung (LCP)" if im.get("vi_tri_anh") == 1
@@ -508,7 +508,7 @@ def render_ket_qua_chi_tiet(ctx):
                 "File": urlparse(u).path + (("?" + urlparse(u).query) if urlparse(u).query else ""),
                 "Loại": i["kind"].upper(), "Mã": i["status"], "KB": round(i["bytes"] / 1024) if i["bytes"] else None,
                 "Số trang dùng": used.get(u, 0),
-                "Đánh giá": "❌ lỗi" if (i["status"] == 0 or i["status"] >= 400) else "✅",
+                "Đánh giá": "🔴 Lỗi" if (i["status"] == 0 or i["status"] >= 400) else "✅ Đạt",
             } for u, i in sorted(res.items(), key=lambda kv: -kv[1]["bytes"])]), "res", empty="Không có file CSS/JS.")
             st.markdown(f"**Link ra ngoài** ({len(ext)} địa chỉ)")
             huong_dan("Chỉ báo lỗi khi 404/410 hoặc tên miền không tồn tại. Mạng xã hội hay trả 403/429 cho công cụ "
@@ -517,10 +517,10 @@ def render_ket_qua_chi_tiet(ctx):
             def verdict(i):
                 st_ = i["status"]
                 if st_ in (404, 410) or (st_ == 0 and "Resolution" in (i.get("loi") or "")):
-                    return "❌ hỏng"
+                    return "🔴 Hỏng"
                 if st_ in (401, 403, 429, 999) or st_ == 0:
                     return "⚪ không kiểm tra được (bị chặn bot / hết thời gian)"
-                return "✅ hoạt động" if st_ < 400 else f"⚠️ mã {st_}"
+                return "✅ Hoạt động" if st_ < 400 else f"🟡 Mã {st_}"
             show_table(pd.DataFrame([{"Link": u, "Mã": i["status"], "Đánh giá": verdict(i),
                                       "Đích cuối": i.get("final_url") if i.get("final_url") != u else "",
                                       "Số trang có link": ext_used.get(u, 0)} for u, i in sorted(ext.items())]),

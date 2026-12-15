@@ -55,7 +55,7 @@ def render_cai_dat(ctx):
 
     if tab == "Dự án & Website":
         huong_dan("Quản lý toàn bộ các **Dự án / Website** đang theo dõi trên công cụ này:\n\n"
-                  "- **Thêm mới**: Bấm nút **➕ Thêm Website mới** ở góc phải trên.\n"
+                  "- **Thêm mới**: Bấm nút **Thêm Website mới** ở góc phải trên.\n"
                   "- **Chuyển đổi nhanh**: Bấm **Mở dự án** ngay trên thẻ của website muốn làm việc (hoặc chọn ở góc trên thanh bên trái).\n"
                   "- **Sửa / Gỡ bỏ**: Mỗi website đều có nút **Sửa thông tin** và **Gỡ dự án** trực tiếp ngay trên thẻ dự án, thao tác độc lập cho từng website.\n"
                   "- Mỗi dự án lưu riêng kho dữ liệu (`seo.db`), file cấu hình (`cau-hinh.yaml`), bộ từ khoá, nhóm URL và báo cáo Excel.")
@@ -65,11 +65,11 @@ def render_cai_dat(ctx):
 
         hd_c1, hd_c2 = st.columns([3.2, 1.3], vertical_alignment="center")
         hd_c1.markdown(f"#### Danh sách Website đang quản lý ({len(all_projs)} dự án)")
-        if hd_c2.button("➕ Thêm Website mới", type="primary", width="stretch", key="cd-da-add-top"):
+        if hd_c2.button("Thêm Website mới", type="primary", width="stretch", key="cd-da-add-top"):
             them_du_an_dialog()
 
         if not all_projs:
-            st.info("Chưa có dự án website nào được thiết lập. Bấm **➕ Thêm Website mới** ở trên để bắt đầu.")
+            st.info("Chưa có dự án website nào được thiết lập. Bấm **Thêm Website mới** ở trên để bắt đầu.")
         else:
             for p_item in all_projs:
                 p_ma = p_item["ma"]
