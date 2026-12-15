@@ -1914,21 +1914,36 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao"), enable_status=T
                     tag = f" [{ttv.TRANG_THAI[tt_cur]}]" if tt_cur != "chua_xu_ly" else ""
                     return f"{MUC_ICON.get(r.get('muc_do', 'thong_tin'), '')} {u} — {mt}{tag}"
 
-                def_idx = 0
+                pick_key = f"ttv-pick-{key}"
+                last_sel_key = f"ttv-last-sel-{key}"
                 if has_sel:
-                    sel_u = sel_rec.get("Trang") or ""
-                    sel_m = sel_rec.get("Vấn đề") or ""
+                    sel_u = str(sel_rec.get("URL") if "URL" in sel_rec else (sel_rec.get("Trang") or "")).strip()
+                    sel_m = str(sel_rec.get("Vấn đề") or "").strip()
+                    matched_idx = None
                     for idx, r in enumerate(rows):
-                        if (r.get("url") or "") == sel_u and (r.get("mo_ta") or "") == sel_m:
-                            def_idx = idx
+                        if str(r.get("url") or "").strip() == sel_u and str(r.get("mo_ta") or "").strip() == sel_m:
+                            matched_idx = idx
                             break
+                    if matched_idx is None and sel_u:
+                        for idx, r in enumerate(rows):
+                            if str(r.get("url") or "").strip() == sel_u:
+                                matched_idx = idx
+                                break
+                    sel_sig = f"{sel_u}|{sel_m}"
+                    if matched_idx is not None and st.session_state.get(last_sel_key) != sel_sig:
+                        st.session_state[pick_key] = matched_idx
+                        st.session_state[last_sel_key] = sel_sig
+                else:
+                    st.session_state.pop(last_sel_key, None)
+
+                if pick_key in st.session_state and st.session_state[pick_key] not in opts_idx:
+                    st.session_state[pick_key] = 0
 
                 pick_idx = st.selectbox(
                     "Chọn mục cần đánh dấu (hoặc bấm trực tiếp 1 dòng trên bảng)",
                     opts_idx,
-                    index=def_idx,
                     format_func=_fmt_viec,
-                    key=f"ttv-pick-{key}",
+                    key=pick_key,
                 )
                 cur_item = rows[pick_idx]
                 cur_tt = cur_item.get("_trang_thai") or "chua_xu_ly"

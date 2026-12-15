@@ -195,11 +195,29 @@ def nhan_dien_nguon(headers: list) -> str:
         return "ahrefs_backlinks"
     if ("domain" in hs and ("domain rating" in hs or "dr" in hs) and "referring page url" not in hs):
         return "ahrefs_domains"
-    if ({"target page", "incoming links"} <= hs) or ({"trang đích", "liên kết ngoài"} <= hs) or ("linking sites" in hs and "target page" in hs):
+    if (
+        {"target page", "incoming links"} <= hs
+        or {"trang đích", "liên kết ngoài"} <= hs
+        or {"trang đích", "đường liên kết đến"} <= hs
+        or ("linking sites" in hs and "target page" in hs)
+    ):
         return "gsc_pages"
-    if ({"site", "linking pages"} <= hs) or ({"trang web", "số trang liên kết"} <= hs) or ("linking pages" in hs and "target pages" in hs):
+    if (
+        {"site", "linking pages"} <= hs
+        or {"trang web", "số trang liên kết"} <= hs
+        or {"trang web", "trang liên kết"} <= hs
+        or ("linking pages" in hs and "target pages" in hs)
+    ):
         return "gsc_sites"
-    if ({"url", "date"} <= hs or {"url", "ngày"} <= hs) and len(hs) <= 4:
+    if (
+        {"url", "date"} <= hs
+        or {"url", "ngày"} <= hs
+        or {"links", "date"} <= hs
+        or "links" in hs and len(hs) <= 2
+        or "các đường liên kết" in hs and len(hs) <= 2
+        or "liên kết mới nhất" in hs and len(hs) <= 2
+        or "linking page" in hs and len(hs) <= 3
+    ):
         return "gsc_latest"
     return "csv_chung"
 
@@ -222,15 +240,28 @@ def nhap_csv(raw_bytes: bytes, filename: str = "backlinks.csv", base_url: str = 
     for r in rows:
         src_url = _pick(
             r, "referring page url", "source url", "source_url", "referring url",
-            "from url", "url nguồn", "url",
+            "from url", "linking page", "sample link", "url nguồn", "url",
+            "links", "các đường liên kết", "liên kết mới nhất", "đường liên kết",
         )
         src_dom = _pick(
             r, "domain", "referring domain", "source domain", "source_domain",
-            "site", "trang web", "tên miền",
+            "site", "trang web", "tên miền", "trang web liên kết",
         )
         tgt_url = _pick(
             r, "target url", "target_url", "target page", "trang đích", "to url", "destination url",
         )
+        # Fallback thông minh cho file 1-2 cột có header tiếng Việt/khác chuẩn (vd. GSC Latest links):
+        # nếu chưa khớp tên cột nhưng có ô chứa http(s):// thì coi đó là URL nguồn (hoặc URL đích nếu cùng domain site)
+        if not src_url and not src_dom and not tgt_url:
+            base_host = _extract_domain(base_url) if base_url else ""
+            for col_v in r.values():
+                val_s = (col_v or "").strip()
+                if val_s.startswith(("http://", "https://")):
+                    dom_v = _extract_domain(val_s)
+                    if base_host and dom_v == base_host and not tgt_url:
+                        tgt_url = val_s
+                    elif not src_url:
+                        src_url = val_s
         anchor = _pick(r, "anchor", "anchor text", "anchor_text", "chữ neo")
         dr_val = _to_float(_pick(r, "domain rating", "dr", "authority score", "as", "da"))
         first_seen = _pick(r, "first seen", "first_seen", "date", "ngày", "discovered")
@@ -239,20 +270,28 @@ def nhap_csv(raw_bytes: bytes, filename: str = "backlinks.csv", base_url: str = 
         nf = _parse_nofollow(r)
 
         if nguon == "gsc_pages":
-            lk_cnt = _to_int(_pick(r, "incoming links", "liên kết ngoài", "links", "backlinks"), default=1)
+            lk_cnt = _to_int(_pick(r, "incoming links", "liên kết ngoài", "đường liên kết đến", "links", "backlinks"), default=1)
             src_url = ""
             src_dom = ""
         elif nguon == "gsc_sites":
-            lk_cnt = _to_int(_pick(r, "linking pages", "số trang liên kết", "links", "backlinks"), default=1)
+            lk_cnt = _to_int(_pick(r, "linking pages", "số trang liên kết", "trang liên kết", "links", "backlinks"), default=1)
             if not src_dom:
                 src_dom = _extract_domain(src_url)
             src_url = ""
+        elif nguon == "gsc_latest":
+            lk_cnt = 1
+            if not src_dom and src_url:
+                src_dom = _extract_domain(src_url)
         elif nguon == "ahrefs_domains":
             lk_cnt = _to_int(_pick(r, "links to target", "dofollow linked domains", "links", "backlinks"), default=1)
             if not src_dom:
                 src_dom = _extract_domain(src_url)
         else:
-            lk_cnt = _to_int(_pick(r, "links", "link_count", "incoming links", "linking pages"), default=1)
+            # Tránh đọc nhầm cột `links` khi chính cột `links` chứa URL nguồn (http://...)
+            lk_raw = _pick(r, "link_count", "incoming links", "linking pages", "số liên kết")
+            if not lk_raw and not str(r.get("links") or "").startswith(("http://", "https://")):
+                lk_raw = r.get("links") or ""
+            lk_cnt = _to_int(lk_raw, default=1)
             if not src_dom and src_url:
                 src_dom = _extract_domain(src_url)
 
