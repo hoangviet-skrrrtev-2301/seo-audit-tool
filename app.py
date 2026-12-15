@@ -9094,8 +9094,9 @@ else:
             hist_td = tu_dong.history(limit=1)
             sample_entry = hist_td[0] if hist_td else {"bat_dau": datetime.now().isoformat(timespec="seconds"), "ket_thuc": datetime.now().isoformat(timespec="seconds"), "viec": [{"ten": "Kiểm tra gửi Email", "ket_qua": "ok", "tom_tat": "Kết nối SMTP hoạt động tốt"}]}
             _, subj, html_b, txt_b = tb.tao_noi_dung_tu_dong(sample_entry, cfg=tmp_cfg)
+            atts_t = tb.dinh_kem_bao_cao_ngay(tmp_cfg)
             with st.spinner("Đang kết nối SMTP và gửi thử Email…"):
-                ok_t, msg_t = tb.gui_email(f"[Gửi thử] {subj}", html_b, text_body=txt_b, recipients=active_to, cfg=tmp_cfg)
+                ok_t, msg_t = tb.gui_email(f"[Gửi thử] {subj}", html_b, text_body=txt_b, recipients=active_to, attachments=atts_t, cfg=tmp_cfg)
             if ok_t:
                 st.success(msg_t)
             else:
