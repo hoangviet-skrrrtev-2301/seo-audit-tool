@@ -407,8 +407,11 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   border: 1px solid var(--hdr-line) !important;
   border-radius: 10px !important;
   padding: 4px !important;
-  gap: 4px !important;
+  gap: 3px !important;
   margin-bottom: .65rem !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: thin;
 }
 [data-baseweb="tab-highlight"],
 [data-baseweb="tab-border"] {
@@ -416,14 +419,16 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
 }
 [data-testid="stTab"] {
   border-radius: 7px !important;
-  padding: .38rem .95rem !important;
+  padding: .34rem .72rem !important;
   height: auto !important;
-  min-height: 2rem !important;
+  min-height: 1.95rem !important;
   border: 1px solid transparent !important;
   background: transparent !important;
   color: var(--hdr-muted) !important;
   transition: all .14s ease !important;
   margin: 0 !important;
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
 }
 [data-testid="stTab"]:hover {
   color: var(--hdr-text) !important;
@@ -436,8 +441,9 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
   box-shadow: 0 1px 3px rgba(15, 23, 42, .08) !important;
 }
 [data-testid="stTab"] p {
-  font-size: .89rem !important;
+  font-size: .86rem !important;
   font-weight: 500 !important;
+  white-space: nowrap !important;
 }
 [data-testid="stTab"][aria-selected="true"] p {
   font-weight: 650 !important;

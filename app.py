@@ -1765,56 +1765,58 @@ def _render_row_detail_card(rec, card_key, format_map=None):
             st.html('<div class="hdr-kv-grid">' + "".join(kv_rows_html) + '</div>')
 
 
-def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False, format_map=None):
-    """Bảng dữ liệu. Ô dài trong bảng bị rút gọn → bấm một dòng để xem đầy đủ ngay bên dưới. Có lưu tuỳ chọn cột hiển thị."""
+def show_table(df, key, height=None, column_config=None, empty="Không có dòng nào.", hint=True, return_selected=False, format_map=None, multi_select=False):
+    """Bảng dữ liệu chuẩn toàn site:
+    - Tự ẩn chữ 'None'/NaN kỹ thuật sang '–' sạch đẹp.
+    - Nút 'Tuỳ chỉnh cột' gọn ngay góc trên bên phải bảng (có lưu tuỳ chọn cột hiển thị).
+    - Hỗ trợ chọn 1 dòng (mặc định) hoặc nhiều dòng (`multi_select=True`)."""
     full_raw_df = df.data if hasattr(df, "data") and isinstance(df.data, pd.DataFrame) else df
     if full_raw_df is None or full_raw_df.empty:
         st.caption(empty)
-        return None
+        return [] if multi_select else None
     all_cols = list(full_raw_df.columns)
     allow_col_select = len(all_cols) >= 3
     vis_cols = get_saved_table_cols(key, all_cols) if allow_col_select else all_cols
-    raw_df = full_raw_df[vis_cols] if (allow_col_select and vis_cols != all_cols) else full_raw_df
+    raw_df = full_raw_df[vis_cols].copy() if (allow_col_select and vis_cols != all_cols) else (
+        full_raw_df.copy() if isinstance(full_raw_df, pd.DataFrame) else full_raw_df
+    )
     col_cfg = {k: v for k, v in (column_config or {}).items() if k in raw_df.columns}
     fmt_map = {k: v for k, v in (format_map or {}).items() if k in raw_df.columns}
-    if fmt_map and isinstance(raw_df, pd.DataFrame):
-        for col_name in raw_df.columns:
-            if col_name in fmt_map:
-                if col_name not in col_cfg:
-                    col_cfg[col_name] = st.column_config.NumberColumn(alignment="left")
-            elif pd.api.types.is_float_dtype(raw_df[col_name]):
-                non_na = raw_df[col_name].dropna()
-                is_whole = len(non_na) > 0 and bool((non_na % 1 == 0).all())
-                if is_whole:
-                    fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{int(round(v)):,}"
-                else:
-                    fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{v:,.1f}"
-    kw = {"width": "stretch", "hide_index": True, "column_config": col_cfg or None, "on_select": "rerun",
-          "selection_mode": ["single-row", "single-cell"], "key": f"tbl-{key}"}
-    if height:
-        kw["height"] = height
-    elif len(raw_df) > 12:
-        kw["height"] = min(40 + 35 * len(raw_df), 520)
-    disp_df = raw_df.style.format(fmt_map, na_rep="–") if (fmt_map and isinstance(raw_df, pd.DataFrame)) else raw_df
-    ev = st.dataframe(disp_df, **kw)
-    sel = getattr(ev, "selection", None)
-    # bấm ô vuông đầu dòng (rows) hoặc bấm vào bất kỳ ô nào (cells) đều mở dòng đó
-    rows = list(getattr(sel, "rows", None) or []) or [c[0] for c in (getattr(sel, "cells", None) or [])]
-    has_sel = bool(rows and rows[0] < len(full_raw_df))
 
+    # Làm sạch chuỗi "None"/"nan" ở cột văn bản và định dạng gọn NA/None thành "–"
+    if isinstance(raw_df, pd.DataFrame):
+        for col_name in raw_df.columns:
+            if raw_df[col_name].dtype == object:
+                raw_df[col_name] = raw_df[col_name].map(
+                    lambda v: "–" if (v is None or (isinstance(v, float) and pd.isna(v)) or (isinstance(v, str) and v.strip() in ("None", "nan", "NaN"))) else v
+                )
+        if fmt_map:
+            for col_name in raw_df.columns:
+                if col_name in fmt_map:
+                    if col_name not in col_cfg:
+                        col_cfg[col_name] = st.column_config.NumberColumn(alignment="left")
+                elif pd.api.types.is_float_dtype(raw_df[col_name]):
+                    non_na = raw_df[col_name].dropna()
+                    is_whole = len(non_na) > 0 and bool((non_na % 1 == 0).all())
+                    if is_whole:
+                        fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{int(round(v)):,}"
+                    else:
+                        fmt_map[col_name] = lambda v: "–" if v is None or pd.isna(v) else f"{v:,.1f}"
+
+    # Đưa thanh gợi ý + nút Tuỳ chỉnh cột gọn lên góc trên bên phải bảng (không phải cuộn xuống đáy mới thấy)
     if allow_col_select:
         nk = _norm_tbl_key(key)
         ver = st.session_state.get(f"_col_ver_{nk}", 0)
         is_custom_cols = len(vis_cols) < len(all_cols)
         pop_lbl = f"Tuỳ chỉnh cột ({len(vis_cols)}/{len(all_cols)})" if is_custom_cols else "Tuỳ chỉnh cột"
-        fc1, fc2 = st.columns([4.4, 1.4], vertical_alignment="center")
-        if hint and not has_sel:
-            cap_txt = "Bấm vào ô để xem đủ nội dung dòng."
-            if is_custom_cols:
-                cap_txt += f" · Đang hiện {len(vis_cols)}/{len(all_cols)} cột (đã lưu)."
-            fc1.caption(cap_txt)
-        elif is_custom_cols:
-            fc1.caption(f"Đang hiện {len(vis_cols)}/{len(all_cols)} cột (đã lưu tuỳ chọn).")
+        fc1, fc2 = st.columns([4.6, 1.3], vertical_alignment="center")
+        cap_parts = []
+        if hint:
+            cap_parts.append("Tích chọn một hoặc nhiều dòng để thao tác." if multi_select else "Bấm vào dòng để xem đủ nội dung.")
+        if is_custom_cols:
+            cap_parts.append(f"Đang hiện {len(vis_cols)}/{len(all_cols)} cột (đã lưu)")
+        if cap_parts:
+            fc1.caption(" · ".join(cap_parts))
         with fc2.popover(pop_lbl, width="stretch"):
             st.markdown("**Chọn các cột hiển thị trong bảng** (tự động nhớ cho những lần mở sau):")
             picked_ms = st.multiselect(
@@ -1833,11 +1835,48 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
                     set_saved_table_cols(key, None, all_cols)
                     st.toast("Đã khôi phục tất cả cột của bảng")
                     st.rerun()
-    elif hint and not has_sel:
-        st.caption("Bấm vào ô để xem đủ nội dung dòng.")
+    elif hint:
+        st.caption("Tích chọn một hoặc nhiều dòng để thao tác." if multi_select else "Bấm vào dòng để xem đủ nội dung.")
 
-    if has_sel:
-        rec = full_raw_df.iloc[rows[0]]
+    kw = {
+        "width": "stretch",
+        "hide_index": True,
+        "column_config": col_cfg or None,
+        "on_select": "rerun",
+        "selection_mode": "multi-row" if multi_select else ["single-row", "single-cell"],
+        "key": f"tbl-{key}",
+    }
+    if height:
+        kw["height"] = height
+    elif len(raw_df) > 12:
+        kw["height"] = min(40 + 35 * len(raw_df), 520)
+
+    if isinstance(raw_df, pd.DataFrame):
+        if fmt_map:
+            disp_df = raw_df.style.format(fmt_map, na_rep="–")
+        elif len(raw_df) <= 1500 and bool(raw_df.isna().any().any()):
+            disp_df = raw_df.style.format(na_rep="–")
+        else:
+            disp_df = raw_df
+    else:
+        disp_df = raw_df
+
+    ev = st.dataframe(disp_df, **kw)
+    sel = getattr(ev, "selection", None)
+    # bấm ô vuông đầu dòng (rows) hoặc bấm vào bất kỳ ô nào (cells) đều mở dòng đó
+    rows = list(getattr(sel, "rows", None) or []) or [c[0] for c in (getattr(sel, "cells", None) or [])]
+    valid_rows = [i for i in rows if 0 <= i < len(full_raw_df)]
+
+    if multi_select:
+        recs = [full_raw_df.iloc[i] for i in valid_rows]
+        if return_selected:
+            return recs
+        if len(recs) == 1:
+            _render_row_detail_card(recs[0], f"card-row-{key}", format_map=format_map)
+        return recs
+
+    if valid_rows:
+        rec = full_raw_df.iloc[valid_rows[0]]
         if return_selected:
             return rec
         _render_row_detail_card(rec, f"card-row-{key}", format_map=format_map)
@@ -1915,89 +1954,118 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao"), enable_status=T
                     "Ghi chú / Lý do",
                     [r.get("_ly_do") or "" for r in rows],
                 )
-        sel_rec = show_table(
+        sel_recs = show_table(
             df_iss,
             f"iss-{key}",
             column_config={"Chi tiết": st.column_config.TextColumn(width="large")},
             return_selected=True,
+            multi_select=enable_status,
         )
+        if not enable_status:
+            sel_recs = []
+        elif not isinstance(sel_recs, list):
+            sel_recs = [sel_recs] if sel_recs is not None else []
 
         if enable_status:
-            has_sel = sel_rec is not None
-            with st.expander("Đánh dấu trạng thái / Bỏ qua có lý do", expanded=has_sel):
-                opts_idx = list(range(len(rows)))
-                def _fmt_viec(idx):
-                    r = rows[idx]
-                    u = r.get("url") or "(chung)"
-                    mt = (r.get("mo_ta") or "")[:72]
-                    tt_cur = r.get("_trang_thai") or "chua_xu_ly"
-                    tag = f" [{ttv.TRANG_THAI[tt_cur]}]" if tt_cur != "chua_xu_ly" else ""
-                    return f"{MUC_ICON.get(r.get('muc_do', 'thong_tin'), '')} {u} — {mt}{tag}"
-
-                pick_key = f"ttv-pick-{key}"
-                last_sel_key = f"ttv-last-sel-{key}"
-                if has_sel:
-                    sel_u = str(sel_rec.get("URL") if "URL" in sel_rec else (sel_rec.get("Trang") or "")).strip()
-                    sel_m = str(sel_rec.get("Vấn đề") or "").strip()
-                    matched_idx = None
+            def _match_row_idx(rec_obj):
+                su = str(rec_obj.get("URL") if "URL" in rec_obj else (rec_obj.get("Trang") or "")).strip()
+                sm = str(rec_obj.get("Vấn đề") or "").strip()
+                for idx, r in enumerate(rows):
+                    if str(r.get("url") or "").strip() == su and str(r.get("mo_ta") or "").strip() == sm:
+                        return idx
+                if su:
                     for idx, r in enumerate(rows):
-                        if str(r.get("url") or "").strip() == sel_u and str(r.get("mo_ta") or "").strip() == sel_m:
-                            matched_idx = idx
-                            break
-                    if matched_idx is None and sel_u:
-                        for idx, r in enumerate(rows):
-                            if str(r.get("url") or "").strip() == sel_u:
-                                matched_idx = idx
-                                break
-                    sel_sig = f"{sel_u}|{sel_m}"
-                    if matched_idx is not None and st.session_state.get(last_sel_key) != sel_sig:
-                        st.session_state[pick_key] = matched_idx
-                        st.session_state[last_sel_key] = sel_sig
-                else:
-                    st.session_state.pop(last_sel_key, None)
+                        if str(r.get("url") or "").strip() == su:
+                            return idx
+                return None
 
-                if pick_key in st.session_state and st.session_state[pick_key] not in opts_idx:
-                    st.session_state[pick_key] = 0
+            sel_indices = []
+            for sr in sel_recs:
+                mi = _match_row_idx(sr)
+                if mi is not None and mi not in sel_indices:
+                    sel_indices.append(mi)
 
-                pick_idx = st.selectbox(
-                    "Chọn mục cần đánh dấu (hoặc bấm trực tiếp 1 dòng trên bảng)",
-                    opts_idx,
-                    format_func=_fmt_viec,
-                    key=pick_key,
-                )
-                cur_item = rows[pick_idx]
-                cur_tt = cur_item.get("_trang_thai") or "chua_xu_ly"
-                cur_ld = cur_item.get("_ly_do") or ""
+            has_sel = bool(sel_indices)
+            exp_lbl = (
+                f"Đánh dấu trạng thái / Bỏ qua có lý do (đang chọn {len(sel_indices)} mục trên bảng)"
+                if len(sel_indices) > 1
+                else "Đánh dấu trạng thái / Bỏ qua có lý do"
+            )
+            with st.expander(exp_lbl, expanded=has_sel):
                 st_opts = ["bo_qua", "dang_xu_ly", "da_xong", "chua_xu_ly"]
-                st_def = st_opts.index(cur_tt) if cur_tt in st_opts else 0
+                if len(sel_indices) > 1:
+                    preview_urls = ", ".join((rows[i].get("url") or "(chung)") for i in sel_indices[:6])
+                    if len(sel_indices) > 6:
+                        preview_urls += f" … (+{len(sel_indices) - 6} mục)"
+                    st.caption(f"Áp dụng hàng loạt cho **{len(sel_indices)} mục đã tích trên bảng**: {preview_urls}")
+                    target_items = [rows[i] for i in sel_indices]
+                    w_sfx = f"bulk-{len(sel_indices)}"
+                    st_def = 0
+                    cur_ld = ""
+                else:
+                    opts_idx = list(range(len(rows)))
+                    def _fmt_viec(idx):
+                        r = rows[idx]
+                        u = r.get("url") or "(chung)"
+                        mt = (r.get("mo_ta") or "")[:72]
+                        tt_cur = r.get("_trang_thai") or "chua_xu_ly"
+                        tag = f" [{ttv.TRANG_THAI[tt_cur]}]" if tt_cur != "chua_xu_ly" else ""
+                        return f"{MUC_ICON.get(r.get('muc_do', 'thong_tin'), '')} {u} — {mt}{tag}"
 
-                f1, f2, f3 = st.columns([1.8, 3.2, 1.1], vertical_alignment="bottom")
+                    pick_key = f"ttv-pick-{key}"
+                    last_sel_key = f"ttv-last-sel-{key}"
+                    if len(sel_indices) == 1:
+                        mi0 = sel_indices[0]
+                        sel_sig = rows[mi0]["_ma_viec"]
+                        if st.session_state.get(last_sel_key) != sel_sig:
+                            st.session_state[pick_key] = mi0
+                            st.session_state[last_sel_key] = sel_sig
+                    else:
+                        st.session_state.pop(last_sel_key, None)
+
+                    if pick_key in st.session_state and st.session_state[pick_key] not in opts_idx:
+                        st.session_state[pick_key] = 0
+
+                    pick_idx = st.selectbox(
+                        "Chọn mục cần đánh dấu (hoặc tích chọn 1 hay nhiều dòng trực tiếp trên bảng)",
+                        opts_idx,
+                        format_func=_fmt_viec,
+                        key=pick_key,
+                    )
+                    cur_item = rows[pick_idx]
+                    target_items = [cur_item]
+                    w_sfx = cur_item["_ma_viec"]
+                    cur_tt = cur_item.get("_trang_thai") or "chua_xu_ly"
+                    cur_ld = cur_item.get("_ly_do") or ""
+                    st_def = st_opts.index(cur_tt) if cur_tt in st_opts else 0
+
+                f1, f2, f3 = st.columns([1.8, 3.2, 1.3], vertical_alignment="bottom")
                 new_tt = f1.selectbox(
                     "Trạng thái",
                     st_opts,
                     index=st_def,
                     format_func=ttv.TRANG_THAI.get,
-                    key=f"ttv-st-{key}-{cur_item['_ma_viec']}",
+                    key=f"ttv-st-{key}-{w_sfx}",
                 )
                 new_ld = f2.text_input(
                     "Lý do / Ghi chú",
                     value=cur_ld,
                     placeholder="VD: Chủ động giữ nguyên · Đã giao content · Chờ đợt cập nhật sau",
-                    key=f"ttv-ld-{key}-{cur_item['_ma_viec']}",
+                    key=f"ttv-ld-{key}-{w_sfx}",
                 )
-                if f3.button("Lưu trạng thái", type="primary", width="stretch", key=f"ttv-sv-{key}"):
-                    if new_tt == "bo_qua" and not new_ld.strip():
-                        st.warning("Nên ghi ngắn lý do bỏ qua để lần sau xem lại dễ nhớ (hoặc bấm Lưu lần nữa nếu muốn để trống).")
-                    ttv.luu_trang_thai(
-                        ma_viec=cur_item["_ma_viec"],
-                        trang_thai=new_tt,
-                        ly_do=new_ld,
-                        nguon=key,
-                        ma=cur_item.get("ma") or "",
-                        url=cur_item.get("url") or "",
-                        mo_ta=cur_item.get("mo_ta") or "",
-                    )
-                    st.toast(f"Đã lưu trạng thái: {ttv.TRANG_THAI[new_tt]}")
+                btn_lbl = f"Lưu ({len(target_items)} mục)" if len(target_items) > 1 else "Lưu trạng thái"
+                if f3.button(btn_lbl, type="primary", width="stretch", key=f"ttv-sv-{key}"):
+                    for it_save in target_items:
+                        ttv.luu_trang_thai(
+                            ma_viec=it_save["_ma_viec"],
+                            trang_thai=new_tt,
+                            ly_do=new_ld,
+                            nguon=key,
+                            ma=it_save.get("ma") or "",
+                            url=it_save.get("url") or "",
+                            mo_ta=it_save.get("mo_ta") or "",
+                        )
+                    st.toast(f"Đã lưu trạng thái '{ttv.TRANG_THAI[new_tt]}' cho {len(target_items)} mục.")
                     st.rerun()
 
     if enable_status and da_an:
@@ -2005,25 +2073,41 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao"), enable_status=T
             df_an = pd.DataFrame([
                 {
                     "Trạng thái": ttv.TRANG_THAI.get(r.get("_trang_thai", ""), ""),
-                    "Lý do / Ghi chú": r.get("_ly_do") or "—",
+                    "Lý do / Ghi chú": r.get("_ly_do") or "–",
                     "Trang": r.get("url") or "",
                     "Vấn đề": r.get("mo_ta") or "",
                     "Cập nhật": fmt_time(r.get("_cap_nhat_tt") or ""),
                 }
                 for r in da_an
             ])
-            show_table(df_an, f"iss-an-{key}", hint=False)
-            c_rs1, c_rs2 = st.columns([3.8, 1.2], vertical_alignment="bottom")
-            rs_idx = c_rs1.selectbox(
-                "Chọn mục muốn khôi phục về danh sách Việc cần làm",
-                list(range(len(da_an))),
-                format_func=lambda idx: f"{ttv.TRANG_THAI.get(da_an[idx].get('_trang_thai', ''), '')} · {da_an[idx].get('url') or '(chung)'} — {(da_an[idx].get('mo_ta') or '')[:65]}",
-                key=f"ttv-rs-pick-{key}",
-            )
-            if c_rs2.button("Khôi phục", width="stretch", key=f"ttv-rs-btn-{key}"):
-                ttv.xoa_trang_thai(da_an[rs_idx]["_ma_viec"])
-                st.toast("Đã khôi phục mục về danh sách Việc cần làm.")
-                st.rerun()
+            rs_recs = show_table(df_an, f"iss-an-{key}", hint=True, return_selected=True, multi_select=True) or []
+            rs_indices = []
+            for rr in rs_recs:
+                ru = str(rr.get("Trang") or "").strip()
+                rm = str(rr.get("Vấn đề") or "").strip()
+                for idx, r in enumerate(da_an):
+                    if str(r.get("url") or "").strip() == ru and str(r.get("mo_ta") or "").strip() == rm and idx not in rs_indices:
+                        rs_indices.append(idx)
+                        break
+
+            if rs_indices:
+                if st.button(f"Khôi phục {len(rs_indices)} mục đã chọn về Việc cần làm", type="primary", key=f"ttv-rs-bulk-{key}"):
+                    for idx in rs_indices:
+                        ttv.xoa_trang_thai(da_an[idx]["_ma_viec"])
+                    st.toast(f"Đã khôi phục {len(rs_indices)} mục về danh sách Việc cần làm.")
+                    st.rerun()
+            else:
+                c_rs1, c_rs2 = st.columns([3.8, 1.2], vertical_alignment="bottom")
+                rs_idx = c_rs1.selectbox(
+                    "Chọn mục muốn khôi phục (hoặc tích chọn nhiều dòng trên bảng)",
+                    list(range(len(da_an))),
+                    format_func=lambda idx: f"{ttv.TRANG_THAI.get(da_an[idx].get('_trang_thai', ''), '')} · {da_an[idx].get('url') or '(chung)'} — {(da_an[idx].get('mo_ta') or '')[:65]}",
+                    key=f"ttv-rs-pick-{key}",
+                )
+                if c_rs2.button("Khôi phục", width="stretch", key=f"ttv-rs-btn-{key}"):
+                    ttv.xoa_trang_thai(da_an[rs_idx]["_ma_viec"])
+                    st.toast("Đã khôi phục mục về danh sách Việc cần làm.")
+                    st.rerun()
 
 
 def page_detail(rec):
@@ -2430,12 +2514,18 @@ def them_du_an_dialog():
     ga4_da = c4.text_input("Mã thuộc tính GA4 (GA4_PROPERTY_ID)",
                            placeholder="Dãy số trong GA4 › Quản trị › Chi tiết thuộc tính", key="dlg-da-ga4")
     c5, c6, c7 = st.columns([1.4, 1.4, 1.6])
-    sk_da = c5.text_input("Sự kiện chuyển đổi chính GA4 (nhiều sự kiện cách nhau dấu phẩy)", value="cta_click",
-                          placeholder="cta_click, sign_up, purchase, generate_lead...", key="dlg-da-sk")
+    sk_da = c5.text_input("Sự kiện chuyển đổi chính GA4 (cách nhau dấu phẩy)", value="cta_click",
+                          placeholder="cta_click, contact_click, generate_lead...", key="dlg-da-sk")
     brand_da = c6.text_input("Từ khoá thương hiệu (Regex)",
                              placeholder="VD: tencongty|ten\\s*cong\\s*ty", key="dlg-da-brand")
     nn_da = c7.selectbox("Ngôn ngữ website", list(CHE_DO_NGON_NGU_TEN), format_func=CHE_DO_NGON_NGU_TEN.get, key="dlg-da-nn",
                          help="Tự động nhận diện sẽ tự phân biệt web Song ngữ (VI+EN), Thuần Việt hoặc Thuần Tiếng Anh ngay sau lần quét đầu tiên.")
+    sk_phu_da = st.text_input(
+        "Hành vi quan tâm mua hàng GA4 (tuỳ chọn · tách riêng, không cộng vào Sự kiện chính)",
+        value="",
+        placeholder="VD: pricing_group_select, plan_details_open, before_after_use, faq_open...",
+        key="dlg-da-sk-phu",
+    )
     cd_lich_da = st.selectbox(
         "Lịch quét & Báo cáo định kỳ tự động",
         list(tu_dong.CHE_DO_LICH),
@@ -2456,7 +2546,7 @@ def them_du_an_dialog():
         tc_list = [x.strip() for x in tc_raw.replace(",", "\n").splitlines() if x.strip()] or ["/"]
         proj, err = du_an.tao_moi(
             ten=ten_da, base=base_da, gsc_site_url=gsc_da, ga4_property_id=ga4_da,
-            su_kien_chinh_ga4=sk_da, tu_khoa_thuong_hieu=brand_da, trang_chinh=tc_list, ngon_ngu_site=nn_da,
+            su_kien_chinh_ga4=sk_da, su_kien_phu_ga4=sk_phu_da, tu_khoa_thuong_hieu=brand_da, trang_chinh=tc_list, ngon_ngu_site=nn_da,
             tam_gac_en=tg_en_da, che_do_lich=cd_lich_da,
         )
         if err:
@@ -2507,6 +2597,13 @@ def sua_du_an_dialog(ma_da):
         placeholder="VD: tencongty|ten\\s*cong\\s*ty",
         key=f"dlg-ed-brand-{ma_da}",
     )
+    old_sk_phu_val = g_p.get("su_kien_phu_ga4") or g_p.get("su_kien_phu") or p_info.get("su_kien_phu_ga4") or ""
+    e_sk_phu = st.text_input(
+        "Hành vi quan tâm mua hàng GA4 (tuỳ chọn · tách riêng, không cộng vào Sự kiện chính)",
+        value=old_sk_phu_val,
+        placeholder="VD: pricing_group_select, plan_details_open, before_after_use, faq_open...",
+        key=f"dlg-ed-sk-phu-{ma_da}",
+    )
     cur_loc = ((p_cfg.get("sites") or {}).get("local") or {}).get("base") or p_info.get("local_base") or ""
     cur_nn_p = str(p_cfg.get("ngon_ngu_site") or p_info.get("ngon_ngu_site") or "tu_dong").strip().lower()
     if cur_nn_p not in CHE_DO_NGON_NGU_TEN:
@@ -2545,7 +2642,7 @@ def sua_du_an_dialog(ma_da):
         _, err = du_an.cap_nhat(
             ma_da, ten=e_ten, base=e_base, local_base=e_local,
             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
-            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn,
+            su_kien_chinh_ga4=e_sk, su_kien_phu_ga4=e_sk_phu, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn,
             tam_gac_en=(False if e_nn in ("vi", "en") else e_tgen),
             che_do_lich=e_cd_lich,
         )

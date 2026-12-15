@@ -345,7 +345,7 @@ def render_lien_ket(ctx):
     k[3].metric("Link khối phụ", zc.get("phu", 0))
     k[4].metric("Trang", len(lk_rows))
 
-    tab = tab_bar(["Tổng quan", "Cơ hội chèn link", "Bản đồ", "Trang mồ côi", "Trang cụt", "Bảng đầy đủ", "Backlink (Off-page)"], "lk-tab", "lk_tab")
+    tab = tab_bar(["Tổng quan", "Cơ hội chèn link", "Bản đồ", "Trang mồ côi", "Trang cụt", "Bảng đầy đủ", "Backlink"], "lk-tab", "lk_tab")
     strength_col = {"Sức mạnh nội bộ": st.column_config.ProgressColumn("Sức mạnh nội bộ", min_value=0, max_value=100,
                                                                        format="%.0f")}
     if tab == "Cơ hội chèn link":
@@ -526,7 +526,7 @@ def render_lien_ket(ctx):
             show_table(pd.DataFrame([{"URL": r["path"], "Loại trang": r["loai"], "Link vào – nội dung": r["vao_nd"],
                                       "Nên link sang": " · ".join(lk.goi_y(lrun, lk_rows, r["url"], "dich"))}
                                      for r in deadends]), "lk-dead")
-    elif tab == "Backlink (Off-page)":
+    elif tab == "Backlink":
         huong_dan(
             "**Theo dõi Backlink (Off-page) bằng file CSV — không tốn phí API:**\n\n"
             "- **Google Search Console:** Mở GSC → mục **Liên kết (Links)** → bấm **Xuất → CSV** (*Trang được liên kết nhiều nhất*, *Trang web liên kết hàng đầu* hoặc *Liên kết mới nhất*).\n"

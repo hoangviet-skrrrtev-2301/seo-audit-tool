@@ -167,6 +167,12 @@ def render_cai_dat(ctx):
                                         value=g_cfg.get("tu_khoa_thuong_hieu") or cur_p.get("tu_khoa_thuong_hieu") or "",
                                         placeholder="VD: tencongty|ten\\s*cong\\s*ty",
                                         key=f"cd-da-brand-{_da_sfx}")
+                e_sk_phu = st.text_input(
+                    "Hành vi quan tâm mua hàng GA4 (tuỳ chọn · tách riêng, không cộng vào Sự kiện chính)",
+                    value=g_cfg.get("su_kien_phu_ga4") or g_cfg.get("su_kien_phu") or cur_p.get("su_kien_phu_ga4") or "",
+                    placeholder="VD: pricing_group_select, plan_details_open, before_after_use, faq_open...",
+                    key=f"cd-da-sk-phu-{_da_sfx}",
+                )
                 _cur_local_base = ((cfg.get("sites") or {}).get("local") or {}).get("base") or ""
                 _cur_nn_open = str(cfg.get("ngon_ngu_site") or cur_p.get("ngon_ngu_site") or "tu_dong").strip().lower()
                 if _cur_nn_open not in CHE_DO_NGON_NGU_TEN:
@@ -199,20 +205,21 @@ def render_cai_dat(ctx):
                 )
                 if st.button("Lưu thông tin Website đang mở", type="primary", key=f"cd-da-save-{_da_sfx}"):
                     old_sk = g_cfg.get("su_kien_chinh_ga4") or g_cfg.get("su_kien_chinh") or cur_p.get("su_kien_chinh_ga4") or "cta_click"
+                    old_sk_phu = g_cfg.get("su_kien_phu_ga4") or g_cfg.get("su_kien_phu") or cur_p.get("su_kien_phu_ga4") or ""
                     eff_tgen_open = False if e_nn_open in ("vi", "en") else bool(e_tgen_open)
                     proj_saved = None
                     if cur_p.get("ma"):
                         proj_saved, err = du_an.cap_nhat(
                             cur_p["ma"], ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
-                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
+                            su_kien_chinh_ga4=e_sk, su_kien_phu_ga4=e_sk_phu, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
                             tam_gac_en=eff_tgen_open, che_do_lich=e_cd_lich_open,
                         )
                     else:
                         proj_saved, err = du_an.tao_moi(
                             ten=e_ten, base=e_base, local_base=e_local,
                             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
-                            su_kien_chinh_ga4=e_sk, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
+                            su_kien_chinh_ga4=e_sk, su_kien_phu_ga4=e_sk_phu, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn_open,
                             tam_gac_en=eff_tgen_open, che_do_lich=e_cd_lich_open,
                         )
                     if err:
@@ -220,7 +227,7 @@ def render_cai_dat(ctx):
                     else:
                         st.cache_data.clear()
                         msg_ok = "Đã cập nhật thông tin dự án Website."
-                        if (e_sk or "").strip() != (old_sk or "").strip():
+                        if (e_sk or "").strip() != (old_sk or "").strip() or (e_sk_phu or "").strip() != (old_sk_phu or "").strip():
                             try:
                                 with st.spinner("Đang tự động cập nhật dữ liệu sự kiện GA4 mới từ Google…"):
                                     google_sync(load_config())
