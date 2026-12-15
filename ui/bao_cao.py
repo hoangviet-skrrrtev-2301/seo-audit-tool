@@ -273,9 +273,6 @@ def render_bao_cao(ctx):
     def so(x, nd=0):
         return "–" if x is None else (f"{x:,.{nd}f}".replace(",", "."))
 
-    def doi(a, b):
-        return None if a is None or b is None else a - b
-
     def ds_url(urls, n=8):
         return ", ".join(urls[:n]) + (f" … (+{len(urls) - n})" if len(urls) > n else "")
 
@@ -523,7 +520,7 @@ def render_bao_cao(ctx):
             m[0].metric("Lượt nhấp", so(c["clicks"]), delta=doi(c["clicks"], p["clicks"]) if cmp_ else None)
             m[1].metric("Lượt hiển thị", so(c["impressions"]), delta=doi(c["impressions"], p["impressions"]) if cmp_ else None)
             m[2].metric("CTR", f"{c['ctr'] * 100:.1f}%",
-                        delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm %" if cmp_ else None)
+                        delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm % (từ {p['ctr'] * 100:.1f}%)" if cmp_ else None)
             vt_metric(m[3], "Vị trí TB", _vt(c["position"] if c["impressions"] else None),
                       c["position"] if c["impressions"] else None,
                       p["position"] if cmp_ and p["impressions"] else None)

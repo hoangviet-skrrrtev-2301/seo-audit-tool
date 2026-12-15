@@ -1413,12 +1413,26 @@ def chon_url_co_loc(label, paths, key, allow_empty=False, empty_label="— khôn
     )
 
 
-def doi(cur_v, prev_v, nguoc=False, fmt_s="{:+d}"):
-    """Chênh lệch cho st.metric (None khi không có kỳ trước)."""
+def doi(cur_v, prev_v, nguoc=False, fmt_s="{:+,d}"):
+    """Định dạng chênh lệch thống nhất cho mọi thẻ KPI: luôn có dấu +/- rõ ràng kèm giá trị kỳ trước `(từ X)`.
+    VD: `+157 (từ 141)` hoặc `-1,863 (từ 10,303)` → phân biệt rạch ròi đâu là mức cộng/trừ, đâu là số gốc kỳ trước."""
     if cur_v is None or prev_v is None:
         return None
-    d = cur_v - prev_v
-    return None if not d else (fmt_s.format(d) if isinstance(d, int) else f"{d:+.1f}")
+    try:
+        cf, pf = float(cur_v), float(prev_v)
+    except (TypeError, ValueError):
+        return None
+    is_int_like = (abs(cf - round(cf)) < 1e-6) and (abs(pf - round(pf)) < 1e-6)
+    if is_int_like:
+        ci, pi = int(round(cf)), int(round(pf))
+        d = ci - pi
+        if not d:
+            return None
+        return f"{d:+,d} (từ {pi:,})"
+    d = cf - pf
+    if abs(d) < 1e-6:
+        return None
+    return f"{d:+.1f} (từ {pf:,.1f})"
 
 
 def chon_url_multi_co_loc(label, paths, key, default=None, placeholder="Gõ tên bài hoặc dán URL..."):
@@ -1462,12 +1476,12 @@ VT_HELP = "Vị trí trên Google: số càng nhỏ càng tốt (1 = đứng đ�
 
 
 def vt_metric(col, label, value, cur_v, prev_v, help=VT_HELP):
-    """Thẻ Vị trí TB: vị trí giảm = LÊN hạng → ↑ xanh "lên 2.2 bậc"; tăng = tụt → ↓ đỏ (người dùng 09/11)."""
+    """Thẻ Vị trí TB: vị trí giảm = LÊN hạng → ↑ xanh "lên 2.2 bậc (từ 13.0)"; tăng = tụt → ↓ đỏ."""
     kw = {}
     if cur_v and prev_v:
         d = round(prev_v - cur_v, 1)          # dương = lên hạng
         if d:
-            kw = {"delta": f"{'lên' if d > 0 else 'tụt'} {abs(d):.1f} bậc",
+            kw = {"delta": f"{'lên' if d > 0 else 'tụt'} {abs(d):.1f} bậc (từ {prev_v:.1f})",
                   "delta_color": "green" if d > 0 else "red", "delta_arrow": "up" if d > 0 else "down"}
     col.metric(label, value, help=help, **kw)
 
@@ -2178,8 +2192,8 @@ def issue_dialog(t, nguon=""):
     st.caption(f"{vd.NHOM_ICON.get(t['nhom'], '')} {t['nhom']} › {t['nhom_con']} · {MUC_DO_TEN[t['muc_do']]}"
                + (f" · {nguon}" if nguon else ""))
     m = st.columns(3)
-    m[0].metric("URL bị ảnh hưởng", t["so_url"], delta=t["chenh"] if t["chenh"] else None, delta_color="inverse",
-                help="Mũi tên = tăng / giảm so với lần quét trước")
+    m[0].metric("URL bị ảnh hưởng", t["so_url"], delta=doi(t["so_url"], t["truoc"]) if t["truoc"] is not None else None,
+                delta_color="inverse", help="Mũi tên = tăng / giảm so với lần quét trước")
     m[1].metric("Mới so với lần trước", len(t["moi"]) if t["truoc"] is not None else "–")
     m[2].metric("Đã hết", len(t["het"]) if t["truoc"] is not None else "–")
     if t["vi_sao"]:

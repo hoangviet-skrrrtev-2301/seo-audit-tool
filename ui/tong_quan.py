@@ -57,8 +57,7 @@ def render_tong_quan(ctx):
     else:
         m[2].metric("Sự kiện chính", "–", help="Chưa có dữ liệu GA4.")
     if dc:
-        d_loi = (dc["loi"] - dp["loi"]) if dp else None
-        m[3].metric("Lỗi website", dc["loi"], delta=d_loi or None, delta_color="inverse",
+        m[3].metric("Lỗi website", dc["loi"], delta=doi(dc["loi"], dp["loi"]) if dp else None, delta_color="inverse",
                     help=f"🔴 lỗi trên website (quét + tốc độ). Ngoài ra 🟡 {dc['canh_bao']} cảnh báo · "
                          f"🔵 {dc['thong_tin']} ghi nhận. Mũi tên đỏ = tăng so lần quét trước.")
     else:

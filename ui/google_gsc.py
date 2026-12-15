@@ -601,18 +601,19 @@ def render_search_console(ctx):
     co_mr_top = bool(t.get("ga4_co_mo_rong"))
     if has_ga4_top:
         m1 = st.columns(5)
-        m1[0].metric("Lượt nhấp (GSC)", f"{c['clicks']:,}", delta=c["clicks"] - p["clicks"] if so else None,
+        m1[0].metric("Lượt nhấp (GSC)", f"{c['clicks']:,}", delta=doi(c["clicks"], p["clicks"]) if so else None,
                      help="Nguồn: Search Console. Tổng lượt nhấp từ kết quả tìm kiếm Google.")
-        m1[1].metric("Hiển thị (GSC)", f"{c['impressions']:,}", delta=c["impressions"] - p["impressions"] if so else None,
+        m1[1].metric("Hiển thị (GSC)", f"{c['impressions']:,}", delta=doi(c["impressions"], p["impressions"]) if so else None,
                      help="Nguồn: Search Console. Tổng lượt hiển thị trên kết quả tìm kiếm Google.")
-        m1[2].metric("CTR (GSC)", f"{c['ctr'] * 100:.1f}%", delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm %" if so else None,
+        m1[2].metric("CTR (GSC)", f"{c['ctr'] * 100:.1f}%",
+                     delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm % (từ {p['ctr'] * 100:.1f}%)" if so else None,
                      help="Nguồn: Search Console. Tỷ lệ nhấp = Lượt nhấp / Hiển thị.")
         vt_metric(m1[3], "Vị trí TB (GSC)", f"{c['position']:.1f}", c["position"], p["position"] if so else None,
                   help="Nguồn: Search Console. " + VT_HELP)
         m1[4].metric(
             "Phiên AI tạo sinh (GA4)",
             f"{t['ai']:,}",
-            delta=(t["ai"] - t["ai_truoc"]) if ga_so else None,
+            delta=doi(t["ai"], t["ai_truoc"]) if ga_so else None,
             help=(f"Nguồn: GA4. Số phiên truy cập từ các nền tảng AI tạo sinh (ChatGPT, Google Gemini, Perplexity, Claude, Copilot…) "
                   f"– chiếm {t_ai_top['ty_trong_phien'] * 100:.1f}% tổng phiên toàn site ({t_ai_top['so_nen_tang']} nền tảng AI)."),
         )
@@ -628,7 +629,7 @@ def render_search_console(ctx):
         m2[0].metric(
             "Tổng người dùng (GA4)",
             f"{u_cur:,}",
-            delta=(u_cur - u_prev) if ga_so else None,
+            delta=doi(u_cur, u_prev) if ga_so else None,
             help=("Nguồn: GA4 (`totalUsers` cộng theo ngày trên tên miền chính"
                   + (f" · trong đó {nu_cur:,} người dùng mới" if co_mr_top else "")
                   + ")."),
@@ -636,36 +637,37 @@ def render_search_console(ctx):
         m2[1].metric(
             "Phiên từ Google (GA4)",
             f"{t['organic']:,}",
-            delta=(t["organic"] - t["organic_truoc"]) if ga_so else None,
+            delta=doi(t["organic"], t["organic_truoc"]) if ga_so else None,
             help=(f"Nguồn: GA4. Phiên truy cập kênh Organic Search (tổng mọi kênh toàn site: {int(t.get('ga4_sessions', 0)):,} phiên · "
                   f"tỷ lệ thoát toàn site: {t.get('ga4_bounce_rate', 0) * 100:.1f}%)."),
         )
         m2[2].metric(
             "Sự kiện quan trọng (GA4)",
             f"{ke_cur:,}",
-            delta=(ke_cur - ke_prev) if ga_so else None,
+            delta=doi(ke_cur, ke_prev) if ga_so else None,
             help=f"Nguồn: GA4 (`keyEvents` mọi kênh). Sự kiện chính theo dõi: {gc['su_kien_chinh']}.",
         )
         m2[3].metric(
             "Tổng số sự kiện (GA4)",
             f"{ev_cur:,}" if (co_mr_top or ev_cur > 0) else "–",
-            delta=(ev_cur - ev_prev) if (ga_so and co_mr_top) else None,
+            delta=doi(ev_cur, ev_prev) if (ga_so and co_mr_top) else None,
             help=("Nguồn: GA4 (`eventCount` – tổng mọi sự kiện tương tác diễn ra trên website)."
                   if co_mr_top else "Bấm nút 'Cập nhật từ Google' ở góc trên một lần để đồng bộ chỉ số Tổng số sự kiện từ GA4."),
         )
         m2[4].metric(
             "URL được AI trích dẫn",
             f"{t_ai_top['so_url']:,}",
-            delta=(t_ai_top["so_url"] - (t_ai_top["so_url_truoc"] or 0)) if (ga_so and t_ai_top["so_url_truoc"] is not None) else None,
+            delta=doi(t_ai_top["so_url"], t_ai_top["so_url_truoc"]) if (ga_so and t_ai_top["so_url_truoc"] is not None) else None,
             help="Nguồn: GA4. Số lượng URL đích trên website được các công cụ AI tạo sinh trích dẫn và dẫn người dùng truy cập trong kỳ (xem chi tiết ở tab 'AI tạo sinh').",
         )
     else:
         m = st.columns(4)
-        m[0].metric("Lượt nhấp (GSC)", f"{c['clicks']:,}", delta=c["clicks"] - p["clicks"] if so else None,
+        m[0].metric("Lượt nhấp (GSC)", f"{c['clicks']:,}", delta=doi(c["clicks"], p["clicks"]) if so else None,
                     help="Nguồn: Search Console.")
-        m[1].metric("Hiển thị (GSC)", f"{c['impressions']:,}", delta=c["impressions"] - p["impressions"] if so else None,
+        m[1].metric("Hiển thị (GSC)", f"{c['impressions']:,}", delta=doi(c["impressions"], p["impressions"]) if so else None,
                     help="Nguồn: Search Console.")
-        m[2].metric("CTR (GSC)", f"{c['ctr'] * 100:.1f}%", delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm %" if so else None,
+        m[2].metric("CTR (GSC)", f"{c['ctr'] * 100:.1f}%",
+                    delta=f"{(c['ctr'] - p['ctr']) * 100:+.1f} điểm % (từ {p['ctr'] * 100:.1f}%)" if so else None,
                     help="Nguồn: Search Console. Tỷ lệ nhấp = nhấp / hiển thị.")
         vt_metric(m[3], "Vị trí TB (GSC)", f"{c['position']:.1f}", c["position"], p["position"] if so else None,
                   help="Nguồn: Search Console. " + VT_HELP)
@@ -776,14 +778,14 @@ def render_search_console(ctx):
             ev_tot_g = int(t.get("ga4_events", 0) or 0)
             ev_prev_g = int(t.get("ga4_events_truoc", 0) or 0)
 
-            gk1[0].metric("Tổng phiên (GA4)", f"{s_tot_g:,}", delta=(s_tot_g - s_prev_g) if ga_so else None,
+            gk1[0].metric("Tổng phiên (GA4)", f"{s_tot_g:,}", delta=doi(s_tot_g, s_prev_g) if ga_so else None,
                           help="Tổng phiên truy cập từ mọi kênh.")
-            gk1[1].metric("Tổng người dùng", f"{u_tot_g:,}", delta=(u_tot_g - u_prev_g) if ga_so else None,
+            gk1[1].metric("Tổng người dùng", f"{u_tot_g:,}", delta=doi(u_tot_g, u_prev_g) if ga_so else None,
                           help="Tổng số người dùng hoạt động theo ngày trong kỳ.")
             gk1[2].metric(
                 "Người dùng mới",
                 f"{nu_tot_g:,}" if co_mr_top else "–",
-                delta=(nu_tot_g - nu_prev_g) if (ga_so and co_mr_top) else None,
+                delta=doi(nu_tot_g, nu_prev_g) if (ga_so and co_mr_top) else None,
                 help=(f"Người dùng truy cập website lần đầu tiên ({(nu_tot_g / u_tot_g * 100):.1f}% tổng người dùng)."
                       if (co_mr_top and u_tot_g) else "Người dùng truy cập website lần đầu tiên trong kỳ."),
             )
@@ -804,7 +806,7 @@ def render_search_console(ctx):
             gk2[2].metric(
                 "Sự kiện quan trọng",
                 f"{ke_tot_g:,}",
-                delta=(ke_tot_g - ke_prev_g) if ga_so else None,
+                delta=doi(ke_tot_g, ke_prev_g) if ga_so else None,
                 help=(f"Tổng số lượt sự kiện quan trọng (`keyEvents`) · Tổng mọi sự kiện: {ev_tot_g:,} lượt"
                       + (f" ({ev_tot_g - ev_prev_g:+,} so kỳ trước)." if (ga_so and co_mr_top) else ".")),
             )
@@ -1224,19 +1226,19 @@ def render_search_console(ctx):
             ak[0].metric(
                 "Phiên từ AI tạo sinh",
                 f"{t_ai_top['sessions']:,}",
-                delta=(t_ai_top["sessions"] - (t_ai_top["sessions_truoc"] or 0)) if (ga_so and t_ai_top["sessions_truoc"] is not None) else None,
+                delta=doi(t_ai_top["sessions"], t_ai_top["sessions_truoc"]) if (ga_so and t_ai_top["sessions_truoc"] is not None) else None,
                 help=f"Nguồn: GA4. Chiếm {t_ai_top['ty_trong_phien'] * 100:.1f}% tổng phiên toàn site trong kỳ.",
             )
             ak[1].metric(
                 "Người dùng từ AI",
                 f"{t_ai_top['users']:,}",
-                delta=(t_ai_top["users"] - (t_ai_top["users_truoc"] or 0)) if (ga_so and t_ai_top["users_truoc"] is not None) else None,
+                delta=doi(t_ai_top["users"], t_ai_top["users_truoc"]) if (ga_so and t_ai_top["users_truoc"] is not None) else None,
                 help="Nguồn: GA4 (`totalUsers` đến từ các nền tảng AI tạo sinh).",
             )
             ak[2].metric(
                 "URL được AI trích dẫn",
                 f"{t_ai_top['so_url']:,}",
-                delta=(t_ai_top["so_url"] - (t_ai_top["so_url_truoc"] or 0)) if (ga_so and t_ai_top["so_url_truoc"] is not None) else None,
+                delta=doi(t_ai_top["so_url"], t_ai_top["so_url_truoc"]) if (ga_so and t_ai_top["so_url_truoc"] is not None) else None,
                 help=f"Số trang đích trên `{ACTIVE_HOST}` được các nền tảng AI trích dẫn và dẫn người dùng vào ({t_ai_top['so_nen_tang']} nền tảng AI).",
             )
             ak[3].metric(
@@ -1248,7 +1250,7 @@ def render_search_console(ctx):
             ak[4].metric(
                 "Sự kiện quan trọng từ AI",
                 f"{int(round(t_ai_top['key_events'])):,}",
-                delta=(int(round(t_ai_top["key_events"] - (t_ai_top["key_events_truoc"] or 0)))) if (ga_so and t_ai_top["key_events_truoc"] is not None) else None,
+                delta=doi(t_ai_top["key_events"], t_ai_top["key_events_truoc"]) if (ga_so and t_ai_top["key_events_truoc"] is not None) else None,
                 help="Số lượt sự kiện quan trọng (`keyEvents`) thực hiện bởi người dùng đến từ các công cụ AI tạo sinh.",
             )
 
