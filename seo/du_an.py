@@ -338,7 +338,8 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_m
         gsc_site = f"{base}/"
     doc["google"]["gsc_site_url"] = gsc_site
     doc["google"]["ga4_property_id"] = str(proj.get("ga4_property_id") or "").replace("properties/", "").strip()
-    sk_val = (proj.get("su_kien_chinh_ga4") or "cta_click").strip() or "cta_click"
+    from .google_data import parse_su_kien_chinh as _parse_sk
+    sk_val = ", ".join(_parse_sk(proj.get("su_kien_chinh_ga4") or "cta_click")) or "cta_click"
     doc["google"]["su_kien_chinh_ga4"] = sk_val
     doc["google"]["su_kien_chinh"] = sk_val
     if "tu_khoa_thuong_hieu" in proj or is_clean_init:
@@ -377,7 +378,8 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
 
     gsc_clean = (gsc_site_url or "").strip() or f"{base_clean}/"
     ga4_clean = str(ga4_property_id or "").replace("properties/", "").strip()
-    sk_clean = (su_kien_chinh_ga4 or "cta_click").strip() or "cta_click"
+    from .google_data import parse_su_kien_chinh as _parse_sk
+    sk_clean = ", ".join(_parse_sk(su_kien_chinh_ga4 or "cta_click")) or "cta_click"
     brand_clean = (tu_khoa_thuong_hieu or "").strip()
     err_rx = _kiem_tra_regex_thuong_hieu(brand_clean)
     if err_rx:
@@ -436,9 +438,13 @@ def cap_nhat(ma, **fields):
         err_rx = _kiem_tra_regex_thuong_hieu(str(fields["tu_khoa_thuong_hieu"]))
         if err_rx:
             return None, err_rx
+    from .google_data import parse_su_kien_chinh as _parse_sk
     for k in ("ten", "gsc_site_url", "ga4_property_id", "su_kien_chinh_ga4", "tu_khoa_thuong_hieu", "ngon_ngu_site"):
         if k in fields and fields[k] is not None:
-            proj[k] = str(fields[k]).strip()
+            val_k = str(fields[k]).strip()
+            if k == "su_kien_chinh_ga4":
+                val_k = ", ".join(_parse_sk(val_k or "cta_click")) or "cta_click"
+            proj[k] = val_k
     if "tam_gac_en" in fields and fields["tam_gac_en"] is not None:
         proj["tam_gac_en"] = bool(fields["tam_gac_en"])
     if "che_do_lich" in fields and fields["che_do_lich"] is not None:
