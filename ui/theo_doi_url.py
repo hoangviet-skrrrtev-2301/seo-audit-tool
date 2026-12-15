@@ -9,7 +9,12 @@ def render_theo_doi_url(ctx):
                "- **Nhóm URL**: gom các trang cùng mục đích (vd. Trang bán hàng, Blog), chọn thị trường, mục tiêu vị trí và **4 chỉ số xem nhanh**.\n"
                "- **Ma trận Cụm chủ đề (Topic Cluster)**: thiết kế cho **30+ bộ chủ đề**, tách rõ **Bài Pillar**, "
                "**URL Danh mục (Category)** và **Các bài Cluster**, theo dõi toàn bộ URL, từ khoá, chỉ số theo thời gian "
-               "và kiểm tra liên kết nội bộ 2 chiều trong cụm.",
+               "và kiểm tra liên kết nội bộ 2 chiều trong cụm.\n\n"
+               "- **Lưu ý khi chọn Thị trường (Quốc gia):** Với các **bài blog mới hoặc nhóm trang 1 ngôn ngữ có traffic còn nhỏ** "
+               "(vd. Blog tiếng Việt `/blog/...`), nên để **Tất cả thị trường (trống)**. Do ngưỡng bảo mật người dùng (*Privacy Threshold*) "
+               "của Google Search Console API, khi lọc thêm theo từng quốc gia trên dữ liệu theo ngày, Google sẽ ẩn bớt hoặc ẩn trắng các bài "
+               "có ít hiển thị/ngày khiến số liệu thấp hơn nhiều so với bảng *Search Console & GA4 › Trang & từ khoá*. Chỉ nên lọc quốc gia cụ thể "
+               "(VN, US, AU…) cho nhóm trang đa vùng hoặc trang có lượng hiển thị lớn.",
             tom_tat=(f"Nguồn: Search Console tới {last:%d/%m/%Y} · Hành vi & Sự kiện chính: GA4" if last else None))
     if not last:
         st.info("Chưa có dữ liệu Search Console – vào mục Search Console & GA4 bấm **Cập nhật từ Google**.")
@@ -28,7 +33,9 @@ def render_theo_doi_url(ctx):
             "- **URL Danh mục (Category)**: Đường dẫn tới chuyên mục chứa các bài của chủ đề, bấm mở trực tiếp.\n"
             "- **Các bài Cluster**: Các bài viết chuyên sâu bổ trợ và đặt link nội bộ trỏ về Bài Pillar.\n"
             "- **Bộ từ khoá & Chỉ số theo thời gian**: Theo dõi đầy đủ Lượt nhấp, Hiển thị, CTR, Vị trí TB, Sự kiện chính (GA4), "
-            "Thời gian TB trên trang và biểu đồ xu hướng của cả cụm."
+            "Thời gian TB trên trang và biểu đồ xu hướng của cả cụm.\n"
+            "- **Lưu ý chọn Thị trường:** Với cụm chủ đề 1 ngôn ngữ / bài blog mới có traffic còn nhỏ, nên để **Tất cả thị trường (trống)** "
+            "để tránh Google Search Console API ẩn bớt dữ liệu theo ngưỡng bảo mật (*Privacy Threshold*) khi cắt theo Quốc gia."
         )
         sets_tk_all = tk.list_sets()
         with st.expander("Quản lý Cụm chủ đề" + (f" ({len(clusters_all)} chủ đề)" if clusters_all else ""),

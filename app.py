@@ -1367,7 +1367,7 @@ def chon_thi_truong_multi(label, cur_code, key, queries=None, container=None):
     picked = ui.multiselect(
         label, opts, default=[c for c in cur_list if c in opts], format_func=_fmt_qg, key=key,
         placeholder="Tất cả thị trường (chọn 1 hoặc nhiều quốc gia, VD: Mỹ + Úc)",
-        help="Để trống = Tất cả thị trường. Có thể gộp nhiều thị trường mục tiêu (VD: 🇺🇸 Mỹ + 🇦🇺 Úc) hoặc tạo bộ riêng cho từng nước để so sánh.")
+        help="Để trống = Tất cả thị trường (khuyên dùng cho bài blog mới hoặc trang traffic còn nhỏ vì Google Search Console API tự ẩn nhiều dòng khi lọc thêm chiều Quốc gia theo từng ngày). Chỉ nên chọn quốc gia cụ thể (VD: Mỹ + Úc) cho trang đa vùng hoặc trang có lượng hiển thị lớn.")
     return tt.join_codes(picked)
 
 
