@@ -461,19 +461,19 @@ def render_cai_dat(ctx):
         nguon = w1.selectbox("Nguồn đo", list(NGUON), format_func=NGUON.get,
                              index=list(NGUON).index(cwv_cfg.get("nguon", "tu_dong")) if cwv_cfg.get("nguon") in NGUON else 0,
                              key=f"cd-w-nguon-{cd_ver}")
-        tb = w2.multiselect("Thiết bị", list(TB), [x for x in cwv_cfg.get("thiet_bi", ["mobile", "desktop"]) if x in TB],
-                            format_func=TB.get, key=f"cd-w-tb-{cd_ver}")
+        tb_cwv = w2.multiselect("Thiết bị", list(TB), [x for x in cwv_cfg.get("thiet_bi", ["mobile", "desktop"]) if x in TB],
+                                format_func=TB.get, key=f"cd-w-tb-{cd_ver}")
         toan_bo = w3.toggle("Đo toàn bộ trang mỗi tháng", bool(cwv_cfg.get("do_toan_bo_hang_thang", True)),
                             key=f"cd-w-all-{cd_ver}")
         if st.button("Lưu cách quét & đo", type="primary", key="cd-save-4"):
-            errs = [] if tb else ["Chọn ít nhất một thiết bị để đo tốc độ."]
+            errs = [] if tb_cwv else ["Chọn ít nhất một thiết bị để đo tốc độ."]
             bq2 = [x if x.startswith("/") else "/" + x for x in bo_qua]
             ch = {("quet", "nghi_giua_2_lan_tai_giay"): (q.get("nghi_giua_2_lan_tai_giay"), round(float(nghi), 2)),
                   ("quet", "thoi_gian_cho_toi_da_giay"): (q.get("thoi_gian_cho_toi_da_giay"), int(cho)),
                   ("quet", "so_trang_toi_da"): (q.get("so_trang_toi_da"), int(toida)),
                   ("quet", "anh_qua_nang_kb"): (q.get("anh_qua_nang_kb"), int(anh_kb)),
                   ("quet", "bo_qua_duong_dan"): (q.get("bo_qua_duong_dan") or [], bq2),
-                  ("cwv", "nguon"): (cwv_cfg.get("nguon"), nguon), ("cwv", "thiet_bi"): (cwv_cfg.get("thiet_bi"), tb),
+                  ("cwv", "nguon"): (cwv_cfg.get("nguon"), nguon), ("cwv", "thiet_bi"): (cwv_cfg.get("thiet_bi"), tb_cwv),
                   ("cwv", "do_toan_bo_hang_thang"): (cwv_cfg.get("do_toan_bo_hang_thang"), bool(toan_bo))}
             ch.update({("quet", k): (q.get(k), bool(v)) for k, v in bat.items()})
             cd_luu(ch, errs, "quet-toc-do")

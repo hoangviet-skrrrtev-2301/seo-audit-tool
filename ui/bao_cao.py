@@ -71,8 +71,8 @@ def render_bao_cao(ctx):
             from seo import cai_dat as _cd_bc
             _cd_bc.luu({("lich_tu_dong", "tao_bu_bao_cao_ngay"): bool(_new_taobu_bc)}, ly_do="lich-luu-tru")
             st.cache_data.clear()
-            cfg = load_config()
-            done_bu = bc.cap_nhat(log=None, cfg=cfg)
+            cfg_moi = load_config()
+            done_bu = bc.cap_nhat(log=None, cfg=cfg_moi)
             st.session_state["cd-ver"] = int(st.session_state.get("cd-ver", 0) or 0) + 1
             st.toast(
                 ("Đã BẬT tự động tạo bù Báo cáo Ngày: " + (", ".join(done_bu) if done_bu else "đã kiểm tra đủ các ngày"))
