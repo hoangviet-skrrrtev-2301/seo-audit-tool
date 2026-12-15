@@ -40,15 +40,70 @@ def render_van_de(ctx):
     with st.expander(f"Vấn đề đã chấp nhận ({len(acks)})"):
         if not acks:
             st.caption("Chưa chấp nhận vấn đề nào. Mở báo cáo nhanh của một vấn đề › \"Chấp nhận / bỏ qua\".")
-        for a in acks:
-            c = st.columns([5, 1.2], vertical_alignment="center")
-            c[0].markdown(f"**{md_escape(vd.thong_tin(a['loai'])['ten'])}** · "
-                          + ("cả loại" if a["url"] == "*" else md_escape(a["url"]))
-                          + (f" · _{md_escape(a['ly_do'])}_" if a["ly_do"] else "") + f" · {fmt_time(a['ngay'])}")
-            if c[1].button("Bỏ chấp nhận", key=f"unack-{a['loai']}-{a['url']}"):
-                vd.bo_chap_nhan(a["loai"], a["url"])
-                run_counts.clear()
-                st.rerun()
+        else:
+            ack_rows = [
+                {
+                    "Vấn đề": vd.thong_tin(a["loai"])["ten"],
+                    "Phạm vi / URL": "Cả loại" if a["url"] == "*" else a["url"],
+                    "Lý do": a.get("ly_do") or "–",
+                    "Ngày chấp nhận": fmt_time(a.get("ngay") or ""),
+                    "_loai": a["loai"],
+                    "_url": a["url"],
+                }
+                for a in acks
+            ]
+            q_ack = ""
+            if len(ack_rows) > 8:
+                q_ack = st.text_input("Tìm nhanh trong danh sách đã chấp nhận", placeholder="Gõ tên vấn đề, URL hoặc lý do...", key="vd-ack-q")
+            qp_ack = chuan_url_tim(q_ack).lower() if q_ack else ""
+            f_acks = [
+                r for r in ack_rows
+                if not qp_ack or qp_ack in f"{r['Vấn đề']} {r['Phạm vi / URL']} {r['Lý do']}".lower()
+            ]
+            if not f_acks:
+                st.caption("Không có mục nào khớp từ khoá tìm kiếm.")
+            else:
+                df_acks = pd.DataFrame([
+                    {k: r[k] for k in ("Vấn đề", "Phạm vi / URL", "Lý do", "Ngày chấp nhận")}
+                    for r in f_acks
+                ])
+                sel_acks = show_table(
+                    df_acks,
+                    "vd-acks",
+                    height=min(40 + 35 * len(df_acks), 380),
+                    return_selected=True,
+                    multi_select=True,
+                ) or []
+                picked_pairs = []
+                for sa in sel_acks:
+                    sv, su, sd = str(sa.get("Vấn đề") or ""), str(sa.get("Phạm vi / URL") or ""), str(sa.get("Ngày chấp nhận") or "")
+                    for r in f_acks:
+                        if r["Vấn đề"] == sv and r["Phạm vi / URL"] == su and r["Ngày chấp nhận"] == sd:
+                            pair = (r["_loai"], r["_url"])
+                            if pair not in picked_pairs:
+                                picked_pairs.append(pair)
+                            break
+
+                if picked_pairs:
+                    if st.button(f"Bỏ chấp nhận ({len(picked_pairs)} mục đã chọn)", type="primary", key="unack-bulk-btn"):
+                        for loai_u, url_u in picked_pairs:
+                            vd.bo_chap_nhan(loai_u, url_u)
+                        run_counts.clear()
+                        st.toast(f"Đã bỏ chấp nhận {len(picked_pairs)} mục.")
+                        st.rerun()
+                else:
+                    ua1, ua2 = st.columns([3.8, 1.2], vertical_alignment="bottom")
+                    ua_idx = ua1.selectbox(
+                        "Chọn mục muốn bỏ chấp nhận (hoặc tích chọn nhiều dòng trực tiếp trên bảng)",
+                        list(range(len(f_acks))),
+                        format_func=lambda idx: f"{f_acks[idx]['Vấn đề']} — {f_acks[idx]['Phạm vi / URL']}" + (f" ({f_acks[idx]['Lý do']})" if f_acks[idx]["Lý do"] != "–" else ""),
+                        key="unack-pick",
+                    )
+                    if ua2.button("Bỏ chấp nhận", width="stretch", key="unack-one-btn"):
+                        vd.bo_chap_nhan(f_acks[ua_idx]["_loai"], f_acks[ua_idx]["_url"])
+                        run_counts.clear()
+                        st.toast("Đã bỏ chấp nhận mục đã chọn.")
+                        st.rerun()
 
 
 def render_vi_en(ctx):
