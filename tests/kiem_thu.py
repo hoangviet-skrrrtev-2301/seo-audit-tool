@@ -839,12 +839,18 @@ try:
             'aria.includes("search console")' in _app_src and 'st-key-ds-src-' in _app_src,
             "JS tự cắt tên miền trong app.py loại trừ ô Thuộc tính Search Console (GSC_SITE_URL) và ô Tìm trong mã nguồn",
         )
-        _raw_frag_fns = [
-            n.name for n in _ast.walk(_app_tree)
-            if isinstance(n, _ast.FunctionDef) and any(_ast.unparse(d) == "st.fragment" for d in n.decorator_list)
-        ]
+        _ui_files = [Path("app.py")] + sorted(Path("ui").glob("*.py"))
+        _all_ui_src = "\n".join(p.read_text(encoding="utf-8") for p in _ui_files if p.exists())
+        _raw_frag_fns = []
+        for _pf in _ui_files:
+            if not _pf.exists():
+                continue
+            _pt = _ast.parse(_pf.read_text(encoding="utf-8"))
+            for _n in _ast.walk(_pt):
+                if isinstance(_n, _ast.FunctionDef) and any(_ast.unparse(d) == "st.fragment" for d in _n.decorator_list):
+                    _raw_frag_fns.append(_n.name)
         expect(
-            _raw_frag_fns == ["_wrapped"] and _app_src.count("@fragment_du_an") >= 7,
+            _raw_frag_fns == ["_wrapped"] and _all_ui_src.count("@fragment_du_an") >= 7,
             "mọi @st.fragment trên giao diện đều bọc qua @fragment_du_an để cô lập dự án khi mở nhiều tab trình duyệt",
         )
 
