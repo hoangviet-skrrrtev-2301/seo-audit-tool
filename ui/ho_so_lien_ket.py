@@ -544,8 +544,9 @@ def render_lien_ket(ctx):
             bl_note = up2.text_input("Ghi chú đợt nhập (tuỳ chọn)", placeholder="VD: Export GSC tháng 12 / Ahrefs Q4", key="bl-note")
             if up3.button("Nhập dữ liệu", type="primary", width="stretch", key="bl-imp-btn", disabled=not bl_files):
                 ok_cnt, msgs = 0, []
+                _bl_base = site_base(cfg, site)
                 for uf in (bl_files or []):
-                    res_imp = bl.nhap_csv(uf.getvalue(), uf.name, base_url=base, ghi_chu=bl_note)
+                    res_imp = bl.nhap_csv(uf.getvalue(), uf.name, base_url=_bl_base, ghi_chu=bl_note)
                     if res_imp.get("ok"):
                         ok_cnt += 1
                         msgs.append(f"✅ **{uf.name}** ({res_imp['nguon_nhan']}): {res_imp['so_dong']:,} dòng · {res_imp['so_domain']:,} domain")
@@ -574,7 +575,7 @@ def render_lien_ket(ctx):
                 ),
                 key="bl-pick-imp",
             )
-            bl_res = bl.phan_tich(pick_imp["id"], crawl_run=lrun, base_url=base)
+            bl_res = bl.phan_tich(pick_imp["id"], crawl_run=lrun, base_url=site_base(cfg, site))
             b2.download_button(
                 "Xuất Excel",
                 bl.xuat_excel(bl_res),

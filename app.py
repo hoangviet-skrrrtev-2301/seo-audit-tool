@@ -1903,7 +1903,8 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao"), enable_status=T
         )
 
         if enable_status:
-            with st.expander("Đánh dấu trạng thái / Bỏ qua có lý do", expanded=bool(sel_rec)):
+            has_sel = sel_rec is not None
+            with st.expander("Đánh dấu trạng thái / Bỏ qua có lý do", expanded=has_sel):
                 opts_idx = list(range(len(rows)))
                 def _fmt_viec(idx):
                     r = rows[idx]
@@ -1914,7 +1915,7 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao"), enable_status=T
                     return f"{MUC_ICON.get(r.get('muc_do', 'thong_tin'), '')} {u} — {mt}{tag}"
 
                 def_idx = 0
-                if sel_rec:
+                if has_sel:
                     sel_u = sel_rec.get("Trang") or ""
                     sel_m = sel_rec.get("Vấn đề") or ""
                     for idx, r in enumerate(rows):
