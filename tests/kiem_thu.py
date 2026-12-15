@@ -847,7 +847,10 @@ try:
                 continue
             _pt = _ast.parse(_pf.read_text(encoding="utf-8"))
             for _n in _ast.walk(_pt):
-                if isinstance(_n, _ast.FunctionDef) and any(_ast.unparse(d) == "st.fragment" for d in _n.decorator_list):
+                if isinstance(_n, _ast.FunctionDef) and any(
+                    _ast.unparse(d) == "st.fragment" or _ast.unparse(d).startswith("st.fragment(")
+                    for d in _n.decorator_list
+                ):
                     _raw_frag_fns.append(_n.name)
         expect(
             _raw_frag_fns == ["_wrapped"] and _all_ui_src.count("@fragment_du_an") >= 7,

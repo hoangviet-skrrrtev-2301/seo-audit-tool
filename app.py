@@ -32,7 +32,7 @@ _SEO_RELOAD_ORDER = (
     "seo.cum_chu_de", "seo.suy_giam", "seo.nhat_ky_seo", "seo.tim_ma_nguon",
     "seo.nguon_du_lieu", "seo.cai_dat", "seo.geo", "seo.excel", "seo.core",
     "seo.bao_cao", "seo.chuyen_sau", "seo.search_intent", "seo.thong_bao", "seo.xuat_bao_cao",
-    "seo.trang_thai_viec", "seo.backlink",
+    "seo.trang_thai_viec", "seo.backlink", "seo.tac_vu_nen",
     "seo.tong_quan", "seo.tu_dong", "seo.du_an",
 )
 for _mname in [*_SEO_RELOAD_ORDER, *(m for m in list(_sys.modules) if (m.startswith("seo.") or m == "ui" or m.startswith("ui.")) and m not in _SEO_RELOAD_ORDER)]:
@@ -69,6 +69,7 @@ from seo import thong_bao as tb  # noqa: E402
 from seo import xuat_bao_cao as xbc  # noqa: E402
 from seo import trang_thai_viec as ttv  # noqa: E402
 from seo import backlink as bl  # noqa: E402
+from seo import tac_vu_nen as tvn  # noqa: E402
 from seo.cwv import (DANH_GIA, NGUONG, TEN_CHI_SO, THIET_BI, cwv_issues, fmt, rate, source_in_use,  # noqa: E402
                      worst_rating)
 from seo.diff import DIFF_TEN  # noqa: E402
@@ -1154,18 +1155,48 @@ def auto_panel(key_prefix="auto"):
                 )
 
 
+def chay_tac_vu_nen(loai, ten, params):
+    """Khởi chạy tác vụ nặng trong tiến trình con chạy ngầm (chuyển mục/tab thoải mái) và cập nhật Sidebar."""
+    du_an_ten = (du_an.dang_chon() or {}).get("ten") or ACTIVE_HOST
+    ok, msg = tvn.bat_dau(loai, ten, params, du_an_ten=du_an_ten)
+    if ok:
+        st.toast(msg)
+        st.rerun()
+    else:
+        st.warning(msg)
+        st.stop()
+
+
 def do_scan(site, mode, urls=None, save=True, ghi_chu="", tuy_chon=None, cap_nhat_full=True):
+    # Quét có lưu DB (toàn site, kiểm tra nhanh, quét danh sách URL) → chạy ngầm tiến trình con để chuyển trang thoải mái
+    if save:
+        ten_mode = {
+            "full": "Quét toàn bộ website",
+            "nhanh": "Kiểm tra nhanh (trang chính)",
+            "url": f"Quét danh sách {len(urls or [])} URL",
+        }.get(mode, f"Quét website ({mode})")
+        chay_tac_vu_nen(
+            "quet",
+            ten_mode,
+            {
+                "site": site,
+                "mode": mode,
+                "urls": urls,
+                "save": True,
+                "ghi_chu": ghi_chu,
+                "tuy_chon": tuy_chon,
+                "cap_nhat_full": cap_nhat_full,
+            },
+        )
     bar = st.progress(0.0, text="Đang bắt đầu…")
 
     def progress(done, total, msg):
         bar.progress(min(done / max(total, 1), 1.0), text=msg)
 
     try:
-        with st.spinner("Đang quét – vui lòng giữ nguyên trang này…"):
+        with st.spinner("Đang kiểm tra trang…"):
             run_id, run_data, issues = scan(site, mode, urls=urls, progress=progress, save=save, ghi_chu=ghi_chu, tuy_chon=tuy_chon)
-            if mode == "full" and save and run_id:
-                dong_bo_bao_cao_sau_quet(site, run_id)
-            elif cap_nhat_full and mode in ("url", "nhanh"):
+            if cap_nhat_full and mode in ("url", "nhanh"):
                 cap_nhat_url_vao_ban_quet_full(site, run_data)
     except BusyError as e:
         bar.empty()
@@ -1178,39 +1209,17 @@ def do_scan(site, mode, urls=None, save=True, ghi_chu="", tuy_chon=None, cap_nha
 
 
 def do_scan_bo_sung(run_id, cac_phan=None):
-    bar = st.progress(0.0, text="Đang chuẩn bị quét bổ sung…")
-
-    def progress(done, total, msg):
-        bar.progress(min(done / max(total, 1), 1.0), text=msg)
-
-    try:
-        with st.spinner("Đang quét bổ sung – vui lòng giữ nguyên trang này…"):
-            result = scan_bo_sung(run_id, cac_phan=cac_phan, progress=progress)
-    except BusyError as e:
-        bar.empty()
-        st.warning(f"{e}")
-        st.stop()
-    bar.empty()
-    cached_run.clear()
-    run_counts.clear()
-    return result
+    chay_tac_vu_nen(
+        "quet_bo_sung",
+        f"Quét bổ sung cho bản #{run_id}",
+        {"run_id": run_id, "cac_phan": cac_phan},
+    )
 
 
 def do_cwv(site, pages=None):
-    bar = st.progress(0.0, text="Đang bắt đầu…")
-
-    def progress(done, total, msg):
-        bar.progress(min(done / max(total, 1), 1.0), text=msg)
-
-    try:
-        with st.spinner("Đang đo tốc độ – vui lòng giữ nguyên trang này…"):
-            result = measure_cwv(site, progress=progress, pages=pages)
-    except BusyError as e:
-        bar.empty()
-        st.warning(f"{e}")
-        st.stop()
-    bar.empty()
-    return result
+    n_p = len(pages) if pages else len((cfg.get("cwv") or {}).get("trang") or [])
+    ten_cwv = f"Đo tốc độ CWV ({n_p} trang)" if n_p else "Đo tốc độ CWV"
+    chay_tac_vu_nen("cwv", ten_cwv, {"site": site, "pages": pages})
 
 
 @_cache_theo_du_an
@@ -2759,6 +2768,54 @@ with st.sidebar:
     if st.session_state.get("nav") not in NAV_ITEMS:
         st.session_state.pop("nav", None)
     page = st.radio("Mục", NAV_ITEMS, key="nav", label_visibility="collapsed")
+
+    def _render_sidebar_bg_body():
+        st_bg = tvn.doc_trang_thai()
+        if not st_bg:
+            return
+        tt_bg = st_bg.get("trang_thai")
+        with st.container(border=True, key="card-sb-bg-task"):
+            if tt_bg == "running":
+                st.markdown(f"**🔵 Đang chạy ngầm**  \n{md_escape(st_bg.get('ten') or '')}")
+                buoc = int(st_bg.get("buoc") or 0)
+                tong = max(1, int(st_bg.get("tong") or 1))
+                st.progress(min(buoc / tong, 1.0))
+                st.caption(st_bg.get("thong_bao") or "Đang xử lý…")
+                if st.button("Dừng tác vụ", width="stretch", key="sb-bg-stop"):
+                    ok_s, msg_s = tvn.dung_tac_vu()
+                    st.toast(msg_s)
+                    st.rerun()
+            elif tt_bg == "done":
+                st.markdown(f"**✅ Hoàn tất:** {md_escape(st_bg.get('ten') or '')}")
+                if st_bg.get("ket_qua"):
+                    st.caption(st_bg["ket_qua"])
+                b_rf, b_hd = st.columns([1.6, 1.0])
+                if b_rf.button("Tải số mới", type="primary", width="stretch", key="sb-bg-refresh"):
+                    st.cache_data.clear()
+                    tvn.xoa_trang_thai()
+                    st.rerun()
+                if b_hd.button("Ẩn", width="stretch", key="sb-bg-hide"):
+                    tvn.xoa_trang_thai()
+                    st.rerun()
+            else:
+                lbl_err = "🔴 Lỗi chạy ngầm" if tt_bg == "error" else "🟡 Đã dừng"
+                st.markdown(f"**{lbl_err}:** {md_escape(st_bg.get('ten') or '')}")
+                st.caption(st_bg.get("loi") or st_bg.get("thong_bao") or "")
+                if st.button("Đóng", width="stretch", key="sb-bg-close"):
+                    tvn.xoa_trang_thai()
+                    st.rerun()
+
+    @fragment_du_an(run_every=3)
+    def _sidebar_bg_polling():
+        _render_sidebar_bg_body()
+
+    _cur_bg = tvn.doc_trang_thai()
+    if _cur_bg:
+        if _cur_bg.get("trang_thai") == "running":
+            _sidebar_bg_polling()
+        else:
+            _render_sidebar_bg_body()
+
     st.markdown("---")
     st.html('<div class="hdr-side-note">Công cụ chỉ <b>đọc</b> website, không sửa gì trên server.</div>')
 

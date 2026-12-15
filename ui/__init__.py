@@ -15,13 +15,18 @@ def bind_ctx(mod_globals: dict, ctx: dict) -> None:
             mod_globals[k] = v
 
 
-def fragment_du_an(fn):
+def fragment_du_an(fn=None, *, run_every=None):
     """Bọc @st.fragment kèm khôi phục đúng dự án đang mở của tab hiện tại
-    (an toàn khi mở song song nhiều tab trình duyệt)."""
-    @st.fragment
-    def _wrapped(*args, **kwargs):
-        if st.session_state.get("_active_du_an"):
-            du_an.kich_hoat(st.session_state["_active_du_an"], ghi_file=False)
-        return fn(*args, **kwargs)
+    (an toàn khi mở song song nhiều tab trình duyệt, hỗ trợ tuỳ chọn `run_every`)."""
+    def _decorator(target_fn):
+        @st.fragment(run_every=run_every)
+        def _wrapped(*args, **kwargs):
+            if st.session_state.get("_active_du_an"):
+                du_an.kich_hoat(st.session_state["_active_du_an"], ghi_file=False)
+            return target_fn(*args, **kwargs)
 
-    return _wrapped
+        return _wrapped
+
+    if fn is not None:
+        return _decorator(fn)
+    return _decorator

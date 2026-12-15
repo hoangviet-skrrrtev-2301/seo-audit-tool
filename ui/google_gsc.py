@@ -522,18 +522,8 @@ def render_search_console(ctx):
     with st.container(border=True, key="card-ky-google"):
         p1, p2, p3, p4 = st.columns([2.2, 1.8, 1.6, 1.4], vertical_alignment="bottom")
         if p4.button("Cập nhật từ Google", type="primary", width="stretch",
-                     help="Lấy phần dữ liệu còn thiếu (vài giây). Không chạm vào server website."):
-            bar = st.progress(0.0, text="Đang bắt đầu…")
-            try:
-                google_sync(cfg, progress=lambda d, t_, m_: bar.progress(min(d / max(t_, 1), 1.0), text=m_))
-            except GoogleError as e:
-                bar.empty()
-                st.error(str(e))
-                st.stop()
-            bar.empty()
-            period_data.clear()
-            st.toast("Đã cập nhật dữ liệu từ Google")
-            st.rerun()
+                     help="Chạy ngầm lấy dữ liệu Search Console + GA4 còn thiếu (bạn có thể chuyển sang trang khác làm việc bình thường)."):
+            chay_tac_vu_nen("google_sync", "Cập nhật dữ liệu Google (GSC + GA4)", {"force_full": False})
         if not last:
             st.info("Chưa có dữ liệu trên máy. Bấm **Cập nhật từ Google** (lần đầu lấy tối đa 16 tháng, khoảng 10 giây).")
             st.stop()
@@ -900,17 +890,8 @@ def render_search_console(ctx):
         huong_dan("Trạng thái index THẬT trong Google (URL Inspection) – mọi URL trong sitemap + trang cố ý noindex "
                    "(lịch tự động kiểm tra mỗi tuần). "
                    "Hạn mức Google 2000 URL/ngày; mỗi URL ~1 giây.")
-        if st.button("Kiểm tra index ngay"):
-            bar = st.progress(0.0, text="Đang bắt đầu…")
-            try:
-                rid, _, _ = google_index(progress=lambda dn, tt, mm: bar.progress(min(dn / max(tt, 1), 1.0), text=mm))
-            except GoogleError as e:
-                bar.empty()
-                st.error(str(e))
-                st.stop()
-            bar.empty()
-            st.toast(f"Đã kiểm tra index (lần #{rid})")
-            st.rerun()
+        if st.button("Kiểm tra index ngay", help="Chạy ngầm kiểm tra Index Google toàn bộ URL trong sitemap — bạn có thể chuyển sang trang khác trong lúc chờ."):
+            chay_tac_vu_nen("kiem_index", "Kiểm tra Index Google toàn bộ URL", {})
         if irun:
             st.markdown(f"Lần kiểm tra gần nhất: {fmt_time(irun['started'])} · {irun['kieu']} "
                         "(trang kiểm tra lẻ / hàng loạt sau đó được gộp vào đây)")
