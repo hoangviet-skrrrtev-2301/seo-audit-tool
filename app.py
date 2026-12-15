@@ -2700,48 +2700,53 @@ if TRONG_WEBSITE:
             tom_tat=(f"Bản quét mới nhất: {ten_ban_quet(_lr)}" if _lr else "Chưa có bản quét toàn site"))
     page = WEB_TABS[tab_bar(list(WEB_TABS), "web-tab", "web_tab")]
 
-# ============================================================== Điều phối trang (tách module trong ui/)
-import ui.bao_cao as _ui_bao_cao
-import ui.cai_dat as _ui_cai_dat
-import ui.google_gsc as _ui_google_gsc
-import ui.ho_so_lien_ket as _ui_ho_so_lien_ket
-import ui.theo_doi_url as _ui_theo_doi_url
-import ui.toc_do as _ui_toc_do
-import ui.tong_quan as _ui_tong_quan
-import ui.tu_khoa as _ui_tu_khoa
-import ui.website as _ui_website
-
+# ============================================================== Điều phối trang (lazy import theo trang đang mở)
 _ctx = globals()
 if page in ("🏠 Tổng quan", "Tổng quan"):
-    _ui_tong_quan.render_tong_quan(_ctx)
+    import ui.tong_quan as _ui_mod
+    _ui_mod.render_tong_quan(_ctx)
 elif page in ("🔍 Quét & lịch sử", "Quét & lịch sử"):
-    _ui_tong_quan.render_quet_lich_su(_ctx)
+    import ui.tong_quan as _ui_mod
+    _ui_mod.render_quet_lich_su(_ctx)
 elif page in ("🧩 Vấn đề", "Vấn đề"):
-    _ui_website.render_van_de(_ctx)
+    import ui.website as _ui_mod
+    _ui_mod.render_van_de(_ctx)
 elif page in ("🌐 VI ↔ EN", "VI ↔ EN"):
-    _ui_website.render_vi_en(_ctx)
+    import ui.website as _ui_mod
+    _ui_mod.render_vi_en(_ctx)
 elif page in ("📄 Danh sách URL", "Danh sách URL"):
-    _ui_website.render_danh_sach_url(_ctx)
+    import ui.website as _ui_mod
+    _ui_mod.render_danh_sach_url(_ctx)
 elif page in ("📋 Kết quả chi tiết", "Kết quả chi tiết", "Chi tiết kỹ thuật"):
-    _ui_website.render_ket_qua_chi_tiet(_ctx)
+    import ui.website as _ui_mod
+    _ui_mod.render_ket_qua_chi_tiet(_ctx)
 elif page in ("🔎 Hồ sơ trang", "Hồ sơ trang"):
-    _ui_ho_so_lien_ket.render_ho_so_trang(_ctx)
+    import ui.ho_so_lien_ket as _ui_mod
+    _ui_mod.render_ho_so_trang(_ctx)
 elif page in ("🕸 Liên kết nội bộ", "Liên kết nội bộ"):
-    _ui_ho_so_lien_ket.render_lien_ket(_ctx)
+    import ui.ho_so_lien_ket as _ui_mod
+    _ui_mod.render_lien_ket(_ctx)
 elif page in ("🔄 So sánh 2 lần quét", "So sánh 2 lần quét"):
-    _ui_website.render_so_sanh(_ctx)
+    import ui.website as _ui_mod
+    _ui_mod.render_so_sanh(_ctx)
 elif page in ("⚡ Tốc độ (CWV)", "Tốc độ (CWV)", "Tốc độ - Core Web Vitals"):
-    _ui_toc_do.render_toc_do(_ctx)
+    import ui.toc_do as _ui_mod
+    _ui_mod.render_toc_do(_ctx)
 elif page in ("📈 Search Console & GA4", "Search Console & GA4"):
-    _ui_google_gsc.render_search_console(_ctx)
+    import ui.google_gsc as _ui_mod
+    _ui_mod.render_search_console(_ctx)
 elif page in ("🎯 Từ khoá", "Từ khoá"):
-    _ui_tu_khoa.render_tu_khoa(_ctx)
+    import ui.tu_khoa as _ui_mod
+    _ui_mod.render_tu_khoa(_ctx)
 elif page in ("🔗 Theo dõi URL", "Theo dõi URL"):
-    _ui_theo_doi_url.render_theo_doi_url(_ctx)
+    import ui.theo_doi_url as _ui_mod
+    _ui_mod.render_theo_doi_url(_ctx)
 elif page in ("📑 Báo cáo", "Báo cáo"):
-    _ui_bao_cao.render_bao_cao(_ctx)
+    import ui.bao_cao as _ui_mod
+    _ui_mod.render_bao_cao(_ctx)
 else:
-    _ui_cai_dat.render_cai_dat(_ctx)
+    import ui.cai_dat as _ui_mod
+    _ui_mod.render_cai_dat(_ctx)
 
 
 if globals().get("TRONG_WEBSITE"):

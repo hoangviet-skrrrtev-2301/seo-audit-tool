@@ -188,11 +188,10 @@ def thong_ke_nhanh(ma):
     except OSError:
         mb = 0.0
     try:
-        con = sqlite3.connect(db_file)
-        con.row_factory = sqlite3.Row
-        cnt = con.execute("SELECT COUNT(*) c FROM runs").fetchone()["c"]
-        last = con.execute("SELECT started, n_pages FROM runs ORDER BY id DESC LIMIT 1").fetchone()
-        con.close()
+        from . import store as _store
+        with _store.open_db(db_file) as con:
+            cnt = con.execute("SELECT COUNT(*) c FROM runs").fetchone()["c"]
+            last = con.execute("SELECT started, n_pages FROM runs ORDER BY id DESC LIMIT 1").fetchone()
         return {
             "so_ban_quet": int(cnt or 0),
             "so_url": int(last["n_pages"] or 0) if last else 0,

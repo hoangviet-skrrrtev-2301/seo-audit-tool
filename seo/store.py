@@ -1,5 +1,6 @@
 """Kho dữ liệu: mỗi lần quét = một "bản chụp" lưu trong du-lieu/seo.db (SQLite)."""
 import json
+from pathlib import Path
 import sqlite3
 import zlib
 from collections import Counter
@@ -54,10 +55,35 @@ CREATE TABLE IF NOT EXISTS gsc_intent (
 """
 
 
+class _AutoCloseConnection(sqlite3.Connection):
+    """Tự động commit/rollback VÀ đóng kết nối khi thoát khối `with`, tránh giữ file lock trên Windows."""
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            return super().__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
+
+
+def open_db(path=None, timeout: float = 15.0):
+    """Mở kết nối SQLite an toàn (bật WAL + busy_timeout chống khoá DB khi chạy song song, tự đóng gọn khi dùng `with`)."""
+    p = Path(path) if path is not None else DB_PATH
+    p.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(p, timeout=timeout, factory=_AutoCloseConnection)
+    con.row_factory = sqlite3.Row
+    con.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+    try:
+        con.execute("PRAGMA journal_mode = WAL")
+        con.execute("PRAGMA synchronous = NORMAL")
+    except sqlite3.OperationalError:
+        pass
+    con.execute("PRAGMA foreign_keys = ON")
+    return con
+
+
 def connect():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH)
-    con.row_factory = sqlite3.Row
+    con = open_db(DB_PATH)
     con.executescript(SCHEMA)
     cols = {r["name"] for r in con.execute("PRAGMA table_info(runs)")}
     if "nguon" not in cols:       # thêm cột cho kho dữ liệu cũ (05–06/11/2026)
@@ -475,13 +501,18 @@ def prune_page_sources(policy=None, today=None) -> int:
 
 
 def vacuum_db() -> tuple[float, float]:
-    """Chạy `VACUUM` trên `seo.db` để trả lại các vùng trống đã xoá cho ổ cứng → `(before_mb, after_mb)`."""
+    """Chạy `VACUUM` + gộp WAL trên `seo.db` để trả lại các vùng trống đã xoá cho ổ cứng → `(before_mb, after_mb)`."""
     if not DB_PATH.exists():
         return 0.0, 0.0
     before_mb = round(DB_PATH.stat().st_size / 1048576, 2)
-    con = sqlite3.connect(DB_PATH, isolation_level=None)
+    con = sqlite3.connect(DB_PATH, timeout=30.0, isolation_level=None)
     try:
+        con.execute("PRAGMA busy_timeout = 30000")
         con.execute("VACUUM")
+        try:
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.OperationalError:
+            pass
     finally:
         con.close()
     after_mb = round(DB_PATH.stat().st_size / 1048576, 2)

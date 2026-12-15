@@ -56,10 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_bl_domain ON backlinks(import_id, source_domain);
 
 
 def connect():
-    store.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(store.DB_PATH)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys = ON")
+    con = store.open_db()
     con.executescript(SCHEMA)
     return con
 

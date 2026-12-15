@@ -33,9 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_ttv_nguon ON trang_thai_viec(nguon, trang_thai);
 
 
 def connect():
-    store.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(store.DB_PATH)
-    con.row_factory = sqlite3.Row
+    con = store.open_db()
     con.executescript(SCHEMA)
     return con
 
