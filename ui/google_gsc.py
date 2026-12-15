@@ -692,9 +692,10 @@ def render_search_console(ctx):
         if not (_skip_en_gsc and ngon_ngu(i.get("url") or "/", cfg=cfg, run=_c_run_gsc) == "en")
     ]
     all_iss = sort_issues(_gsc_an_iss + idx_iss + (decay_res.get("issues") or []))
+    _viec_mo_gsc, _, _ = ttv.loc_viec(all_iss, nguon="google", an_da_xu_ly=True)
     n_ch = len(an["co_hoi"]) + len(an["ctr_thap"]) + len(an["tranh"])
     n_dc = len(decay_res.get("trang") or [])
-    gsc_tabs = [f"Việc cần làm ({len(all_iss)})", f"Suy giảm ({n_dc})", f"Cơ hội ({n_ch})", "Trang & từ khoá",
+    gsc_tabs = [f"Việc cần làm ({len(_viec_mo_gsc)})", f"Suy giảm ({n_dc})", f"Cơ hội ({n_ch})", "Trang & từ khoá",
                 "GA4", "Index", f"AI tạo sinh ({t_ai_top['so_url']})", "GEO tháng", "Chuyên sâu"]
     gsc_tab = tab_bar(gsc_tabs, "gsc-tab", "gsc_tab").split(" (")[0]
     gsc_idx = {

@@ -1494,6 +1494,85 @@ finally:
     shutil.rmtree(_tmp_si, ignore_errors=True)
 
 
+print("\n=== Trạng thái Việc cần làm (Bỏ qua có lý do) & Nhập CSV Backlink (Off-page) ===")
+with tempfile.TemporaryDirectory() as _td_off:
+    from seo import store as _st_off
+    from seo import trang_thai_viec as _ttv
+    from seo import backlink as _bl
+    _old_db_off = _st_off.DB_PATH
+    try:
+        _st_off.DB_PATH = Path(_td_off) / "seo.db"
+
+        # 1. Trạng thái Việc cần làm
+        iss_w1 = {"ma": "gsc-ctr-thap", "url": "/bang-gia/", "muc_do": "canh_bao", "nhom": "CTR thấp",
+                  "mo_ta": "CTR thấp 1.2% ở vị trí 4.5 (120 hiển thị)", "chi_tiet": ""}
+        iss_w2 = {"ma": "gsc-ctr-thap", "url": "/bang-gia/", "muc_do": "canh_bao", "nhom": "CTR thấp",
+                  "mo_ta": "CTR thấp 1.5% ở vị trí 4.2 (145 hiển thị)", "chi_tiet": ""}
+        iss_other = {"ma": "gsc-tut", "url": "/blog/a/", "muc_do": "loi", "nhom": "Từ khoá tụt",
+                     "mo_ta": "Từ khoá tụt hạng", "chi_tiet": ""}
+        mv1 = _ttv.tao_ma_viec("google", iss_w1)
+        mv2 = _ttv.tao_ma_viec("google", iss_w2)
+        expect(mv1 == mv2, "khoá ma_viec ổn định qua nhiều tuần dù con số trong mô tả thay đổi")
+
+        _ttv.luu_trang_thai(mv1, "bo_qua", ly_do="Chủ động giữ nguyên title SEO", nguon="google",
+                            ma=iss_w1["ma"], url=iss_w1["url"], mo_ta=iss_w1["mo_ta"])
+        vis, hid, _ = _ttv.loc_viec([iss_w2, iss_other], nguon="google", an_da_xu_ly=True)
+        expect(len(vis) == 1 and len(hid) == 1 and hid[0]["_ly_do"] == "Chủ động giữ nguyên title SEO",
+               "ẩn chính xác mục đã bỏ qua có lý do khỏi danh sách Việc cần làm")
+
+        _ttv.xoa_trang_thai(mv1)
+        vis2, hid2, _ = _ttv.loc_viec([iss_w2, iss_other], nguon="google", an_da_xu_ly=True)
+        expect(len(vis2) == 2 and len(hid2) == 0, "khôi phục mục đã bỏ qua về lại danh sách Việc cần làm")
+
+        # 2. Nhập CSV Backlink (Ahrefs UTF-16LE + Tab & GSC External Links) + Đối chiếu 404/301
+        ahrefs_tsv = (
+            "Referring page URL\tTarget URL\tAnchor\tDomain rating\tNofollow\tFirst seen\n"
+            "https://photo-blog.com/hdr-guide\thttps://example.com/bang-gia/\thdr merge\t62\tfalse\t2026-11-01\n"
+            "https://forum.realty.io/thread-1\thttps://example.com/trang-cu-404/\txem gia\t45\ttrue\t2026-11-05\n"
+            "https://news.design.co/top-tools\thttps://example.com/san-pham/\tHDR Tool\t70\tfalse\t2026-11-10\n"
+        ).encode("utf-16")
+        r1 = _bl.nhap_csv(ahrefs_tsv, "ahrefs-backlinks.csv", base_url="https://example.com")
+        expect(r1["ok"] and r1["nguon"] == "ahrefs_backlinks" and r1["so_dong"] == 3 and r1["so_domain"] == 3,
+               "nhập chuẩn file Ahrefs Backlinks (UTF-16LE + Tab), nhận diện 3 dòng & 3 Referring Domains")
+
+        crawl_fake = {
+            "pages": [
+                {"url": "https://example.com/bang-gia/", "status": 200, "noindex": False},
+                {"url": "https://example.com/trang-cu-404/", "status": 404, "noindex": False},
+                {"url": "https://example.com/san-pham/", "status": 301, "noindex": False},
+            ]
+        }
+        pt1 = _bl.phan_tich(r1["import_id"], crawl_run=crawl_fake, base_url="https://example.com")
+        err_paths = {x["target_path"] for x in pt1["canh_bao_loi"]}
+        expect(
+            pt1["tong_quan"]["dofollow"] == 2 and pt1["tong_quan"]["nofollow"] == 1
+            and "/trang-cu-404/" in err_paths and "/san-pham/" in err_paths and "/bang-gia/" not in err_paths,
+            "đối chiếu Backlink với bản quét Website: phát hiện chính xác link trỏ về 404 & 301, tính đúng Dofollow/Nofollow",
+        )
+
+        # Đợt nhập 2 cùng nguồn -> so sánh Domain mới / Domain mất
+        ahrefs_tsv2 = (
+            "Referring page URL\tTarget URL\tAnchor\tDomain rating\tNofollow\tFirst seen\n"
+            "https://photo-blog.com/hdr-guide\thttps://example.com/bang-gia/\thdr merge\t62\tfalse\t2026-11-01\n"
+            "https://new-partner.vn/review\thttps://example.com/\tHDR Merge\t55\tfalse\t2026-12-01\n"
+        ).encode("utf-8-sig")
+        r2 = _bl.nhap_csv(ahrefs_tsv2, "ahrefs-thang-12.csv", base_url="https://example.com")
+        pt2 = _bl.phan_tich(r2["import_id"], crawl_run=crawl_fake, base_url="https://example.com")
+        expect("new-partner.vn" in pt2["so_sanh"]["domain_moi"] and "forum.realty.io" in pt2["so_sanh"]["domain_mat"],
+               "so sánh đợt nhập Backlink: nhận diện chính xác Domain mới (+1) & Domain mất")
+
+        gsc_csv = "Target page,Incoming links,Linking sites\nhttps://example.com/,18,7\nhttps://example.com/bang-gia/,5,3\n".encode("utf-8")
+        rg = _bl.nhap_csv(gsc_csv, "gsc-top-linked-pages.csv", base_url="https://example.com")
+        ptg = _bl.phan_tich(rg["import_id"], crawl_run=crawl_fake)
+        expect(rg["ok"] and rg["nguon"] == "gsc_pages" and ptg["tong_quan"]["tong_backlink"] == 23,
+               "nhập chuẩn file GSC External Links (Top linked pages) & cộng tổng 23 liên kết ngoài")
+
+        xl_bl = _bl.xuat_excel(pt1)
+        expect(len(xl_bl) > 3000, f"xuất Excel phân tích Backlink nhiều sheet ({len(xl_bl)} bytes)")
+    finally:
+        _st_off.DB_PATH = _old_db_off
+
+
 import subprocess  # noqa: E402
 
 failures += subprocess.run([sys.executable, str(Path(__file__).with_name("kiem_thu_google.py"))]).returncode

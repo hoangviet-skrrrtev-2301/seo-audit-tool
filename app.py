@@ -32,6 +32,7 @@ _SEO_RELOAD_ORDER = (
     "seo.cum_chu_de", "seo.suy_giam", "seo.nhat_ky_seo", "seo.tim_ma_nguon",
     "seo.nguon_du_lieu", "seo.cai_dat", "seo.geo", "seo.excel", "seo.core",
     "seo.bao_cao", "seo.chuyen_sau", "seo.search_intent", "seo.thong_bao", "seo.xuat_bao_cao",
+    "seo.trang_thai_viec", "seo.backlink",
     "seo.tong_quan", "seo.tu_dong", "seo.du_an",
 )
 for _mname in [*_SEO_RELOAD_ORDER, *(m for m in list(_sys.modules) if (m.startswith("seo.") or m == "ui" or m.startswith("ui.")) and m not in _SEO_RELOAD_ORDER)]:
@@ -66,6 +67,8 @@ from seo import suy_giam as sg  # noqa: E402
 from seo import ai_tao_sinh as ats  # noqa: E402
 from seo import thong_bao as tb  # noqa: E402
 from seo import xuat_bao_cao as xbc  # noqa: E402
+from seo import trang_thai_viec as ttv  # noqa: E402
+from seo import backlink as bl  # noqa: E402
 from seo.cwv import (DANH_GIA, NGUONG, TEN_CHI_SO, THIET_BI, cwv_issues, fmt, rate, source_in_use,  # noqa: E402
                      worst_rating)
 from seo.diff import DIFF_TEN  # noqa: E402
@@ -1828,14 +1831,31 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
     return None
 
 
-def show_issues(issues, key, default_levels=("loi", "canh_bao")):
+def show_issues(issues, key, default_levels=("loi", "canh_bao"), enable_status=True):
     if not issues:
         st.success("Không có vấn đề nào.")
         return
-    cnt = Counter(i["muc_do"] for i in issues)
-    levels = st.pills("Mức độ", list(MUC_DO_TEN), wrap=True, selection_mode="multi", default=list(default_levels),
-                      format_func=lambda k: f"{MUC_DO_TEN[k]} ({cnt.get(k, 0)})", key=f"lv-{key}") or []
-    groups = sorted({i["nhom"] for i in issues})
+
+    da_an = []
+    if enable_status:
+        # Đếm trước số mục đã bỏ qua / đã xử lý để hiện trên công tắc
+        _, _pre_an, _ = ttv.loc_viec(issues, nguon=key, an_da_xu_ly=True)
+        an_key = f"iss-hide-{key}"
+        c_lv, c_hide = st.columns([4.2, 1.8], vertical_alignment="bottom")
+        an_da_xong = c_hide.toggle(
+            f"Ẩn đã bỏ qua / đã xong ({len(_pre_an)})",
+            value=True,
+            key=an_key,
+        )
+        view_issues, da_an, _ = ttv.loc_viec(issues, nguon=key, an_da_xu_ly=an_da_xong)
+    else:
+        c_lv = st
+        view_issues = list(issues)
+
+    cnt = Counter(i["muc_do"] for i in view_issues)
+    levels = c_lv.pills("Mức độ", list(MUC_DO_TEN), wrap=True, selection_mode="multi", default=list(default_levels),
+                        format_func=lambda k: f"{MUC_DO_TEN[k]} ({cnt.get(k, 0)})", key=f"lv-{key}") or []
+    groups = sorted({i["nhom"] for i in view_issues})
     if DA_NGON_NGU:
         c2, c3, c4, c5 = st.columns([2, 2, 1.4, 2.4])
         pick = c2.multiselect("Nhóm", groups, key=f"gr-{key}", placeholder="Tất cả nhóm")
@@ -1849,17 +1869,125 @@ def show_issues(issues, key, default_levels=("loi", "canh_bao")):
         lang = []
         q = c5.text_input("Tìm theo URL / nội dung", key=f"q-{key}", placeholder="Dán URL đầy đủ hoặc gõ từ khoá")
     qp = chuan_url_tim(q)
-    rows = [i for i in issues if i["muc_do"] in levels and (not pick or i["nhom"] in pick)
+    rows = [i for i in view_issues if i["muc_do"] in levels and (not pick or i["nhom"] in pick)
             and (not loai or loai_trang(i["url"]) in loai)
             and (not lang or ngon_ngu(i["url"]).upper() in lang)
             and (not qp or qp.lower() in (i["url"] + i["mo_ta"] + i["chi_tiet"]).lower())]
+
     if not rows:
-        st.success(f"Không có mục nào ở mức độ / nhóm đã chọn (tổng {len(issues)} mục – bấm thêm mức độ ở trên để xem).")
-        return
-    st.caption(f"Đang hiện {len(rows)} / {len(issues)} mục")
-    show_table(issues_table(rows), f"iss-{key}",
-               column_config={
-                              "Chi tiết": st.column_config.TextColumn(width="large")})
+        if enable_status and da_an and not view_issues:
+            st.success(f"Tất cả {len(da_an)} mục đều đã được đánh dấu xử lý hoặc bỏ qua.")
+        else:
+            st.success(f"Không có mục nào ở mức độ / nhóm đã chọn (tổng {len(view_issues)} mục đang mở – bấm thêm mức độ ở trên để xem).")
+    else:
+        st.caption(f"Đang hiện {len(rows)} / {len(view_issues)} mục" + (f" · đã ẩn {len(da_an)} mục bỏ qua/xong" if da_an else ""))
+        df_iss = issues_table(rows)
+        if enable_status:
+            has_st = any((r.get("_trang_thai") or "chua_xu_ly") != "chua_xu_ly" for r in rows)
+            if has_st:
+                df_iss.insert(
+                    1,
+                    "Trạng thái",
+                    [
+                        (ttv.TRANG_THAI.get(r.get("_trang_thai", "chua_xu_ly"), "")
+                         + (f" ({r['_ly_do']})" if r.get("_ly_do") else ""))
+                        if (r.get("_trang_thai") or "chua_xu_ly") != "chua_xu_ly" else "⚪ Chưa xử lý"
+                        for r in rows
+                    ],
+                )
+        sel_rec = show_table(
+            df_iss,
+            f"iss-{key}",
+            column_config={"Chi tiết": st.column_config.TextColumn(width="large")},
+            return_selected=True,
+        )
+
+        if enable_status:
+            with st.expander("Đánh dấu trạng thái / Bỏ qua có lý do", expanded=bool(sel_rec)):
+                opts_idx = list(range(len(rows)))
+                def _fmt_viec(idx):
+                    r = rows[idx]
+                    u = r.get("url") or "(chung)"
+                    mt = (r.get("mo_ta") or "")[:72]
+                    tt_cur = r.get("_trang_thai") or "chua_xu_ly"
+                    tag = f" [{ttv.TRANG_THAI[tt_cur]}]" if tt_cur != "chua_xu_ly" else ""
+                    return f"{MUC_ICON.get(r.get('muc_do', 'thong_tin'), '')} {u} — {mt}{tag}"
+
+                def_idx = 0
+                if sel_rec:
+                    sel_u = sel_rec.get("Trang") or ""
+                    sel_m = sel_rec.get("Vấn đề") or ""
+                    for idx, r in enumerate(rows):
+                        if (r.get("url") or "") == sel_u and (r.get("mo_ta") or "") == sel_m:
+                            def_idx = idx
+                            break
+
+                pick_idx = st.selectbox(
+                    "Chọn mục cần đánh dấu (hoặc bấm trực tiếp 1 dòng trên bảng)",
+                    opts_idx,
+                    index=def_idx,
+                    format_func=_fmt_viec,
+                    key=f"ttv-pick-{key}",
+                )
+                cur_item = rows[pick_idx]
+                cur_tt = cur_item.get("_trang_thai") or "chua_xu_ly"
+                cur_ld = cur_item.get("_ly_do") or ""
+                st_opts = ["bo_qua", "dang_xu_ly", "da_xong", "chua_xu_ly"]
+                st_def = st_opts.index(cur_tt) if cur_tt in st_opts else 0
+
+                f1, f2, f3 = st.columns([1.8, 3.2, 1.1], vertical_alignment="bottom")
+                new_tt = f1.selectbox(
+                    "Trạng thái",
+                    st_opts,
+                    index=st_def,
+                    format_func=ttv.TRANG_THAI.get,
+                    key=f"ttv-st-{key}-{cur_item['_ma_viec']}",
+                )
+                new_ld = f2.text_input(
+                    "Lý do / Ghi chú",
+                    value=cur_ld,
+                    placeholder="VD: Chủ động giữ nguyên · Đã giao content · Chờ đợt cập nhật sau",
+                    key=f"ttv-ld-{key}-{cur_item['_ma_viec']}",
+                )
+                if f3.button("Lưu trạng thái", type="primary", width="stretch", key=f"ttv-sv-{key}"):
+                    if new_tt == "bo_qua" and not new_ld.strip():
+                        st.warning("Nên ghi ngắn lý do bỏ qua để lần sau xem lại dễ nhớ (hoặc bấm Lưu lần nữa nếu muốn để trống).")
+                    ttv.luu_trang_thai(
+                        ma_viec=cur_item["_ma_viec"],
+                        trang_thai=new_tt,
+                        ly_do=new_ld,
+                        nguon=key,
+                        ma=cur_item.get("ma") or "",
+                        url=cur_item.get("url") or "",
+                        mo_ta=cur_item.get("mo_ta") or "",
+                    )
+                    st.toast(f"Đã lưu trạng thái: {ttv.TRANG_THAI[new_tt]}")
+                    st.rerun()
+
+    if enable_status and da_an:
+        with st.expander(f"Đã bỏ qua / Đã xử lý ({len(da_an)} mục)", expanded=False):
+            df_an = pd.DataFrame([
+                {
+                    "Trạng thái": ttv.TRANG_THAI.get(r.get("_trang_thai", ""), ""),
+                    "Lý do / Ghi chú": r.get("_ly_do") or "—",
+                    "Trang": r.get("url") or "",
+                    "Vấn đề": r.get("mo_ta") or "",
+                    "Cập nhật": fmt_time(r.get("_cap_nhat_tt") or ""),
+                }
+                for r in da_an
+            ])
+            show_table(df_an, f"iss-an-{key}", hint=False)
+            c_rs1, c_rs2 = st.columns([3.8, 1.2], vertical_alignment="bottom")
+            rs_idx = c_rs1.selectbox(
+                "Chọn mục muốn khôi phục về danh sách Việc cần làm",
+                list(range(len(da_an))),
+                format_func=lambda idx: f"{ttv.TRANG_THAI.get(da_an[idx].get('_trang_thai', ''), '')} · {da_an[idx].get('url') or '(chung)'} — {(da_an[idx].get('mo_ta') or '')[:65]}",
+                key=f"ttv-rs-pick-{key}",
+            )
+            if c_rs2.button("Khôi phục", width="stretch", key=f"ttv-rs-btn-{key}"):
+                ttv.xoa_trang_thai(da_an[rs_idx]["_ma_viec"])
+                st.toast("Đã khôi phục mục về danh sách Việc cần làm.")
+                st.rerun()
 
 
 def page_detail(rec):

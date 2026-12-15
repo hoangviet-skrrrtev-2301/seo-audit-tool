@@ -344,7 +344,7 @@ def render_lien_ket(ctx):
     k[3].metric("Link khối phụ", zc.get("phu", 0))
     k[4].metric("Trang", len(lk_rows))
 
-    tab = tab_bar(["Tổng quan", "Cơ hội chèn link", "Bản đồ", "Trang mồ côi", "Trang cụt", "Bảng đầy đủ"], "lk-tab", "lk_tab")
+    tab = tab_bar(["Tổng quan", "Cơ hội chèn link", "Bản đồ", "Trang mồ côi", "Trang cụt", "Bảng đầy đủ", "Backlink (Off-page)"], "lk-tab", "lk_tab")
     strength_col = {"Sức mạnh nội bộ": st.column_config.ProgressColumn("Sức mạnh nội bộ", min_value=0, max_value=100,
                                                                        format="%.0f")}
     if tab == "Cơ hội chèn link":
@@ -525,6 +525,208 @@ def render_lien_ket(ctx):
             show_table(pd.DataFrame([{"URL": r["path"], "Loại trang": r["loai"], "Link vào – nội dung": r["vao_nd"],
                                       "Nên link sang": " · ".join(lk.goi_y(lrun, lk_rows, r["url"], "dich"))}
                                      for r in deadends]), "lk-dead")
+    elif tab == "Backlink (Off-page)":
+        huong_dan(
+            "**Theo dõi Backlink (Off-page) bằng file CSV — không tốn phí API:**\n\n"
+            "- **Google Search Console:** Mở GSC → mục **Liên kết (Links)** → bấm **Xuất → CSV** (*Trang được liên kết nhiều nhất*, *Trang web liên kết hàng đầu* hoặc *Liên kết mới nhất*).\n"
+            "- **Ahrefs / Semrush:** Mở *Backlinks* hoặc *Referring Domains* → bấm **Export CSV** (hỗ trợ cả UTF-8 và UTF-16LE của Ahrefs).\n"
+            "- Công cụ tự nhận diện định dạng, lưu lịch sử từng đợt nhập, **tự đối chiếu với bản quét Website** để báo ngay các backlink đang trỏ vào trang lỗi **404 / 301 / noindex** và so sánh **Domain mới / mất** với lần nhập trước."
+        )
+        with st.container(border=True, key="card-bl-up"):
+            st.markdown("**Nhập file CSV Backlink mới**")
+            up1, up2, up3 = st.columns([3.0, 2.0, 1.3], vertical_alignment="bottom")
+            bl_files = up1.file_uploader(
+                "Chọn 1 hoặc nhiều file CSV / TSV (GSC External Links, Ahrefs, Semrush…)",
+                type=["csv", "tsv", "txt"],
+                accept_multiple_files=True,
+                key="bl-uploader",
+            )
+            bl_note = up2.text_input("Ghi chú đợt nhập (tuỳ chọn)", placeholder="VD: Export GSC tháng 12 / Ahrefs Q4", key="bl-note")
+            if up3.button("Nhập dữ liệu", type="primary", width="stretch", key="bl-imp-btn", disabled=not bl_files):
+                ok_cnt, msgs = 0, []
+                for uf in (bl_files or []):
+                    res_imp = bl.nhap_csv(uf.getvalue(), uf.name, base_url=base, ghi_chu=bl_note)
+                    if res_imp.get("ok"):
+                        ok_cnt += 1
+                        msgs.append(f"✅ **{uf.name}** ({res_imp['nguon_nhan']}): {res_imp['so_dong']:,} dòng · {res_imp['so_domain']:,} domain")
+                    else:
+                        msgs.append(f"🔴 **{uf.name}**: {res_imp.get('loi')}")
+                if ok_cnt:
+                    st.session_state["bl-msg"] = "  \n".join(msgs)
+                    st.rerun()
+                else:
+                    st.error("  \n".join(msgs))
+        if st.session_state.get("bl-msg"):
+            st.success(st.session_state.pop("bl-msg"))
+
+        ds_bl = bl.danh_sach_nhap()
+        if not ds_bl:
+            st.info("Chưa có dữ liệu Backlink nào. Tải lên file CSV từ Google Search Console (Links → Export) hoặc Ahrefs ở khung trên để bắt đầu theo dõi.")
+        else:
+            b1, b2, b3 = st.columns([3.4, 1.1, 1.0], vertical_alignment="bottom")
+            pick_imp = b1.selectbox(
+                "Đợt nhập dữ liệu Backlink",
+                ds_bl,
+                format_func=lambda d: (
+                    f"#{d['id']} · {fmt_time(d['nhap_luc'])} · {bl.NGUON_NHAN.get(d['nguon'], d['nguon'])} "
+                    f"({d['so_dong']:,} dòng · {d['so_domain']:,} domain)"
+                    + (f" — {d['ghi_chu']}" if d.get("ghi_chu") else "")
+                ),
+                key="bl-pick-imp",
+            )
+            bl_res = bl.phan_tich(pick_imp["id"], crawl_run=lrun, base_url=base)
+            b2.download_button(
+                "Xuất Excel",
+                bl.xuat_excel(bl_res),
+                file_name=f"backlinks-{ACTIVE_HOST}-{pick_imp['id']}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+                key=f"bl-xl-{pick_imp['id']}",
+            )
+            if b3.button("Xoá đợt này", width="stretch", key=f"bl-del-{pick_imp['id']}"):
+                bl.xoa_dot_nhap(pick_imp["id"])
+                st.toast(f"Đã xoá đợt nhập Backlink #{pick_imp['id']}.")
+                st.rerun()
+
+            tq = bl_res["tong_quan"]
+            bk = st.columns(6)
+            bk[0].metric("Tổng Backlink", f"{tq['tong_backlink']:,}")
+            bk[1].metric("Referring Domains", f"{tq['so_domain']:,}")
+            bk[2].metric("Trang đích nhận link", f"{tq['so_trang_dich']:,}")
+            bk[3].metric("Tỷ lệ Dofollow", f"{tq['ty_le_dofollow']:.1f}%" if tq["ty_le_dofollow"] is not None else "—")
+            bk[4].metric("DR trung bình", f"{tq['dr_tb']:.1f}" if tq["dr_tb"] is not None else "—")
+            bk[5].metric(
+                "Trang đích lỗi",
+                tq["so_trang_loi"],
+                help="Số trang đích đang có backlink trỏ về nhưng trạng thái trên site là 404 / 301 / noindex",
+            )
+
+            ss_bl = bl_res.get("so_sanh") or {}
+            if bl_res.get("prev_meta") and (ss_bl.get("domain_moi") or ss_bl.get("domain_mat")):
+                pm = bl_res["prev_meta"]
+                st.caption(
+                    f"So với đợt #{pm['id']} ({fmt_time(pm['nhap_luc'])}): "
+                    f"▲ +{len(ss_bl['domain_moi'])} domain mới · ▼ -{len(ss_bl['domain_mat'])} domain mất"
+                )
+                with st.expander(f"Xem danh sách Domain mới ({len(ss_bl['domain_moi'])}) / mất ({len(ss_bl['domain_mat'])})", expanded=False):
+                    dm1, dm2 = st.columns(2)
+                    dm1.markdown("**▲ Domain mới xuất hiện:**  \n" + (", ".join(f"`{d}`" for d in ss_bl["domain_moi"][:40]) or "Không có"))
+                    dm2.markdown("**▼ Domain không còn trong đợt này:**  \n" + (", ".join(f"`{d}`" for d in ss_bl["domain_mat"][:40]) or "Không có"))
+
+            bl_sub = st.segmented_control(
+                "Góc nhìn Backlink",
+                ["err", "dom", "tgt", "anc"],
+                default="err" if bl_res["canh_bao_loi"] else ("dom" if bl_res["top_domains"] else "tgt"),
+                format_func={
+                    "err": f"Cần sửa – Trang lỗi ({len(bl_res['canh_bao_loi'])})",
+                    "dom": f"Referring Domains ({len(bl_res['top_domains'])})",
+                    "tgt": f"Trang đích ({len(bl_res['top_targets'])})",
+                    "anc": f"Anchor & Chi tiết ({len(bl_res['chi_tiet'])})",
+                }.get,
+                label_visibility="collapsed",
+                key=f"bl-sub-tab-{pick_imp['id']}",
+            ) or "dom"
+
+            if bl_sub == "err":
+                if not bl_res["canh_bao_loi"]:
+                    st.success("Không phát hiện backlink nào đang trỏ về trang lỗi 404 / 301 / noindex trên website.")
+                else:
+                    show_table(
+                        pd.DataFrame([
+                            {
+                                "Trang đích": r["target_path"],
+                                "Trạng thái trên site": r["trang_thai_site"],
+                                "Số backlink": r["so_link"],
+                                "Số domain": r["so_domain"],
+                                "Gợi ý xử lý": r["goi_y"],
+                            }
+                            for r in bl_res["canh_bao_loi"]
+                        ]),
+                        f"bl-err-{pick_imp['id']}",
+                        column_config={"Gợi ý xử lý": st.column_config.TextColumn(width="large")},
+                    )
+            elif bl_sub == "dom":
+                if not bl_res["top_domains"]:
+                    st.info("File CSV này không có cột Tên miền nguồn (ví dụ file GSC *Top linked pages* chỉ thống kê theo Trang đích — chuyển sang mục **Trang đích** để xem).")
+                else:
+                    show_table(
+                        pd.DataFrame([
+                            {
+                                "Tên miền nguồn": r["domain"],
+                                "DR": r["dr"] if r["dr"] is not None else None,
+                                "Số backlink": r["so_link"],
+                                "Dofollow": r["dofollow"],
+                                "Nofollow": r["nofollow"],
+                                "Số trang đích": r["so_trang_dich"],
+                            }
+                            for r in bl_res["top_domains"]
+                        ]),
+                        f"bl-dom-{pick_imp['id']}",
+                    )
+            elif bl_sub == "tgt":
+                if not bl_res["top_targets"]:
+                    st.info("File CSV này không có cột URL đích (ví dụ file GSC *Top linking sites* chỉ thống kê theo Tên miền nguồn — chuyển sang mục **Referring Domains** để xem).")
+                else:
+                    show_table(
+                        pd.DataFrame([
+                            {
+                                "Trang đích": r["target_path"],
+                                "Trạng thái trên site": r["trang_thai_site"],
+                                "Số backlink": r["so_link"],
+                                "Số domain": r["so_domain"],
+                                "Dofollow": r["dofollow"],
+                                "Anchor phổ biến": r["anchor_chinh"],
+                            }
+                            for r in bl_res["top_targets"]
+                        ]),
+                        f"bl-tgt-{pick_imp['id']}",
+                    )
+            else:
+                if bl_res["top_anchors"]:
+                    st.markdown("**Phân bổ Anchor Text (Top 30)**")
+                    show_table(
+                        pd.DataFrame([
+                            {
+                                "Anchor Text": r["anchor"],
+                                "Số backlink": r["so_link"],
+                                "Số domain": r["so_domain"],
+                                "Tỷ lệ (%)": r["ty_le"],
+                            }
+                            for r in bl_res["top_anchors"][:30]
+                        ]),
+                        f"bl-anc-{pick_imp['id']}",
+                        hint=False,
+                    )
+                st.markdown("**Danh sách Backlink chi tiết**")
+                fl1, fl2 = st.columns([1.6, 3.0])
+                nf_pick = fl1.pills(
+                    "Thuộc tính link",
+                    ["Tất cả", "Dofollow", "Nofollow"],
+                    default="Tất cả",
+                    key="bl-det-nf",
+                ) or "Tất cả"
+                bl_q = fl2.text_input("Tìm theo domain, URL nguồn, URL đích hoặc anchor", key="bl-det-q")
+                det_rows = []
+                for r in bl_res["chi_tiet"]:
+                    if nf_pick == "Dofollow" and r.get("nofollow") != 0:
+                        continue
+                    if nf_pick == "Nofollow" and r.get("nofollow") != 1:
+                        continue
+                    if bl_q.strip():
+                        hay = f"{r.get('source_domain', '')} {r.get('source_url', '')} {r.get('target_path', '')} {r.get('anchor', '')}".lower()
+                        if bl_q.strip().lower() not in hay:
+                            continue
+                    det_rows.append({
+                        "Tên miền nguồn": r.get("source_domain") or "",
+                        "URL nguồn": r.get("source_url") or "",
+                        "Trang đích": r.get("target_path") or "",
+                        "Anchor": r.get("anchor") or "",
+                        "DR": r.get("dr"),
+                        "Loại": "Dofollow" if r.get("nofollow") == 0 else ("Nofollow" if r.get("nofollow") == 1 else "—"),
+                        "Số link": r.get("link_count") or 1,
+                        "Phát hiện": r.get("first_seen") or "",
+                    })
+                show_table(pd.DataFrame(det_rows[:2000]), f"bl-det-{pick_imp['id']}")
     else:
         with st.container(key="loc-lk-b"):
             if la_da_ngon_ngu(cfg, lrun):
