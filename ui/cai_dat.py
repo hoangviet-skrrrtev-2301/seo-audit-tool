@@ -510,7 +510,7 @@ def render_cai_dat(ctx):
             l0, l1, l2, l3 = st.columns([1.1, 1.2, 1.1, 1.1], vertical_alignment="bottom")
             hh, mm = (int(x) for x in gio_cu.split(":"))
             gio = l0.time_input("Giờ chạy mỗi ngày", dtime(hh, mm), step=900, key="cd-gio")
-            ps1 = str(Path(__file__).with_name("lich-tu-dong.ps1"))
+            ps1 = str(Path(__file__).resolve().parent.parent / "lich-tu-dong.ps1")
             if l1.button("Cài lịch tự động" if not info else "Cài lại lịch (đổi giờ)", type="primary" if not info else "secondary",
                          width="stretch"):
                 out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "cai",

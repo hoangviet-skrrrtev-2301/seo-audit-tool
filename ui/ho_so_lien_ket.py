@@ -1,4 +1,5 @@
 """Giao diện mục Hồ sơ trang & Liên kết nội bộ."""
+import copy
 from ui import bind_ctx, fragment_du_an
 
 def render_ho_so_trang(ctx):
