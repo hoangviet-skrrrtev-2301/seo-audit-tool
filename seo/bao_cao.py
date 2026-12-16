@@ -47,11 +47,36 @@ def _now():
 # ---------------------------------------------------------------- lưu / đọc
 def luu(loai, a, b, trang_thai, tom_tat, du_lieu):
     with _con() as con:
-        old = con.execute("SELECT tao_luc FROM bao_cao WHERE loai = ? AND ky_tu = ?", (loai, str(a))).fetchone()
+        old = con.execute("SELECT tao_luc, du_lieu FROM bao_cao WHERE loai = ? AND ky_tu = ?", (loai, str(a))).fetchone()
+        # Giữ lại nhận xét AI đã tạo (nếu bản mới chưa gán đè) để cập nhật số liệu buổi sáng không làm mất nhận xét
+        if old and isinstance(du_lieu, dict) and "nhan_xet_ai" not in du_lieu:
+            try:
+                old_d = json.loads(old["du_lieu"]) if old["du_lieu"] else {}
+                if isinstance(old_d, dict) and old_d.get("nhan_xet_ai"):
+                    du_lieu = dict(du_lieu)
+                    du_lieu["nhan_xet_ai"] = old_d["nhan_xet_ai"]
+            except Exception:
+                pass
         con.execute("INSERT OR REPLACE INTO bao_cao (id, loai, ky_tu, ky_den, tao_luc, cap_nhat, trang_thai, tom_tat, du_lieu) "
                     "VALUES ((SELECT id FROM bao_cao WHERE loai = ? AND ky_tu = ?), ?, ?, ?, ?, ?, ?, ?, ?)",
                     (loai, str(a), loai, str(a), str(b), old["tao_luc"] if old else _now(), _now(), trang_thai, tom_tat,
                      json.dumps(du_lieu, ensure_ascii=False, default=str)))
+
+
+def cap_nhat_nhan_xet_ai(bc_id, nhan_xet):
+    """Lưu (hoặc xoá khi nhan_xet=None) khối `nhan_xet_ai` vào bản ghi báo cáo `bc_id`."""
+    with _con() as con:
+        row = con.execute("SELECT du_lieu FROM bao_cao WHERE id = ?", (int(bc_id),)).fetchone()
+        if not row:
+            return False
+        d = json.loads(row["du_lieu"]) if row["du_lieu"] else {}
+        if nhan_xet:
+            d["nhan_xet_ai"] = nhan_xet
+        else:
+            d.pop("nhan_xet_ai", None)
+        con.execute("UPDATE bao_cao SET du_lieu = ?, cap_nhat = ? WHERE id = ?",
+                    (json.dumps(d, ensure_ascii=False, default=str), _now(), int(bc_id)))
+    return True
 
 
 def danh_sach(loai=None):

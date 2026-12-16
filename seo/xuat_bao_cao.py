@@ -179,6 +179,28 @@ def bao_cao_ky_sang_html(rep: dict, cfg=None) -> str:
 
     sections = []
 
+    # Tóm tắt & Nhận xét điều hành (Gemini AI) – tự động đưa lên đầu nếu đã tạo
+    nx_ai = d.get("nhan_xet_ai")
+    if isinstance(nx_ai, dict) and (nx_ai.get("ket_luan") or nx_ai.get("diem_sang") or nx_ai.get("rui_ro") or nx_ai.get("uu_tien")):
+        parts_ai = []
+        if nx_ai.get("ket_luan"):
+            parts_ai.append(f"<p style='font-size:14px;line-height:1.6;margin:0 0 10px'><b>Kết luận:</b> {_esc(nx_ai['ket_luan'])}</p>")
+        ds_li = "".join(f"<li>{_esc(x)}</li>" for x in (nx_ai.get("diem_sang") or []))
+        rr_li = "".join(f"<li>{_esc(x)}</li>" for x in (nx_ai.get("rui_ro") or []))
+        if ds_li or rr_li:
+            parts_ai.append(
+                "<div style='display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:8px 0'>"
+                f"<div><h3 style='margin:0 0 6px'>Điểm sáng</h3><ul style='margin:0;padding-left:18px'>{ds_li or '<li>–</li>'}</ul></div>"
+                f"<div><h3 style='margin:0 0 6px'>Rủi ro / Cần lưu ý</h3><ul style='margin:0;padding-left:18px'>{rr_li or '<li>–</li>'}</ul></div>"
+                "</div>"
+            )
+        ut_li = "".join(f"<li>{_esc(x)}</li>" for x in (nx_ai.get("uu_tien") or []))
+        if ut_li:
+            parts_ai.append(f"<h3 style='margin:10px 0 6px'>Việc ưu tiên kỳ tới</h3><ol class='todo-list'>{ut_li}</ol>")
+        meta_ai = f"Nguồn: Gemini AI ({_esc(nx_ai.get('model') or 'gemini')}) · tạo lúc {_esc(nx_ai.get('tao_luc') or '')}"
+        parts_ai.append(f"<div class='muted' style='margin-top:8px;font-size:11.5px'>{meta_ai}</div>")
+        sections.append(f'<div class="sec"><h2>Tóm tắt & Nhận xét điều hành (AI)</h2>{"".join(parts_ai)}</div>')
+
     # Nguồn dữ liệu
     if d.get("nguon"):
         df_ng = pd.DataFrame([{

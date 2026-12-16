@@ -485,6 +485,72 @@ def render_bao_cao(ctx):
                         f'</div>'
                     )
     else:
+        # ---------- Tóm tắt & Nhận xét điều hành (Gemini AI – 1 lượt gọi / báo cáo, lưu vào seo.db)
+        from seo import gemini_bao_cao as gbc
+        from seo import search_intent as _si_bc
+        nx_ai = d.get("nhan_xet_ai")
+        has_gm_key = bool(_si_bc.lay_gemini_key())
+        with st.container(border=True, key=f"card-bc-ai-{rep['id']}"):
+            h_l, h_r1, h_r2 = st.columns([3.2, 1.4, 0.9], vertical_alignment="center")
+            h_l.markdown("#### Tóm tắt & Nhận xét điều hành (Gemini AI)")
+            btn_lbl = "Tạo lại nhận xét AI" if nx_ai else "Tạo nhận xét AI"
+            if h_r1.button(
+                btn_lbl,
+                type="secondary" if nx_ai else "primary",
+                disabled=not has_gm_key,
+                width="stretch",
+                key=f"bc-ai-gen-{rep['id']}",
+                help="Dùng 1 lượt gọi Gemini AI Free Tier để tổng hợp số liệu kỳ này thành nhận xét điều hành và lưu sẵn vào báo cáo (kể cả khi xuất HTML/PDF).",
+            ):
+                with st.spinner("Đang tổng hợp nhận xét điều hành bằng Gemini AI…"):
+                    res_ai = gbc.tao_nhan_xet_bao_cao(rep, cfg=cfg, luu_db=True)
+                if res_ai["ok"]:
+                    st.toast(f"Đã tạo nhận xét điều hành ({res_ai['model']}).")
+                    st.rerun()
+                else:
+                    st.error(res_ai["loi"])
+            if nx_ai and h_r2.button("Xoá", width="stretch", key=f"bc-ai-del-{rep['id']}",
+                                     help="Gỡ nhận xét AI khỏi báo cáo này"):
+                bc.cap_nhat_nhan_xet_ai(rep["id"], None)
+                st.toast("Đã gỡ nhận xét AI khỏi báo cáo.")
+                st.rerun()
+
+            if nx_ai:
+                if nx_ai.get("ket_luan"):
+                    st.markdown(f"**Kết luận:** {md_escape(nx_ai['ket_luan'])}")
+                c_ds, c_rr = st.columns(2)
+                with c_ds:
+                    st.markdown("**Điểm sáng**")
+                    if nx_ai.get("diem_sang"):
+                        for it_ds in nx_ai["diem_sang"]:
+                            st.markdown(f"- {md_escape(it_ds)}")
+                    else:
+                        st.caption("Không có mục nổi bật.")
+                with c_rr:
+                    st.markdown("**Rủi ro / Cần lưu ý**")
+                    if nx_ai.get("rui_ro"):
+                        for it_rr in nx_ai["rui_ro"]:
+                            st.markdown(f"- {md_escape(it_rr)}")
+                    else:
+                        st.caption("Không ghi nhận rủi ro lớn.")
+                if nx_ai.get("uu_tien"):
+                    st.markdown("**3 việc ưu tiên kỳ tới**")
+                    for idx_u, it_u in enumerate(nx_ai["uu_tien"], 1):
+                        st.markdown(f"{idx_u}. {md_escape(it_u)}")
+                _stale_note = (
+                    " · tạo lúc báo cáo còn Đang cập nhật (bấm **Tạo lại** để cập nhật theo số đã chốt)"
+                    if (nx_ai.get("trang_thai_ky") == "tam_tinh" and rep.get("trang_thai") == "da_chot")
+                    else ""
+                )
+                st.caption(
+                    f"Nguồn: **Gemini AI** (`{nx_ai.get('model') or 'gemini'}`) · tạo lúc "
+                    f"{ngay_than_thien(nx_ai.get('tao_luc'))}{_stale_note} · tự động đính kèm khi xuất HTML/PDF."
+                )
+            elif not has_gm_key:
+                st.caption("Chưa cấu hình `GEMINI_API_KEY` — vào **Cài đặt › Ngưỡng & Google** để nhập khoá miễn phí từ Google AI Studio.")
+            else:
+                st.caption("Bấm **Tạo nhận xét AI** (tốn đúng 1 lượt gọi Free Tier) để tự động tóm tắt điểm sáng, rủi ro và 3 việc ưu tiên cho báo cáo này.")
+
         # ---------- Việc nên làm
         st.markdown("#### Việc nên làm")
         if d.get("viec"):

@@ -1719,6 +1719,96 @@ else:
     print(f"  (bỏ qua test Chrome thật vì môi trường chưa sẵn sàng: {_js_ready_msg})")
 
 
+print("\n=== Tóm tắt Báo cáo Tuần / Tháng & Nhận xét điều hành (Gemini AI) ===")
+from seo import gemini_bao_cao as _gbc  # noqa: E402
+from seo import bao_cao as _bc_ai  # noqa: E402
+from seo import xuat_bao_cao as _xbc_ai  # noqa: E402
+
+with tempfile.TemporaryDirectory() as _td_ai:
+    _old_db_ai = _st_off.DB_PATH
+    _st_off.DB_PATH = Path(_td_ai) / "seo.db"
+    try:
+        _rep_data = {
+            "nguon": [{"ma": "gsc", "nguon": "Search Console", "ngay": "01/12 → 07/12", "trang_thai": "du", "ghi_chu": ""}],
+            "google": {
+                "tong": {
+                    "cur": {"clicks": 120, "impressions": 3400, "ctr": 0.035, "position": 11.2, "phien": 95, "su_kien_moi_nguon": 14, "ai": 5},
+                    "prev": {"clicks": 90, "impressions": 2900, "ctr": 0.031, "position": 12.8, "phien": 80, "su_kien_moi_nguon": 10, "ai": 2},
+                },
+                "tang": [{"path": "/bang-gia/", "clicks_truoc": 10, "clicks": 28}],
+                "giam": [{"path": "/blog/cu/", "clicks_truoc": 15, "clicks": 6}],
+            },
+            "quet": {"run_id": 1, "so_url": 64, "dem": {"loi": 0, "canh_bao": 1, "thong_tin": 2}, "dem_truoc": {"loi": 1, "canh_bao": 2, "thong_tin": 2}, "moi": [], "het": []},
+            "viec": [{"muc_do": "canh_bao", "viec": "Cập nhật bài /blog/cu/", "chi_tiet": "Giảm 9 lượt nhấp"}],
+        }
+        _bc_ai.luu("tuan", "2026-12-01", "2026-12-07", "da_chot", "Tuần tốt", _rep_data)
+        _ds_bc = _bc_ai.danh_sach(["tuan"])
+        _rep_obj = _bc_ai.lay(_ds_bc[0]["id"])
+
+        class _FakeGmResp:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+                self.text = ""
+
+            def json(self):
+                return self._payload
+
+        _gm_calls = []
+
+        class _FakeGmSess:
+            def post(self, url, headers=None, json=None, timeout=45):
+                _gm_calls.append((url, headers))
+                if "gemini-3.5-flash-lite" in url:
+                    return _FakeGmResp(404, {"error": {"message": "not found"}})
+                return _FakeGmResp(200, {
+                    "candidates": [{
+                        "content": {
+                            "parts": [{
+                                "text": '{"ket_luan": "Lượt nhấp tăng 33% lên 120 và sự kiện CTA tăng 40%.", '
+                                        '"diem_sang": ["Trang /bang-gia/ tăng từ 10 lên 28 nhấp"], '
+                                        '"rui_ro": ["Bài /blog/cu/ giảm nhấp cần làm mới nội dung"], '
+                                        '"uu_tien": ["Cập nhật lại đoạn mở bài /blog/cu/", "Chèn thêm link nội bộ về /bang-gia/", "Theo dõi nhóm từ khoá giao dịch"]}'
+                            }]
+                        }
+                    }]
+                })
+
+        _res_gm = _gbc.tao_nhan_xet_bao_cao(
+            _rep_obj,
+            cfg={"sites": {"live": {"ten": "Demo Site", "base": "https://demo.example.com"}}, "tam_gac_en": True},
+            api_key="AIzaFakeKeySecret123",
+            model="gemini-3.5-flash-lite",
+            luu_db=True,
+            session=_FakeGmSess(),
+        )
+        expect(
+            _res_gm["ok"]
+            and _res_gm["model"] != "gemini-3.5-flash-lite"
+            and all("AIzaFakeKeySecret123" not in u and h.get("x-goog-api-key") == "AIzaFakeKeySecret123" for u, h in _gm_calls),
+            "tao_nhan_xet_bao_cao gọi Gemini qua Header (không trên URL), tự fallback model 404 & phân tích chuẩn JSON",
+        )
+        _rep_saved = _bc_ai.lay(_rep_obj["id"])
+        expect(
+            isinstance(_rep_saved["du_lieu"].get("nhan_xet_ai"), dict)
+            and "120" in _rep_saved["du_lieu"]["nhan_xet_ai"]["ket_luan"],
+            "lưu cố định nhận xét AI vào bảng bao_cao trong seo.db",
+        )
+        # Khi cap_nhat luu lai bao cao (vd. sang hom sau), nhan_xet_ai van duoc giu nguyen
+        _bc_ai.luu("tuan", "2026-12-01", "2026-12-07", "da_chot", "Tuần tốt (cập nhật)", dict(_rep_data))
+        _rep_kept = _bc_ai.lay(_rep_obj["id"])
+        expect(bool(_rep_kept["du_lieu"].get("nhan_xet_ai")), "bảo toàn nhận xét AI khi cập nhật lại số liệu báo cáo")
+
+        _html_ai = _xbc_ai.bao_cao_ky_sang_html(_rep_kept, cfg={"sites": {"live": {"ten": "Demo Site"}}})
+        expect("Tóm tắt &amp; Nhận xét điều hành (AI)" in _html_ai or "Tóm tắt & Nhận xét điều hành (AI)" in _html_ai,
+               "xuất HTML/PDF báo cáo tự động đính kèm khối Tóm tắt & Nhận xét điều hành (AI)")
+
+        _bc_ai.cap_nhat_nhan_xet_ai(_rep_obj["id"], None)
+        expect(_bc_ai.lay(_rep_obj["id"])["du_lieu"].get("nhan_xet_ai") is None, "xoá nhận xét AI hoạt động chính xác")
+    finally:
+        _st_off.DB_PATH = _old_db_ai
+
+
 import subprocess  # noqa: E402
 
 failures += subprocess.run([sys.executable, str(Path(__file__).with_name("kiem_thu_google.py"))]).returncode
