@@ -1615,6 +1615,48 @@ with tempfile.TemporaryDirectory() as _td_tvn:
         _cfg_tvn.DATA_DIR = _old_dd_tvn
 
 
+print("\n=== Đọc Sitemap có <image:loc> / <video:loc> (Haravan / Shopify) ===")
+from seo.crawler import Crawler as _CrSm  # noqa: E402
+
+_sm_xml = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+    'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" '
+    'xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">'
+    '  <url>'
+    '    <loc>https://shop.example.com/products/dieu-hoa-a</loc>'
+    '    <image:image><image:loc>https://cdn.hstatic.net/200000985182/product/a.jpg</image:loc></image:image>'
+    '    <video:video><video:loc>https://cdn.hstatic.net/videos/demo.mp4</video:loc></video:video>'
+    '  </url>'
+    '  <url>'
+    '    <loc>https://shop.example.com/products/dieu-hoa-b</loc>'
+    '    <image:image><image:loc>https://cdn.hstatic.net/200000985182/product/b.webp</image:loc></image:image>'
+    '  </url>'
+    '  <url><loc>https://shop.example.com/static/banner.png</loc></url>'
+    '</urlset>'
+).encode("utf-8")
+
+
+class _FakeRespSm:
+    def __init__(self, content, status_code=200):
+        self.content = content
+        self.status_code = status_code
+
+
+_cr_sm = _CrSm({"sites": {"live": {"base": "https://shop.example.com"}}, "quet": {"nghi_giua_2_lan_tai_giay": 0, "user_agent": "SEO-Test/1.0"}}, "live")
+_cr_sm.fetch = lambda url: (
+    {"status": 200, "resp": _FakeRespSm(_sm_xml, 200), "error": None}
+    if url.endswith("/sitemap.xml")
+    else {"status": 404, "resp": _FakeRespSm(b"", 404), "error": None}
+)
+_sm_urls, _sm_errs = _cr_sm.read_sitemaps(robots_text="User-agent: *\nSitemap: https://shop.example.com/sitemap.xml\n")
+expect(
+    _sm_urls == ["https://shop.example.com/products/dieu-hoa-a", "https://shop.example.com/products/dieu-hoa-b"]
+    and not _sm_errs,
+    "read_sitemaps chỉ lấy đúng <url>/<loc>, bỏ hoàn toàn <image:loc>, <video:loc> và URL đuôi ảnh",
+)
+
+
 import subprocess  # noqa: E402
 
 failures += subprocess.run([sys.executable, str(Path(__file__).with_name("kiem_thu_google.py"))]).returncode

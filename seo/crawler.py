@@ -230,16 +230,31 @@ class Crawler:
                         errors.append(f"{sm} → không phải XML sitemap ({tag})")
                     continue
                 found_any_sitemap = True
-                locs = [el.text.strip() for el in root.iter("{*}loc") if el.text]
+
+                def _direct_locs(parent_el, item_tag):
+                    res = []
+                    for child in parent_el:
+                        if isinstance(child.tag, str) and etree.QName(child).localname.lower() == item_tag:
+                            for sub in child:
+                                if isinstance(sub.tag, str) and etree.QName(sub).localname.lower() == "loc":
+                                    if sub.text and sub.text.strip():
+                                        res.append(sub.text.strip())
+                    return res
+
                 if tag == "sitemapindex":
+                    locs = _direct_locs(root, "sitemap")
                     todo.extend((loc, True) for loc in locs)
                 else:
+                    # Chỉ lấy <loc> là con trực tiếp của <url> (bỏ hoàn toàn <image:loc>, <video:loc>… của Haravan/Shopify/Yoast)
+                    locs = _direct_locs(root, "url")
                     sm_file = urlparse(sm).path.rsplit("/", 1)[-1].lower()
+                    _media_ext = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".avif", ".ico", ".bmp", ".mp4", ".webm", ".pdf")
                     for u in locs:
-                        if "/wp-content/" not in u:
-                            urls.append(u)
-                            p_u = urlparse(u).path or "/"
-                            self.sitemap_sources.setdefault(p_u, sm_file)
+                        p_u = urlparse(u).path or "/"
+                        if "/wp-content/" in u or p_u.lower().endswith(_media_ext):
+                            continue
+                        urls.append(u)
+                        self.sitemap_sources.setdefault(p_u, sm_file)
 
         if from_robots:
             _consume_queue([(u, False) for u in from_robots], is_fallback_probe=False)
