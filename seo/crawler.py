@@ -13,6 +13,7 @@ import urllib3
 from bs4 import BeautifulSoup
 from lxml import etree
 
+from . import js_renderer
 from .config import site_base
 
 NON_HTML_EXT = re.compile(
@@ -68,6 +69,16 @@ def _link_zone(a, doc_has_main=None):
     return "noi_dung"
 
 
+class _RenderedResp:
+    """Bọc response HTTP gốc nhưng thay phần HTML bằng DOM sau khi Chrome chạy JavaScript."""
+    def __init__(self, orig_resp, html_text: str):
+        self.status_code = orig_resp.status_code
+        self.headers = orig_resp.headers
+        self.url = getattr(orig_resp, "url", "")
+        self.text = html_text
+        self.content = html_text.encode("utf-8", errors="replace")
+
+
 class Crawler:
     def __init__(self, cfg, site_key="live", progress=None):
         self.cfg = cfg
@@ -78,6 +89,10 @@ class Crawler:
         self.delay = float(q.get("nghi_giua_2_lan_tai_giay", 0.5))
         self.timeout = float(q.get("thoi_gian_cho_toi_da_giay", 20))
         self.max_pages = int(q.get("so_trang_toi_da", 400))
+        self.doc_js_chrome = bool(q.get("doc_js_chrome", False))
+        self.js_wait_ms = int(q.get("js_cho_them_ms", 1500) or 1500)
+        self._use_js_now = self.doc_js_chrome
+        self._js_renderer = None
         self.skip_prefixes = q.get("bo_qua_duong_dan", [])
         self.verify = cfg["sites"][site_key].get("verify_ssl", True)
         if not self.verify:
@@ -455,6 +470,22 @@ class Crawler:
                                                 meta(property="og:title")])),
         }
 
+    def _render_js(self, url):
+        if self._js_renderer is None:
+            self._js_renderer = js_renderer.JsRenderer(
+                cfg=self.cfg,
+                verify_ssl=self.verify,
+                user_agent=self.session.headers.get("User-Agent", ""),
+            )
+        return self._js_renderer.render(url, timeout_s=self.timeout, wait_ms=self.js_wait_ms)
+
+    def _close_js_renderer(self):
+        if self._js_renderer is not None:
+            try:
+                self._js_renderer.close()
+            finally:
+                self._js_renderer = None
+
     # ------------------------------------------------------------------ Một trang
     def crawl_page(self, url, in_sitemap=False):
         r = self.fetch(url)
@@ -473,7 +504,15 @@ class Crawler:
         if resp is not None:
             rec["content_type"] = resp.headers.get("Content-Type", "")
             if resp.status_code == 200 and "html" in rec["content_type"]:
-                rec.update(self.parse(r["final_url"], resp))
+                parse_resp = resp
+                if self._use_js_now:
+                    html_js, js_err = self._render_js(r["final_url"])
+                    if html_js:
+                        parse_resp = _RenderedResp(resp, html_js)
+                        rec["da_render_js"] = True
+                    elif js_err:
+                        rec["js_loi"] = js_err
+                rec.update(self.parse(r["final_url"], parse_resp))
         return rec
 
     def check_images(self, image_urls):
@@ -557,11 +596,13 @@ class Crawler:
                 if v_opt is not None:
                     q_opt[k_opt] = v_opt
         started = datetime.now()
+        self._use_js_now = bool(q_opt.get("doc_js_chrome", self.doc_js_chrome))
         da_quet = {
             "anh": bool(q_opt.get("kiem_tra_anh", True)),
             "tai_nguyen": bool(mode in ("full", "nhanh") and q_opt.get("kiem_tra_tai_nguyen", True)),
             "link_ngoai": bool(mode == "full" and q_opt.get("kiem_tra_link_ngoai", True)),
             "tim_link_noi_bo": bool(mode == "full" and q_opt.get("tim_them_theo_link_noi_bo", True)),
+            "doc_js_chrome": bool(self._use_js_now),
         }
         run = {"site": self.site_key, "base": self.base, "mode": mode,
                "started": started.isoformat(timespec="seconds"), "pages": {},
@@ -588,22 +629,26 @@ class Crawler:
 
         seen = set()
         queue = list(dict.fromkeys(queue))
-        while queue and len(run["pages"]) < self.max_pages:
-            url = queue.pop(0)
-            if url in seen:
-                continue
-            seen.add(url)
-            total = len(seen) + len(queue)
-            self.progress(len(seen), total, f"Quét trang {len(seen)}/{total}: {self.path_of(url)}")
-            rec = self.crawl_page(url, in_sitemap=url in sitemap_set)
-            run["pages"][url] = rec
-            if rec["chuyen_huong"] and self.crawlable(rec["final_url"]) and rec["final_url"] not in seen:
+        try:
+            while queue and len(run["pages"]) < self.max_pages:
+                url = queue.pop(0)
+                if url in seen:
+                    continue
+                seen.add(url)
+                total = len(seen) + len(queue)
+                _js_tag = " [Chrome JS]" if self._use_js_now else ""
+                self.progress(len(seen), total, f"Quét trang{_js_tag} {len(seen)}/{total}: {self.path_of(url)}")
+                rec = self.crawl_page(url, in_sitemap=url in sitemap_set)
+                run["pages"][url] = rec
+                if rec["chuyen_huong"] and self.crawlable(rec["final_url"]) and rec["final_url"] not in seen:
+                    if discover:
+                        queue.append(rec["final_url"])
                 if discover:
-                    queue.append(rec["final_url"])
-            if discover:
-                for link in rec.get("internal_links", []):
-                    if self.crawlable(link) and link not in seen:
-                        queue.append(link)
+                    for link in rec.get("internal_links", []):
+                        if self.crawlable(link) and link not in seen:
+                            queue.append(link)
+        finally:
+            self._close_js_renderer()
 
         # Link nội bộ chưa quét → kiểm tra trạng thái
         linked = set()

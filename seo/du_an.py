@@ -282,6 +282,10 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_m
 
     doc.setdefault("quet", {})
     doc["quet"]["user_agent"] = f"Mozilla/5.0 (compatible; SEOMonitorBot/1.0; +{base}/)" if base else "Mozilla/5.0 (compatible; SEOMonitorBot/1.0)"
+    if "doc_js_chrome" in proj and proj.get("doc_js_chrome") is not None:
+        doc["quet"]["doc_js_chrome"] = bool(proj["doc_js_chrome"])
+    elif is_clean_init and "doc_js_chrome" not in doc["quet"]:
+        doc["quet"]["doc_js_chrome"] = False
     if "ngon_ngu_site" in proj and proj.get("ngon_ngu_site"):
         doc["ngon_ngu_site"] = str(proj["ngon_ngu_site"]).strip().lower()
     if "tam_gac_en" in proj and proj.get("tam_gac_en") is not None:
@@ -355,7 +359,7 @@ def _ghi_cau_hinh_du_an(cfg_path: Path, proj: dict, trang_chinh=None, khoi_tao_m
 
 def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
             su_kien_chinh_ga4="cta_click", su_kien_phu_ga4="", tu_khoa_thuong_hieu="", trang_chinh=None, ngon_ngu_site="tu_dong",
-            tam_gac_en=False, che_do_lich="mac_dinh", lich_tu_dong=None):
+            tam_gac_en=False, che_do_lich="mac_dinh", lich_tu_dong=None, doc_js_chrome=False):
     """Tạo một dự án website mới, khởi tạo cau-hinh.yaml riêng và kích hoạt ngay.
     Trả về (proj_dict, loi_str)."""
     base_clean = chuan_base_url(base)
@@ -408,6 +412,7 @@ def tao_moi(ten, base, local_base="", gsc_site_url="", ga4_property_id="",
         "ngon_ngu_site": str(ngon_ngu_site or "tu_dong").strip().lower(),
         "tam_gac_en": bool(tam_gac_en),
         "che_do_lich": cd_lich_clean,
+        "doc_js_chrome": bool(doc_js_chrome),
         "tao_luc": datetime.now().isoformat(timespec="seconds"),
     }
     if isinstance(lich_tu_dong, dict):
@@ -457,6 +462,8 @@ def cap_nhat(ma, **fields):
             proj[k] = val_k
     if "tam_gac_en" in fields and fields["tam_gac_en"] is not None:
         proj["tam_gac_en"] = bool(fields["tam_gac_en"])
+    if "doc_js_chrome" in fields and fields["doc_js_chrome"] is not None:
+        proj["doc_js_chrome"] = bool(fields["doc_js_chrome"])
     if "che_do_lich" in fields and fields["che_do_lich"] is not None:
         cd_l = str(fields["che_do_lich"]).strip().lower()
         if cd_l in ("mac_dinh", "tuy_chinh", "tat"):

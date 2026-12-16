@@ -459,6 +459,22 @@ def render_cai_dat(ctx):
         TG = [("tim_them_theo_link_noi_bo", "Tìm thêm trang theo link nội bộ", t1), ("kiem_tra_anh", "Kiểm tra ảnh", t2),
               ("kiem_tra_tai_nguyen", "Kiểm tra file CSS / JS", t3), ("kiem_tra_link_ngoai", "Kiểm tra link ra ngoài", t4)]
         bat = {k: col.toggle(nhan, bool(q.get(k, True)), key=f"cd-q-{k}-{cd_ver}") for k, nhan, col in TG}
+        from seo import js_renderer as _jsr
+        _js_ok, _js_msg = _jsr.kiem_tra_san_sang(cfg)
+        j1, j2 = st.columns([2.8, 1.4], vertical_alignment="bottom")
+        doc_js = j1.toggle(
+            "Chế độ đọc JS bằng Chrome (cho web React / Vue / Angular SPA)",
+            value=bool(q.get("doc_js_chrome", False)),
+            key=f"cd-q-doc-js-{cd_ver}",
+            help="Mặc định TẮT cho web thường (WordPress, Haravan, Shopify, Next.js SSR). Chỉ BẬT cho website dựng nội dung bằng JavaScript phía trình duyệt (SPA) để Chrome chạy JS trước khi đọc H1, chữ, link và Schema.",
+        )
+        js_cho_ms = j2.number_input(
+            "Chờ JS dựng trang (ms)", 0, 10000, int(q.get("js_cho_them_ms", 1500)), 500,
+            disabled=not doc_js,
+            key=f"cd-q-js-ms-{cd_ver}",
+        )
+        if doc_js:
+            (st.caption if _js_ok else st.warning)(f"Trạng thái Chrome đọc JS: {_js_msg}")
         st.markdown("**Không quét các đường dẫn bắt đầu bằng**")
         bo_qua = cd_ds("Đầu đường dẫn", q.get("bo_qua_duong_dan") or [], "cd-q-bq")
         st.markdown("**Đo tốc độ**")
@@ -479,6 +495,8 @@ def render_cai_dat(ctx):
                   ("quet", "thoi_gian_cho_toi_da_giay"): (q.get("thoi_gian_cho_toi_da_giay"), int(cho)),
                   ("quet", "so_trang_toi_da"): (q.get("so_trang_toi_da"), int(toida)),
                   ("quet", "anh_qua_nang_kb"): (q.get("anh_qua_nang_kb"), int(anh_kb)),
+                  ("quet", "doc_js_chrome"): (bool(q.get("doc_js_chrome", False)), bool(doc_js)),
+                  ("quet", "js_cho_them_ms"): (int(q.get("js_cho_them_ms", 1500)), int(js_cho_ms)),
                   ("quet", "bo_qua_duong_dan"): (q.get("bo_qua_duong_dan") or [], bq2),
                   ("cwv", "nguon"): (cwv_cfg.get("nguon"), nguon), ("cwv", "thiet_bi"): (cwv_cfg.get("thiet_bi"), tb_cwv),
                   ("cwv", "do_toan_bo_hang_thang"): (cwv_cfg.get("do_toan_bo_hang_thang"), bool(toan_bo))}

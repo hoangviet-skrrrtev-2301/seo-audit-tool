@@ -1657,6 +1657,68 @@ expect(
 )
 
 
+print("\n=== Chế độ đọc JS bằng Chrome (SPA React/Vue) theo từng dự án ===")
+from seo import js_renderer as _jsr_t  # noqa: E402
+from http.server import HTTPServer as _HTTPSrv, BaseHTTPRequestHandler as _BaseReq  # noqa: E402
+import threading as _thr_js  # noqa: E402
+
+_js_ready, _js_ready_msg = _jsr_t.kiem_tra_san_sang()
+if _js_ready:
+    _spa_html = (
+        "<!doctype html><html lang='vi'><head><meta charset='utf-8'><title>SPA Test</title></head>"
+        "<body><div id='root'></div><script>"
+        "document.getElementById('root').innerHTML = "
+        "'<main><h1>Trang SPA Dựng Bằng JS</h1>"
+        "<p>Nội dung chi tiết được JavaScript tạo ra sau khi tải trang thành công trên trình duyệt Chrome.</p>"
+        "<a href=\"/san-pham/\">Xem sản phẩm</a></main>';"
+        "</script></body></html>"
+    ).encode("utf-8")
+
+    class _SpaHandler(_BaseReq):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(_spa_html)
+
+        def log_message(self, *args):
+            pass
+
+    _srv = _HTTPSrv(("127.0.0.1", 0), _SpaHandler)
+    _port = _srv.server_address[1]
+    _th = _thr_js.Thread(target=_srv.serve_forever, daemon=True)
+    _th.start()
+    try:
+        _base_spa = f"http://127.0.0.1:{_port}"
+        _cfg_static = {
+            "sites": {"live": {"base": _base_spa, "verify_ssl": False}},
+            "trang_chinh": ["/"], "trang_co_y_noindex": [],
+            "quet": {"nghi_giua_2_lan_tai_giay": 0, "user_agent": "SEO-Test/1.0",
+                     "doc_js_chrome": False, "kiem_tra_anh": False, "kiem_tra_tai_nguyen": False,
+                     "kiem_tra_link_ngoai": False, "tim_them_theo_link_noi_bo": False},
+        }
+        _run_static = _CrSm(_cfg_static, "live").run(mode="url", urls=[f"{_base_spa}/"])
+        _p_st = _run_static["pages"][f"{_base_spa}/"]
+        expect(not _p_st.get("h1") and _p_st.get("so_tu", 0) == 0,
+               "khi TẮT đọc JS: trang SPA chỉ thấy HTML rỗng (không có H1, 0 từ)")
+
+        _cfg_js = dict(_cfg_static, quet=dict(_cfg_static["quet"], doc_js_chrome=True, js_cho_them_ms=300))
+        _run_js = _CrSm(_cfg_js, "live").run(mode="url", urls=[f"{_base_spa}/"])
+        _p_js = _run_js["pages"][f"{_base_spa}/"]
+        expect(
+            _p_js.get("da_render_js") is True
+            and _p_js.get("h1") == ["Trang SPA Dựng Bằng JS"]
+            and _p_js.get("so_tu", 0) >= 12
+            and f"{_base_spa}/san-pham/" in (_p_js.get("internal_links") or []),
+            "khi BẬT đọc JS (Chrome): đọc đủ H1, nội dung và link nội bộ do JavaScript tạo ra",
+        )
+    finally:
+        _srv.shutdown()
+        _srv.server_close()
+else:
+    print(f"  (bỏ qua test Chrome thật vì môi trường chưa sẵn sàng: {_js_ready_msg})")
+
+
 import subprocess  # noqa: E402
 
 failures += subprocess.run([sys.executable, str(Path(__file__).with_name("kiem_thu_google.py"))]).returncode

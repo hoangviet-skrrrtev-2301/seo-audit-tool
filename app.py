@@ -2565,6 +2565,12 @@ def them_du_an_dialog():
         key="dlg-da-tgen",
         help="Khi BẬT: vẫn thu thập đầy đủ số liệu Search Console, GA4 & quét lỗi kỹ thuật cho /en/, nhưng tạm ẩn cảnh báo Google / Suy giảm / GEO của /en/ khỏi Việc cần làm.",
     )
+    js_da = st.toggle(
+        "Chế độ đọc JS bằng Chrome (chỉ bật cho web React / Vue / Angular SPA)",
+        value=False,
+        key="dlg-da-js",
+        help="Mặc định TẮT cho web thường (WordPress, Haravan, Shopify, Next.js SSR) để quét nhanh. Chỉ bật nếu website dựng nội dung hoàn toàn bằng JavaScript trên trình duyệt.",
+    )
     tc_raw = st.text_area("Danh sách trang chính ưu tiên (mỗi dòng 1 đường dẫn, dùng cho kiểm tra nhanh & đo tốc độ)",
                           value="/\n", height=90, key="dlg-da-tc")
     if st.button("✅ Tạo dự án & Bắt đầu theo dõi", type="primary", width="stretch", key="dlg-da-save"):
@@ -2572,7 +2578,7 @@ def them_du_an_dialog():
         proj, err = du_an.tao_moi(
             ten=ten_da, base=base_da, gsc_site_url=gsc_da, ga4_property_id=ga4_da,
             su_kien_chinh_ga4=sk_da, su_kien_phu_ga4=sk_phu_da, tu_khoa_thuong_hieu=brand_da, trang_chinh=tc_list, ngon_ngu_site=nn_da,
-            tam_gac_en=tg_en_da, che_do_lich=cd_lich_da,
+            tam_gac_en=tg_en_da, che_do_lich=cd_lich_da, doc_js_chrome=js_da,
         )
         if err:
             st.error(err)
@@ -2663,13 +2669,20 @@ def sua_du_an_dialog(ma_da):
         key=f"dlg-ed-tgen-{ma_da}",
         help="Khi BẬT: vẫn thu thập đầy đủ số liệu Search Console, GA4 & quét lỗi cho /en/, nhưng tạm ẩn cảnh báo Google / Suy giảm / GEO của /en/ khỏi Việc cần làm. Khi bắt đầu làm SEO bản EN, bạn chỉ cần TẮT công tắc này.",
     )
+    _cur_js_p = bool((p_cfg.get("quet") or {}).get("doc_js_chrome", p_info.get("doc_js_chrome", False)))
+    e_js = st.toggle(
+        "Chế độ đọc JS bằng Chrome (chỉ bật cho web React / Vue / Angular SPA)",
+        value=_cur_js_p,
+        key=f"dlg-ed-js-{ma_da}",
+        help="Bật khi website dựng nội dung bằng JavaScript phía trình duyệt (SPA). Có thể tinh chỉnh thêm thời gian chờ JS tại Cài đặt › Quét & tốc độ.",
+    )
     if st.button("Lưu thay đổi dự án này", type="primary", width="stretch", key=f"dlg-ed-save-{ma_da}"):
         _, err = du_an.cap_nhat(
             ma_da, ten=e_ten, base=e_base, local_base=e_local,
             gsc_site_url=e_gsc, ga4_property_id=e_ga4,
             su_kien_chinh_ga4=e_sk, su_kien_phu_ga4=e_sk_phu, tu_khoa_thuong_hieu=e_brand, ngon_ngu_site=e_nn,
             tam_gac_en=(False if e_nn in ("vi", "en") else e_tgen),
-            che_do_lich=e_cd_lich,
+            che_do_lich=e_cd_lich, doc_js_chrome=e_js,
         )
         if err:
             st.error(err)
