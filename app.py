@@ -149,10 +149,12 @@ def dat_chuyen_du_an(ma_moi, msg=""):
         st.session_state["_pending_cd_msg"] = msg
 
 
-_FAVICON = Path(__file__).parent / "favicon.svg"
+from seo import bieu_tuong as bt_logo
+
+_CUR_LOGO = bt_logo.lay_hien_tai()
 st.set_page_config(
     page_title="Công cụ Quản trị SEO",
-    page_icon=str(_FAVICON) if _FAVICON.exists() else "🦊",
+    page_icon=_CUR_LOGO["page_icon"],
     layout="wide",
 )
 
@@ -2759,7 +2761,12 @@ def _on_chon_du_an_sidebar():
 with st.sidebar:
     sb1, sb2 = st.columns([1.85, 1.35], vertical_alignment="center")
     _brand_sub = html_escape(_cur_du_an["ten"] if _cur_du_an else ACTIVE_HOST)
-    sb1.html(f'<div class="hdr-brand" style="margin-bottom:.3rem"><div class="logo" style="font-weight:700;font-size:1.15rem;color:var(--hdr-accent);letter-spacing:-0.03em">SEO</div><div><b>Công cụ SEO</b><span>{_brand_sub}</span></div></div>')
+    _logo_uri = _CUR_LOGO["data_uri"]
+    sb1.html(
+        f'<div class="hdr-brand" style="margin-bottom:.3rem">'
+        f'<img src="{_logo_uri}" alt="Logo" style="width:36px;height:36px;border-radius:10px;object-fit:cover;display:block;flex-shrink:0;box-shadow:0 2px 6px rgba(15,23,42,.15)">'
+        f'<div><b>Công cụ SEO</b><span>{_brand_sub}</span></div></div>'
+    )
     cur_theme = pref("che_do_mau", "light")
     if cur_theme not in ("light", "dark"):
         cur_theme = "light"

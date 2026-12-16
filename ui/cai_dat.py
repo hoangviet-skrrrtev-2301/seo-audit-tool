@@ -240,6 +240,39 @@ def render_cai_dat(ctx):
                         else:
                             st.session_state["cd-msg"] = msg_ok
                         st.rerun()
+
+        with st.expander("Tuỳ biến Biểu tượng công cụ (Logo thanh bên & Favicon theo mùa)", expanded=False):
+            from seo import bieu_tuong as _bt
+            cur_bt = _bt.lay_hien_tai()
+            st.caption(f"Đang dùng: **{cur_bt['ten']}** (áp dụng đồng bộ cho cả Logo góc trái trên và icon tab trình duyệt).")
+            mau_items = list(_bt.MAU_BIEU_TUONG.items())
+            cols_bt = st.columns(len(mau_items))
+            for col_b, (ma_b, info_b) in zip(cols_bt, mau_items):
+                uri_b = _bt.svg_data_uri(info_b["svg"])
+                is_cur_b = (cur_bt["kieu"] == "mau" and cur_bt["ma"] == ma_b)
+                bdr = "2px solid var(--hdr-accent)" if is_cur_b else "1px solid var(--hdr-line)"
+                col_b.html(
+                    f'<div style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px;'
+                    f'border-radius:10px;border:{bdr};background:var(--hdr-card)">'
+                    f'<img src="{uri_b}" style="width:44px;height:44px;border-radius:11px;display:block">'
+                    f'<div style="font-size:11.5px;text-align:center;line-height:1.25;min-height:28px;color:var(--hdr-text)">'
+                    f'{html_escape(info_b["ten"])}</div></div>'
+                )
+                if col_b.button("Đang dùng" if is_cur_b else "Chọn", disabled=is_cur_b, width="stretch", key=f"cd-bt-{ma_b}"):
+                    _bt.chon_mau(ma_b)
+                    st.toast(f"Đã đổi biểu tượng sang {info_b['ten']}")
+                    st.rerun()
+            st.markdown("**Hoặc tải ảnh riêng của bạn (.png, .jpg, .webp, .svg · tối đa 2 MB)**")
+            u_bt1, u_bt2 = st.columns([3.0, 1.3], vertical_alignment="bottom")
+            up_logo = u_bt1.file_uploader("Chọn ảnh biểu tượng", type=["png", "jpg", "jpeg", "webp", "svg"],
+                                          label_visibility="collapsed", key="cd-bt-upload")
+            if u_bt2.button("Áp dụng ảnh riêng", type="primary", disabled=up_logo is None, width="stretch", key="cd-bt-apply"):
+                ok_l, msg_l = _bt.luu_anh_rieng(up_logo.getvalue(), up_logo.name)
+                if ok_l:
+                    st.toast(msg_l)
+                    st.rerun()
+                else:
+                    st.error(msg_l)
     elif tab == "Kết nối Google":
         _gs = gsettings()
         if _gs["email"]:
