@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+  </defs>
+  <!-- Nền bo góc xanh đêm Bắc Cực -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+  <!-- Tai trái & phải (cáo Bắc Cực tai hơi tròn, lông trắng) -->
+  <path d="M16 30 L13 13 C13 10.5 16 9.5 18.2 11.2 L29 20 Z" fill="url(#fur)"/>
+  <path d="M48 30 L51 13 C51 10.5 48 9.5 45.8 11.2 L35 20 Z" fill="url(#fur)"/>
+  <!-- Lòng tai hồng băng nhẹ -->
+  <path d="M18 25 L16.3 14.8 L24.5 20.5 Z" fill="#cbd5e1"/>
+  <path d="M46 25 L47.7 14.8 L39.5 20.5 Z" fill="#cbd5e1"/>
+  <!-- Khuôn mặt cáo Bắc Cực trắng mượt -->
+  <path d="M12 31 C12 20 21 16 32 16 C43 16 52 20 52 31 C52 40 43 48 32 53 C21 48 12 40 12 31 Z" fill="url(#fur)"/>
+  <!-- Đỉnh đầu phủ bóng nhẹ -->
+  <path d="M22 18 C25 16.5 28.5 16 32 16 C35.5 16 39 16.5 42 18 C39 24 35.5 28 32 30 C28.5 28 25 24 22 18 Z" fill="#f1f5f9"/>
+  <!-- Mắt cáo sắc nét -->
+  <ellipse cx="23.5" cy="33" rx="2.7" ry="3.1" fill="#0f172a"/>
+  <ellipse cx="40.5" cy="33" rx="2.7" ry="3.1" fill="#0f172a"/>
+  <circle cx="24.4" cy="32" r="0.95" fill="#ffffff"/>
+  <circle cx="41.4" cy="32" r="0.95" fill="#ffffff"/>
+  <!-- Mũi đen nhỏ đặc trưng cáo Bắc Cực -->
+  <path d="M28.3 43.2 C28.3 41.8 35.7 41.8 35.7 43.2 C35.7 44.8 33.4 46.6 32 46.6 C30.6 46.6 28.3 44.8 28.3 43.2 Z" fill="#0f172a"/>
+  <!-- Nụ cười nhỏ gọn -->
+  <path d="M29.2 48.2 Q32 50.2 34.8 48.2" fill="none" stroke="#475569" stroke-width="1.6" stroke-linecap="round"/>
+</svg>

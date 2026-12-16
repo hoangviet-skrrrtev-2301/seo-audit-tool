@@ -149,7 +149,12 @@ def dat_chuyen_du_an(ma_moi, msg=""):
         st.session_state["_pending_cd_msg"] = msg
 
 
-st.set_page_config(page_title="Công cụ Quản trị SEO", layout="wide")
+_FAVICON = Path(__file__).parent / "favicon.svg"
+st.set_page_config(
+    page_title="Công cụ Quản trị SEO",
+    page_icon=str(_FAVICON) if _FAVICON.exists() else "🦊",
+    layout="wide",
+)
 
 _pending_da = st.session_state.pop("_pending_du_an", None)
 if _pending_da is not None:
