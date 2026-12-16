@@ -64,6 +64,14 @@ Trình duyệt sẽ tự mở địa chỉ `http://localhost:8501`. Tại màn h
 - Xem hướng dẫn chi tiết từng bước trong file **[HUONG-DAN.md](HUONG-DAN.md)** hoặc ngay trong mục **⚙️ Cài đặt › Kết nối Google** trên giao diện.
 - Bấm đúp `CAI-LICH-TU-DONG.bat` để Windows tự động quét và đồng bộ số liệu mỗi sáng lúc `08:30` cho tất cả các website đang theo dõi.
 
+### 🔄 Cập nhật lên phiên bản mới (không cần xoá đi tải lại)
+Mỗi khi có bản cập nhật mới trên GitHub, bạn chỉ cần:
+1. Tắt cửa sổ công cụ đang mở (nếu có).
+2. Bấm đúp vào file **`CAP-NHAT.bat`**.
+3. Chờ vài giây báo hoàn tất rồi mở lại **`MO-CONG-CU-SEO.bat`**.
+
+`CAP-NHAT.bat` hoạt động cho **cả người cài bằng `git clone` lẫn người tải file ZIP**, tự cài thêm thư viện mới (nếu có) và **giữ nguyên 100% dữ liệu riêng** (`.env`, `service-account*.json`, `cau-hinh.yaml`, `du-lieu/`, `bao-cao/`).
+
 ---
 
 ## 📁 Cấu trúc thư mục
@@ -71,6 +79,7 @@ Trình duyệt sẽ tự mở địa chỉ `http://localhost:8501`. Tại màn h
 ```text
 ├── MO-CONG-CU-SEO.bat        # Bấm đúp để mở giao diện web (http://localhost:8501)
 ├── CAI-DAT.bat               # Cài đặt môi trường .venv + thư viện (chạy 1 lần đầu)
+├── CAP-NHAT.bat              # Cập nhật lên bản mới nhất từ GitHub (giữ nguyên 100% dữ liệu)
 ├── CAI-LICH-TU-DONG.bat      # Đăng ký lịch chạy tự động hằng sáng trong Windows Task Scheduler
 ├── GO-LICH-TU-DONG.bat       # Gỡ lịch chạy tự động
 ├── cau-hinh.yaml             # Mẫu cấu hình chuẩn (trung tính, dùng khi khởi tạo dự án mới)
