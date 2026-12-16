@@ -738,25 +738,40 @@ def _cache_theo_du_an(fn):
     return _wrapper
 
 
+def _db_mtime_sig():
+    """Chữ ký thay đổi của SQLite gồm cả file chính lẫn file `-wal` (chế độ WAL trên Windows)."""
+    parts = []
+    for p in (store.DB_PATH, store.DB_PATH.with_name(store.DB_PATH.name + "-wal")):
+        try:
+            st_ = p.stat()
+            parts.append((st_.st_mtime_ns, st_.st_size))
+        except OSError:
+            parts.append((0, 0))
+    return tuple(parts)
+
+
 @st.cache_data(show_spinner=False)
 def _cached_run_db(_db_sig, run_id, _db_mtime):
     return store.get_run(run_id)
 
 
 def cached_run(run_id):
-    try:
-        mtime = store.DB_PATH.stat().st_mtime_ns
-    except OSError:
-        mtime = 0
-    return _cached_run_db(str(store.DB_PATH), run_id, mtime)
+    return _cached_run_db(str(store.DB_PATH), run_id, _db_mtime_sig())
 
 
 cached_run.clear = _cached_run_db.clear
 
 
-@_cache_theo_du_an
-def cached_mocs(url, site_code):
+@st.cache_data(show_spinner=False)
+def _cached_mocs_db(_db_sig, url, site_code, _db_mtime):
     return nk.tat_ca_moc(url=url, site=site_code, bao_gom_tu_dong=True)
+
+
+def cached_mocs(url, site_code):
+    return _cached_mocs_db(str(store.DB_PATH), url, site_code, _db_mtime_sig())
+
+
+cached_mocs.clear = _cached_mocs_db.clear
 
 
 @_cache_theo_du_an
@@ -2381,7 +2396,7 @@ def render_nhat_ky_seo_expander(key_prefix, url="", site_code="live", cur_range=
         c_left, c_right = st.columns([2.2, 2.8], vertical_alignment="center")
         show_on_chart = c_left.toggle("Hiển thị vạch mốc tối ưu trên biểu đồ thời gian", value=True, key=f"{key_prefix}-nk-chart")
         so_ngay_ss = c_right.segmented_control("Chu kỳ đánh giá Trước / Sau", [7, 14, 28],
-                                               format_func=lambda d: f"{d} ngày trước vs {d} ngày sau",
+                                               format_func=lambda d: f"{d} ngày",
                                                default=14, key=f"{key_prefix}-nk-days") or 14
         if show_on_chart:
             anns_for_chart = mocs

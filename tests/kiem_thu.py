@@ -1576,6 +1576,45 @@ with tempfile.TemporaryDirectory() as _td_off:
         _st_off.DB_PATH = _old_db_off
 
 
+print("\n=== Gia cố Tác vụ chạy ngầm (retry khoá file Windows & trạng thái starting) ===")
+from seo import tac_vu_nen as _tvn  # noqa: E402
+from seo import config as _cfg_tvn  # noqa: E402
+
+with tempfile.TemporaryDirectory() as _td_tvn:
+    _old_dd_tvn = _cfg_tvn.DATA_DIR
+    _cfg_tvn.DATA_DIR = Path(_td_tvn)
+    try:
+        # 1. Retry thành công khi os.replace bị PermissionError tạm thời trên Windows
+        _orig_replace = os.replace
+        _calls = {"n": 0}
+
+        def _flaky_replace(src, dst):
+            _calls["n"] += 1
+            if _calls["n"] <= 2:
+                raise PermissionError("Simulated Windows read lock")
+            return _orig_replace(src, dst)
+
+        os.replace = _flaky_replace
+        try:
+            _tvn._write_state({"trang_thai": "running", "buoc": 5, "tong": 10})
+        finally:
+            os.replace = _orig_replace
+        expect(_calls["n"] == 3 and _tvn._state_path().exists(),
+               "_write_state tự thử lại thành công khi gặp PermissionError tạm thời trên Windows")
+
+        # 2. Trạng thái 'starting' mới tạo (pid=0) không bị doc_trang_thai báo lỗi giả
+        from datetime import datetime as _dt_tvn
+        _tvn._write_state({
+            "id": "abc", "loai": "quet", "ten": "Quét thử", "pid": 0,
+            "trang_thai": "starting", "bat_dau": _dt_tvn.now().isoformat(timespec="seconds"),
+        })
+        st_start = _tvn.doc_trang_thai()
+        expect(st_start is not None and st_start["trang_thai"] == "starting" and _tvn.dang_chay(),
+               "trạng thái 'starting' vừa khởi tạo không bị đánh lỗi giả khi Sidebar polling")
+    finally:
+        _cfg_tvn.DATA_DIR = _old_dd_tvn
+
+
 import subprocess  # noqa: E402
 
 failures += subprocess.run([sys.executable, str(Path(__file__).with_name("kiem_thu_google.py"))]).returncode

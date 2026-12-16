@@ -402,16 +402,16 @@ div[class*="st-key-loc-"] [data-baseweb="input"] > div {
 }
 
 /* ---------- Thanh Tab dạng Segmented Pill Bar (Phong cách Linear / Apple) ---------- */
-[data-baseweb="tab-list"] {
+[data-baseweb="tab-list"],
+[data-testid="stTabs"] [role="tablist"] {
   background: var(--hdr-filter) !important;
   border: 1px solid var(--hdr-line) !important;
   border-radius: 10px !important;
   padding: 4px !important;
-  gap: 3px !important;
+  gap: 4px 3px !important;
   margin-bottom: .65rem !important;
-  flex-wrap: nowrap !important;
-  overflow-x: auto !important;
-  scrollbar-width: thin;
+  flex-wrap: wrap !important;
+  overflow-x: visible !important;
 }
 [data-baseweb="tab-highlight"],
 [data-baseweb="tab-border"] {

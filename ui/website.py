@@ -428,12 +428,12 @@ def render_ket_qua_chi_tiet(ctx):
         img_df = images_table(run)
         img_issues = [i for i in run["issues"] if i["nhom"] == "Ảnh"]
         if not img_df.empty and "Đánh giá SEO" in img_df.columns:
-            ic1, ic2, ic3, ic4 = st.columns([1, 1, 1, 2.2], vertical_alignment="bottom")
+            ic1, ic2, ic3 = st.columns(3)
             ic1.metric("Tổng số ảnh", len(img_df))
             ic2.metric("Đạt chuẩn", int((img_df["Đánh giá SEO"] == "✅ Chuẩn").sum()))
             ic3.metric("Cần lưu ý", int((img_df["Đánh giá SEO"] != "✅ Chuẩn").sum()))
-            f_img = ic4.pills("Lọc nhanh", ["Tất cả", "Cần lưu ý", "Nặng / Định dạng cũ", "Thiếu alt / kích thước"],
-                              default="Tất cả", key="img-filter-pill") or "Tất cả"
+            f_img = st.pills("Lọc nhanh", ["Tất cả", "Cần lưu ý", "Nặng / Định dạng cũ", "Thiếu alt / kích thước"],
+                             default="Tất cả", wrap=True, key="img-filter-pill") or "Tất cả"
             if f_img == "Cần lưu ý":
                 img_df = img_df[img_df["Đánh giá SEO"] != "✅ Chuẩn"]
             elif f_img == "Nặng / Định dạng cũ":

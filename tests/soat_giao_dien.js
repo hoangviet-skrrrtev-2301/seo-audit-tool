@@ -68,7 +68,7 @@ async function shoot(page, name) {
   await page.waitForSelector('[data-testid="stSidebar"] label', { timeout: 90000 });
   await waitIdle(page);
   const sections = await page.$$eval('[data-testid="stSidebar"] [role="radiogroup"]:nth-of-type(1) label, [data-testid="stSidebar"] label',
-    ls => ls.map(l => l.innerText.trim()).filter(t => /Tổng quan|Quét & lịch sử|Vấn đề|Danh sách URL|Kết quả chi tiết|VI ↔ EN|Liên kết nội bộ|So sánh 2 lần|Tốc độ|Hồ sơ trang|Kiểm tra URL|Search Console|Từ khoá|Theo dõi URL|Cài đặt/.test(t)));
+    ls => ls.map(l => l.innerText.trim()).filter(t => /Tổng quan|Báo cáo|Website|Quét & lịch sử|Vấn đề|Danh sách URL|Kết quả chi tiết|VI ↔ EN|Liên kết nội bộ|So sánh 2 lần|Tốc độ|Hồ sơ trang|Kiểm tra URL|Search Console|Từ khoá|Theo dõi URL|Cài đặt/.test(t)));
   let n = 0;
   for (const sec of [...new Set(sections)]) {
     const labels = await page.$$('[data-testid="stSidebar"] label');
@@ -89,9 +89,15 @@ async function shoot(page, name) {
       continue;
     }
     for (let i = 0; i < tabNames.length; i++) {
-      const t = (await page.$$('[data-testid="stTab"]'))[i];
+      const curTabs = await page.$$('[data-testid="stTab"]');
+      let t = null;
+      for (const ct of curTabs) {
+        if ((await ct.evaluate(x => x.innerText.trim())) === tabNames[i]) { t = ct; break; }
+      }
+      if (!t) t = curTabs[i];
+      if (!t) continue;
       await t.evaluate(x => x.scrollIntoView({ inline: 'center', block: 'center' })); await t.click();
-      await sleep(1500);
+      await waitIdle(page);
       const p = await shoot(page, `${++n}-${slug}--${tabNames[i].replace(/[^\p{L}\p{N}]+/gu, '-')}`);
       console.log(`■ ${sec} › ${tabNames[i]}: ${p.length ? '\n    ' + p.join('\n    ') : 'không phát hiện vấn đề'}`);
     }

@@ -73,7 +73,8 @@ def render_so_trich_dan_ai_fragment(known_urls):
             pos_inp = c5.text_input("Vị trí / Kiểu trích dẫn", placeholder="Nguồn #1, Link cuối câu...", key=f"ai-cit-pos-{ver_c}")
             note_inp = c6.text_input("Ghi chú", placeholder="Tuỳ chọn", key=f"ai-cit-note-{ver_c}")
             if c7.button("Lưu ghi nhận", type="primary", width="stretch", key=f"ai-cit-save-{ver_c}"):
-                u_norm = ats.chuan_url_ai(url_inp, known_paths=set(known_urls or ()), base=ACTIVE_BASE) if (url_inp or "").strip() else ""
+                _base_now = (config.load_config().get("sites", {}).get("live", {}).get("base") or ACTIVE_BASE).rstrip("/")
+                u_norm = ats.chuan_url_ai(url_inp, known_paths=set(known_urls or ()), base=_base_now) if (url_inp or "").strip() else ""
                 cid, err_c = ats.add_citation(
                     url=u_norm,
                     nen_tang=plat_inp,
@@ -81,7 +82,7 @@ def render_so_trich_dan_ai_fragment(known_urls):
                     ngay=str(d_inp),
                     vi_tri=pos_inp,
                     ghi_chu=note_inp,
-                    base=ACTIVE_BASE,
+                    base=_base_now,
                 )
                 if err_c:
                     st.error(err_c)

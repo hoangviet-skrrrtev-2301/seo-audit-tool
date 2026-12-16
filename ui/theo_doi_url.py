@@ -901,9 +901,10 @@ def render_theo_doi_url(ctx):
                         add_u = al2.multiselect("Chọn URL có sẵn để thêm", avail_u, key=f"urlg-add-{gid}-{u_in_ver}",
                                                 format_func=lambda p: f"{p} · {loai_trang(p)}",
                                                 placeholder="Chọn URL (gõ để tìm)")
+                        _base_now = (config.load_config().get("sites", {}).get("live", {}).get("base") or ACTIVE_BASE).rstrip("/")
                         paste_u = st.text_input("Hoặc dán URL đầy đủ / đường dẫn (tự động gợi ý khớp dữ liệu đã có)",
                                                 key=f"urlg-paste-{gid}-{u_in_ver}",
-                                                placeholder=f"{ACTIVE_BASE}/bang-gia/  hoặc  nhiều URL cách nhau dấu phẩy")
+                                                placeholder=f"{_base_now}/bang-gia/  hoặc  nhiều URL cách nhau dấu phẩy")
                         pasted_list = [tdu.chuan_path(x) for x in (paste_u or "").replace(",", " ").split() if tdu.chuan_path(x)]
                         if pasted_list:
                             in_crawl = [p for p in pasted_list if p in idx_paths]
@@ -993,7 +994,8 @@ def render_theo_doi_url(ctx):
                         e_mt = e3.selectbox("Mục tiêu", list(tk.MUC_TIEU), index=list(tk.MUC_TIEU).index(eg["muc_tieu"])
                                             if eg["muc_tieu"] in tk.MUC_TIEU else 1, format_func=tk.MUC_TIEU.get,
                                             key=f"urlg-emt-{eid}")
-                        cs_ = eg.get("chi_so_chinh") if tdu.hop_le_chi_so(eg.get("chi_so_chinh"), cfg) else tdu.CHI_SO_MAC_DINH
+                        _cfg_now = config.load_config()
+                        cs_ = eg.get("chi_so_chinh") if tdu.hop_le_chi_so(eg.get("chi_so_chinh"), _cfg_now) else tdu.CHI_SO_MAC_DINH
                         cs_opts = list(chi_so_map)
                         if cs_ not in cs_opts:
                             cs_opts.append(cs_)

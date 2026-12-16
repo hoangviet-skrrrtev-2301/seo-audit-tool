@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -32,9 +33,26 @@ def _job_path() -> Path:
 def _write_state(data: dict, path: Path = None) -> None:
     p = path or _state_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, p)
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+    last_err = None
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        for attempt in range(8):
+            try:
+                os.replace(tmp, p)
+                return
+            except (PermissionError, OSError) as e:
+                last_err = e
+                time.sleep(0.03 * (attempt + 1))
+        if last_err:
+            raise last_err
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _pid_alive(pid) -> bool:
@@ -56,7 +74,21 @@ def doc_trang_thai() -> dict | None:
         st = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return None
-    if st.get("trang_thai") == "running" and not _pid_alive(st.get("pid")):
+    trang_thai = st.get("trang_thai")
+    if trang_thai == "starting":
+        try:
+            age = (datetime.now() - datetime.fromisoformat(st.get("bat_dau") or "")).total_seconds()
+        except Exception:
+            age = 999
+        if age > 15:
+            st["trang_thai"] = "error"
+            st["ket_thuc"] = datetime.now().isoformat(timespec="seconds")
+            st["loi"] = st.get("loi") or "Không khởi động được tiến trình chạy ngầm."
+            try:
+                _write_state(st, p)
+            except Exception:
+                pass
+    elif trang_thai == "running" and not _pid_alive(st.get("pid")):
         st["trang_thai"] = "error"
         st["ket_thuc"] = datetime.now().isoformat(timespec="seconds")
         st["loi"] = st.get("loi") or "Tác vụ chạy ngầm đã bị ngắt trước khi hoàn tất."
@@ -69,13 +101,13 @@ def doc_trang_thai() -> dict | None:
 
 def dang_chay() -> bool:
     st = doc_trang_thai()
-    return bool(st and st.get("trang_thai") == "running")
+    return bool(st and st.get("trang_thai") in ("starting", "running"))
 
 
 def xoa_trang_thai() -> None:
     """Ẩn thẻ thông báo khi tác vụ đã xong / lỗi / đã dừng."""
     st = doc_trang_thai()
-    if st and st.get("trang_thai") == "running":
+    if st and st.get("trang_thai") in ("starting", "running"):
         return
     p = _state_path()
     try:
@@ -123,7 +155,7 @@ def bat_dau(loai: str, ten: str, params: dict, du_an_ten: str = "") -> tuple[boo
     """Khởi chạy 1 tác vụ nặng trong tiến trình con riêng biệt.
     Trả về `(ok: bool, thong_bao: str)`."""
     cur = doc_trang_thai()
-    if cur and cur.get("trang_thai") == "running":
+    if cur and cur.get("trang_thai") in ("starting", "running"):
         return False, f"Đang có tác vụ '{cur.get('ten')}' chạy ngầm (bắt đầu lúc {cur.get('bat_dau', '')[11:19]}). Vui lòng đợi xong hoặc bấm Dừng."
 
     lock_p = config.DATA_DIR / "dang-chay.lock"
@@ -158,7 +190,7 @@ def bat_dau(loai: str, ten: str, params: dict, du_an_ten: str = "") -> tuple[boo
         "ten": ten,
         "du_an_ten": du_an_ten,
         "pid": 0,
-        "trang_thai": "running",
+        "trang_thai": "starting",
         "bat_dau": now,
         "ket_thuc": "",
         "buoc": 0,
@@ -194,6 +226,7 @@ def bat_dau(loai: str, ten: str, params: dict, du_an_ten: str = "") -> tuple[boo
             **kwargs,
         )
         init_state["pid"] = proc.pid
+        init_state["trang_thai"] = "running"
         _write_state(init_state)
         return True, f"Đã bắt đầu chạy ngầm: {ten}. Bạn có thể chuyển sang trang khác làm việc bình thường."
     except Exception as e:
@@ -232,7 +265,10 @@ def _run_worker(job_file: str) -> int:
         st["tong"] = max(1, int(total or 1))
         if msg:
             st["thong_bao"] = str(msg)[:180]
-        _write_state(st, state_p)
+        try:
+            _write_state(st, state_p)
+        except OSError:
+            pass
 
     params = job.get("params") or {}
     loai = job["loai"]
