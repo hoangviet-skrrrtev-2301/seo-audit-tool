@@ -1792,19 +1792,20 @@ def show_table(df, key, height=None, column_config=None, empty="Không có dòng
     col_cfg = {k: v for k, v in (column_config or {}).items() if k in raw_df.columns}
     fmt_map = {k: v for k, v in (format_map or {}).items() if k in raw_df.columns}
 
-    # Làm sạch chuỗi "None"/"nan" ở cột văn bản và định dạng gọn NA/None thành "–"
+    # Làm sạch chuỗi "None"/"nan" ở cột văn bản và chuẩn hoá số float (không bao giờ hiện .000000 hay None)
     if isinstance(raw_df, pd.DataFrame):
         for col_name in raw_df.columns:
             if raw_df[col_name].dtype == object:
                 raw_df[col_name] = raw_df[col_name].map(
                     lambda v: "–" if (v is None or (isinstance(v, float) and pd.isna(v)) or (isinstance(v, str) and v.strip() in ("None", "nan", "NaN"))) else v
                 )
-        if fmt_map:
+        has_na_any = len(raw_df) <= 1500 and bool(raw_df.isna().any().any())
+        if fmt_map or has_na_any:
             for col_name in raw_df.columns:
                 if col_name in fmt_map:
                     if col_name not in col_cfg:
                         col_cfg[col_name] = st.column_config.NumberColumn(alignment="left")
-                elif pd.api.types.is_float_dtype(raw_df[col_name]):
+                elif pd.api.types.is_float_dtype(raw_df[col_name]) and col_name not in col_cfg:
                     non_na = raw_df[col_name].dropna()
                     is_whole = len(non_na) > 0 and bool((non_na % 1 == 0).all())
                     if is_whole:
