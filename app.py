@@ -2903,13 +2903,18 @@ with st.sidebar:
         st.session_state.pop("nav", None)
     page = st.radio("Mục", NAV_ITEMS, key="nav", label_visibility="collapsed")
 
-    def _render_sidebar_bg_body():
+    def _render_sidebar_bg_body(in_fragment=False):
         st_bg = tvn.doc_trang_thai()
         if not st_bg:
             return
         tt_bg = st_bg.get("trang_thai")
+        _rerun_all = (lambda: st.rerun(scope="app")) if in_fragment else st.rerun
+        if tt_bg == "done" and st.session_state.get("_tvn_auto_refreshed") != st_bg.get("id"):
+            st.session_state["_tvn_auto_refreshed"] = st_bg.get("id")
+            st.cache_data.clear()
+            _rerun_all()
         with st.container(border=True, key="card-sb-bg-task"):
-            if tt_bg == "running":
+            if tt_bg in ("starting", "running"):
                 st.markdown(f"**🔵 Đang chạy ngầm**  \n{md_escape(st_bg.get('ten') or '')}")
                 buoc = int(st_bg.get("buoc") or 0)
                 tong = max(1, int(st_bg.get("tong") or 1))
@@ -2918,7 +2923,7 @@ with st.sidebar:
                 if st.button("Dừng tác vụ", width="stretch", key="sb-bg-stop"):
                     ok_s, msg_s = tvn.dung_tac_vu()
                     st.toast(msg_s)
-                    st.rerun()
+                    _rerun_all()
             elif tt_bg == "done":
                 st.markdown(f"**✅ Hoàn tất:** {md_escape(st_bg.get('ten') or '')}")
                 if st_bg.get("ket_qua"):
@@ -2927,28 +2932,28 @@ with st.sidebar:
                 if b_rf.button("Tải số mới", type="primary", width="stretch", key="sb-bg-refresh"):
                     st.cache_data.clear()
                     tvn.xoa_trang_thai()
-                    st.rerun()
+                    _rerun_all()
                 if b_hd.button("Ẩn", width="stretch", key="sb-bg-hide"):
                     tvn.xoa_trang_thai()
-                    st.rerun()
+                    _rerun_all()
             else:
                 lbl_err = "🔴 Lỗi chạy ngầm" if tt_bg == "error" else "🟡 Đã dừng"
                 st.markdown(f"**{lbl_err}:** {md_escape(st_bg.get('ten') or '')}")
                 st.caption(st_bg.get("loi") or st_bg.get("thong_bao") or "")
                 if st.button("Đóng", width="stretch", key="sb-bg-close"):
                     tvn.xoa_trang_thai()
-                    st.rerun()
+                    _rerun_all()
 
     @fragment_du_an(run_every=3)
     def _sidebar_bg_polling():
-        _render_sidebar_bg_body()
+        _render_sidebar_bg_body(in_fragment=True)
 
     _cur_bg = tvn.doc_trang_thai()
     if _cur_bg:
-        if _cur_bg.get("trang_thai") == "running":
+        if _cur_bg.get("trang_thai") in ("starting", "running"):
             _sidebar_bg_polling()
         else:
-            _render_sidebar_bg_body()
+            _render_sidebar_bg_body(in_fragment=False)
 
     st.markdown("---")
     st.html('<div class="hdr-side-note">Công cụ chỉ <b>đọc</b> website, không sửa gì trên server.</div>')
