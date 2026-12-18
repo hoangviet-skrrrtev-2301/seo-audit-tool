@@ -145,12 +145,20 @@ def update_run_in_place(run_id, run, issues):
               "resources", "external_status", "da_quet"):
         if k in run and run.get(k) is not None:
             meta[k] = run[k]
-    if run.get("llms_text") is not None:
-        meta["co_llms"] = True
-        meta["llms_text"] = str(run["llms_text"])[:30000]
-    if run.get("robots_text") is not None:
-        meta["co_robots"] = True
-        meta["robots_text"] = str(run["robots_text"])[:30000]
+    if "llms_text" in run:
+        if run.get("llms_text") is not None:
+            meta["co_llms"] = True
+            meta["llms_text"] = str(run["llms_text"])[:30000]
+        else:
+            meta["co_llms"] = False
+            meta.pop("llms_text", None)
+    if "robots_text" in run:
+        if run.get("robots_text") is not None:
+            meta["co_robots"] = True
+            meta["robots_text"] = str(run["robots_text"])[:30000]
+        else:
+            meta["co_robots"] = False
+            meta.pop("robots_text", None)
     with connect() as con:
         con.execute(
             "UPDATE runs SET finished = ?, n_pages = ?, n_loi = ?, n_canh_bao = ?, n_thong_tin = ?, meta_json = ? WHERE id = ?",
@@ -168,8 +176,16 @@ def update_run_in_place(run_id, run, issues):
         con.execute("DELETE FROM images WHERE run_id = ?", (run_id,))
         con.executemany("INSERT INTO images VALUES (?,?,?)",
                         [(run_id, u, json.dumps(d, ensure_ascii=False)) for u, d in (run.get("images") or {}).items()])
+        # Xoá page_sources của các URL đã bị gỡ khỏi bản quét (nếu có)
+        if run["pages"]:
+            existing_src_urls = [r[0] for r in con.execute("SELECT url FROM page_sources WHERE run_id = ?", (run_id,))]
+            removed_src = [u for u in existing_src_urls if u not in run["pages"]]
+            if removed_src:
+                con.executemany("DELETE FROM page_sources WHERE run_id = ? AND url = ?", [(run_id, u) for u in removed_src])
         src_rows = []
         for u, r in run["pages"].items():
+            if r.get("_restored_source"):
+                continue
             if "_html" in r or "_text" in r:
                 txt = r.get("_text") or ""
                 htm = r.get("_html") or ""

@@ -1809,6 +1809,133 @@ with tempfile.TemporaryDirectory() as _td_ai:
         _st_off.DB_PATH = _old_db_ai
 
 
+print("\nKiểm tra lại đúng 1 vấn đề (cập nhật tại chỗ, không tạo bản ghi mới, không mất nguồn cũ):")
+with tempfile.TemporaryDirectory(prefix="seo-recheck-issue-") as _tmp_rc:
+    import seo.core as _core_rc
+    import seo.store as _st_rc
+    import seo.config as _cfg_rc
+    from seo.checks import run_checks as _rc_checks
+
+    _old_db_rc = _st_rc.DB_PATH
+    _old_lock_rc = _core_rc.LOCK_PATH
+    _old_data_rc = _core_rc.DATA_DIR
+    _old_crawler_rc = _core_rc.Crawler
+    _old_load_cfg_rc = _core_rc.load_config
+    _old_sync_bc_rc = _core_rc.dong_bo_bao_cao_sau_quet
+    try:
+        _st_rc.DB_PATH = Path(_tmp_rc) / "seo.db"
+        _core_rc.DATA_DIR = Path(_tmp_rc)
+        _core_rc.LOCK_PATH = Path(_tmp_rc) / "dang-chay.lock"
+        _core_rc.dong_bo_bao_cao_sau_quet = lambda *a, **kw: None
+        _rc_cfg = copy.deepcopy(cfg)
+        _rc_cfg["sites"]["live"]["base"] = B
+        _core_rc.load_config = lambda: _rc_cfg
+
+        # Tạo bản quét full ban đầu có 4 lỗi khác nhau:
+        # 1) /a/ thiếu H1, có link trỏ tới /404-cu/
+        # 2) /b/ thiếu meta description (giữ nguyên nguồn HTML cũ để kiểm chứng không bị ghi đè mất)
+        # 3) /404-cu/ trả mã 404
+        # 4) /llms.txt không tải được (None)
+        _init_pages = {
+            B + "/": page("/", internal_links=[B + "/a/", B + "/b/"], _html="<html><body><h1>Home</h1></body></html>", _text="Home"),
+            B + "/a/": page("/a/", h1=[], internal_links=[B + "/404-cu/"], _html="<html><body><p>A old</p></body></html>", _text="A old"),
+            B + "/b/": page("/b/", meta_description="", _html="<html><body><h1>B</h1><p>Keep HTML</p></body></html>", _text="B Keep HTML"),
+            B + "/404-cu/": {"url": B + "/404-cu/", "path": "/404-cu/", "in_sitemap": False, "status": 404,
+                             "loi_ket_noi": None, "chuyen_huong": [], "final_url": B + "/404-cu/", "ms": 20, "content_type": "text/html"},
+        }
+        _init_run = {
+            "site": "live", "base": B, "mode": "full",
+            "started": "2026-12-18T08:00:00", "finished": "2026-12-18T08:01:00",
+            "pages": _init_pages, "images": {}, "link_status": {},
+            "sitemap_urls": [B + "/", B + "/a/", B + "/b/"], "sitemap_sources": {}, "sitemap_errors": [],
+            "redirects": [], "resources": {}, "external_status": {},
+            "robots_text": "User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap_index.xml\n",
+            "llms_text": None,
+        }
+        _init_issues = _rc_checks(_init_run, _rc_cfg)
+        _rid_rc = _st_rc.save_run(_init_run, _init_issues)
+        expect(len(_st_rc.list_runs("live")) == 1, "khởi tạo đúng 1 bản quét gốc")
+
+        _fetched_urls = []
+        _fake_state = {
+            "llms": "# Demo Site\n> Thông tin chuẩn",
+            "a_fixed": True,
+            "a_removed_404_link": True,
+        }
+
+        class _FakeRecheckCrawler(Crawler):
+            def __init__(self, cfg_obj, site_k, progress=None):
+                super().__init__(cfg_obj, site_k, progress=progress)
+
+            def fetch_text(self, path):
+                _fetched_urls.append(path)
+                if path == "/llms.txt":
+                    return _fake_state["llms"]
+                return "User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap_index.xml\n"
+
+            def crawl_page(self, url, in_sitemap=False):
+                _fetched_urls.append(url)
+                if url == B + "/a/":
+                    links = [] if _fake_state["a_removed_404_link"] else [B + "/404-cu/"]
+                    return page("/a/", in_sitemap=in_sitemap, h1=["Tiêu đề A mới"] if _fake_state["a_fixed"] else [],
+                                internal_links=links, _html="<html><body><h1>Tiêu đề A mới</h1></body></html>", _text="Tiêu đề A mới")
+                if url == B + "/404-cu/":
+                    return {"url": url, "path": "/404-cu/", "in_sitemap": False, "status": 404,
+                            "loi_ket_noi": None, "chuyen_huong": [], "final_url": url, "ms": 15, "content_type": "text/html"}
+                return page(self.path_of(url), in_sitemap=in_sitemap)
+
+        _core_rc.Crawler = _FakeRecheckCrawler
+
+        # Case 1: Kiểm tra lại `llms-thieu` -> chỉ tải duy nhất /llms.txt (0 trang HTML), không tạo bản ghi mới
+        _fetched_urls.clear()
+        _res_llms = _core_rc.kiem_tra_lai_van_de(_rid_rc, "llms-thieu")
+        expect(
+            _fetched_urls == ["/llms.txt"]
+            and _res_llms["truoc"] == 1 and _res_llms["sau"] == 0
+            and len(_st_rc.list_runs("live")) == 1,
+            "kiểm tra lại llms-thieu chỉ tải đúng /llms.txt (0 trang HTML), cập nhật tại chỗ không tạo bản mới",
+        )
+        # Bảo toàn html_z của /b/ (không bị ghi đè mất) và giữ nguyên lỗi thieu-meta của /b/
+        _src_after_1 = _st_rc.get_page_sources(_rid_rc)
+        _run_after_1 = _st_rc.get_run(_rid_rc)
+        expect(
+            "Keep HTML" in (_src_after_1.get(B + "/b/", {}).get("html") or "")
+            and any(i["ma"] == "thieu-meta" and i["url"] == "/b/" for i in _run_after_1["issues"]),
+            "bảo toàn 100% mã nguồn HTML và vấn đề của các trang không liên quan (/b/)",
+        )
+
+        # Case 2: Kiểm tra lại `thieu-h1` -> chỉ quét đúng /a/, hết lỗi thieu-h1
+        _fetched_urls.clear()
+        _fake_state["a_removed_404_link"] = False  # giữ link 404 ở bước này để test riêng case 3
+        _res_h1 = _core_rc.kiem_tra_lai_van_de(_rid_rc, "thieu-h1")
+        expect(
+            _fetched_urls == [B + "/a/"]
+            and _res_h1["truoc"] == 1 and _res_h1["sau"] == 0
+            and len(_st_rc.list_runs("live")) == 1,
+            "kiểm tra lại thieu-h1 chỉ quét đúng 1 URL (/a/), hết lỗi thieu-h1 và vẫn giữ 1 bản quét duy nhất",
+        )
+
+        # Case 3: Sửa lỗi http-404 bằng cách gỡ link trên /a/ -> quét lại http-404 tự quét /404-cu/ + trang nguồn /a/ và dọn /404-cu/
+        _fetched_urls.clear()
+        _fake_state["a_removed_404_link"] = True
+        _res_404 = _core_rc.kiem_tra_lai_van_de(_rid_rc, "http-404")
+        _run_after_3 = _st_rc.get_run(_rid_rc)
+        expect(
+            B + "/404-cu/" in _fetched_urls and B + "/a/" in _fetched_urls and B + "/b/" not in _fetched_urls
+            and _res_404["sau"] == 0
+            and (B + "/404-cu/") not in _run_after_3["pages"]
+            and len(_st_rc.list_runs("live")) == 1,
+            "kiểm tra lại http-404 tự kiểm tra cả trang nguồn chứa link, dọn URL 404 mồ côi khi đã gỡ link & không quét trang khác",
+        )
+    finally:
+        _st_rc.DB_PATH = _old_db_rc
+        _core_rc.LOCK_PATH = _old_lock_rc
+        _core_rc.DATA_DIR = _old_data_rc
+        _core_rc.Crawler = _old_crawler_rc
+        _core_rc.load_config = _old_load_cfg_rc
+        _core_rc.dong_bo_bao_cao_sau_quet = _old_sync_bc_rc
+
+
 import subprocess  # noqa: E402
 
 failures += subprocess.run([sys.executable, str(Path(__file__).with_name("kiem_thu_google.py"))]).returncode

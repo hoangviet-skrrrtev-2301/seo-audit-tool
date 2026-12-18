@@ -117,7 +117,7 @@ def render_ho_so_trang(ctx):
         prev_own = vd.loc([i for i in prev_full["issues"] if i["url"] == path]) if prev_full else None
         tys = [t for t in vd.tong_hop(own, prev_own) if t["so_url"] or t["het"]]
         if tys:
-            render_types(tys, "hs", nguon=f"trang {path} · bản quét {ten_ban_quet(full_runs[0], ngan=True)}")
+            render_types(tys, "hs", nguon=f"trang {path} · bản quét {ten_ban_quet(full_runs[0], ngan=True)}", run_id=full_runs[0]["id"])
         else:
             st.success("Trang không có vấn đề nào.")
         with st.container(border=True, key="card-hs-ov-meta"):

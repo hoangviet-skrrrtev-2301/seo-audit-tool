@@ -101,7 +101,7 @@ def render_tong_quan(ctx):
             gr_pick = f2.pills("Nhóm (bỏ trống = tất cả)", vd.NHOM_LON, selection_mode="multi", key="ov-gr", wrap=True,
                                format_func=lambda g_: f"{vd.NHOM_ICON[g_]} {g_}") or None
         show_t = [t for t in types if (t["muc_do"] in lv_pick and t["so_url"]) or (not t["so_url"] and t["het"])]
-        render_types(show_t, "ov", nguon=f"bản quét {ten_ban_quet(last, ngan=True)}", groups=gr_pick)
+        render_types(show_t, "ov", nguon=f"bản quét {ten_ban_quet(last, ngan=True)}", groups=gr_pick, run_id=last["id"])
 
         # ---- Cảnh báo Suy giảm nội dung (Content Decay) trên Tổng quan
         if g:

@@ -32,7 +32,7 @@ def render_van_de(ctx):
         gr_pick = f2.pills("Nhóm (bỏ trống = tất cả)", groups_vd, selection_mode="multi", key="vd-gr", wrap=True,
                            format_func=lambda g: f"{vd.NHOM_ICON[g]} {g}") or groups_vd
     show_t = [t for t in types if (t["muc_do"] in lv_pick and t["so_url"]) or (not t["so_url"] and t["het"])]
-    render_types(show_t, "vd", nguon=f"bản quét {ten_ban_quet(meta, ngan=True)}", groups=gr_pick)
+    render_types(show_t, "vd", nguon=f"bản quét {ten_ban_quet(meta, ngan=True)}", groups=gr_pick, run_id=rid)
     with st.expander("Bảng chi tiết từng vấn đề (lọc theo loại trang, ngôn ngữ, tìm kiếm)"):
         show_issues([i for i in cur_iss if vd.thong_tin(i)["nhom"] in gr_pick], "vd-all",
                     default_levels=tuple(lv_pick))
@@ -131,7 +131,7 @@ def render_vi_en(ctx):
             prev_ml = [i for i in vd.loc(cached_run(prev_full["id"])["issues"]) if vd.thong_tin(i)["nhom"] == "Đa ngôn ngữ"] \
                 if prev_full else None
             render_types([t for t in vd.tong_hop(ml_iss, prev_ml) if t["so_url"] or t["het"]], "vien-single",
-                         nguon=f"bản quét {ten_ban_quet(vr, ngan=True)}")
+                         nguon=f"bản quét {ten_ban_quet(vr, ngan=True)}", run_id=vr["id"])
         if reg_rows:
             st.markdown("**Danh sách khai báo Hreflang đa vùng trên website** (VD: `en-us`, `en-au`, `x-default`…)")
             show_table(pd.DataFrame(reg_rows), "vien-regional")
@@ -163,7 +163,7 @@ def render_vi_en(ctx):
         prev_ml = [i for i in vd.loc(cached_run(prev_full["id"])["issues"]) if vd.thong_tin(i)["nhom"] == "Đa ngôn ngữ"] \
             if prev_full else None
         render_types([t for t in vd.tong_hop(ml_iss, prev_ml) if t["so_url"] or t["het"]], "vien",
-                     nguon=f"bản quét {ten_ban_quet(vr, ngan=True)}")
+                     nguon=f"bản quét {ten_ban_quet(vr, ngan=True)}", run_id=vr["id"])
     with tv2:
         huong_dan("Trang tiếng Việt chưa có bản tiếng Anh – theo dõi để lên kế hoạch dịch, KHÔNG tính là vấn đề. "
                    "Xếp theo lượt nhấp Google 28 ngày: trang nhiều người xem nên dịch trước.")

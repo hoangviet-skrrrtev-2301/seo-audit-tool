@@ -54,7 +54,8 @@ from seo.config import CONFIG_PATH, REPORT_DIR, ROOT, load_config, site_base  # 
 from seo.charts import daily_chart, history_chart  # noqa: E402
 from seo.core import (BusyError, cap_nhat_url_vao_ban_quet_full, compare_runs, cwv_all_pages, cwv_latest,  # noqa: E402
                       dong_bo_bao_cao_sau_quet, google_index, google_index_one, google_index_paths, google_search,
-                      latest_full_crawl, measure_cwv, parse_url_list, scan, scan_bo_sung, trang_thai_phan_quet)
+                      ke_hoach_kiem_tra_van_de, kiem_tra_lai_van_de, latest_full_crawl, measure_cwv, parse_url_list,
+                      scan, scan_bo_sung, trang_thai_phan_quet)
 from seo import url_moi  # noqa: E402
 from seo import van_de as vd  # noqa: E402
 from seo import thi_truong as tt  # noqa: E402
@@ -2303,7 +2304,7 @@ def _vt(x):
 
 
 @st.dialog("Báo cáo nhanh", width="large")
-def issue_dialog(t, nguon=""):
+def issue_dialog(t, nguon="", run_id=None):
     st.markdown(f"### {MUC_ICON[t['muc_do']]} {md_escape(t['ten'])}")
     st.caption(f"{vd.NHOM_ICON.get(t['nhom'], '')} {t['nhom']} › {t['nhom_con']} · {MUC_DO_TEN[t['muc_do']]}"
                + (f" · {nguon}" if nguon else ""))
@@ -2321,10 +2322,102 @@ def issue_dialog(t, nguon=""):
                             "Mức độ": MUC_DO_TEN[i["muc_do"]], "Mô tả": i["mo_ta"], "Chi tiết": i.get("chi_tiet", "")}
                            for i in sorted(t["items"], key=lambda x: (x["url"] not in t["moi"], x["url"]))])
         show_table(df, f"dlg-{t['loai']}")
+
+        # ---- Kiểm tra lại đúng vấn đề này (cập nhật tại chỗ, không tạo bản quét mới)
+        is_cwv_issue = str(t.get("loai") or "").startswith("cwv-")
+        dlg_run = cached_run(run_id) if (run_id and not is_cwv_issue) else None
+        pick_recheck_urls = None
+        extra_recheck_urls = None
+        plan_rc = None
+        if dlg_run:
+            plan_rc = ke_hoach_kiem_tra_van_de(dlg_run, t["loai"])
+            all_iss_urls = sorted({i["url"] for i in t["items"] if i.get("url")})
+            if plan_rc["can_nguon_link"]:
+                raw_extra = st.text_input(
+                    "URL trang bạn vừa thêm link tới trang này (cách nhau dấu phẩy · bỏ trống = quét trang chủ /)",
+                    key=f"dlg-rc-src-{t['loai']}",
+                    placeholder="/blog/, /san-pham/...",
+                )
+                extra_recheck_urls = [x.strip() for x in (raw_extra or "").split(",") if x.strip()]
+                plan_rc = ke_hoach_kiem_tra_van_de(dlg_run, t["loai"], extra_urls=extra_recheck_urls)
+            elif len(all_iss_urls) > 1 and plan_rc["page_urls"]:
+                with st.expander(f"Tuỳ chọn phạm vi kiểm tra lại (mặc định kiểm tra tất cả {len(all_iss_urls)} URL)"):
+                    sel_u = st.multiselect(
+                        "Chỉ kiểm tra lại các URL vừa sửa (bỏ trống = kiểm tra tất cả)",
+                        all_iss_urls,
+                        key=f"dlg-rc-u-{t['loai']}",
+                    )
+                    if sel_u:
+                        pick_recheck_urls = sel_u
+                        plan_rc = ke_hoach_kiem_tra_van_de(dlg_run, t["loai"], urls=pick_recheck_urls)
+
         buf = io.BytesIO()
         df.to_excel(buf, index=False)
-        st.download_button("Tải danh sách (Excel)", buf.getvalue(), f"van-de-{t['loai'].split(':')[0]}.xlsx",
-                           key=f"dlg-x-{t['loai']}")
+        a_col1, a_col2 = st.columns([1.8, 1.2])
+        if is_cwv_issue:
+            cwv_paths = sorted({i["url"] for i in t["items"] if i.get("url")})
+            if a_col1.button(f"Đo lại tốc độ CWV ({len(cwv_paths)} trang)", type="primary", width="stretch",
+                             key=f"dlg-rc-cwv-{t['loai']}"):
+                do_cwv(site, pages=cwv_paths)
+        elif dlg_run and plan_rc:
+            run_bg = len(plan_rc["page_urls"]) > 15
+            btn_rc_lbl = (
+                f"Kiểm tra lại vấn đề này ({len(plan_rc['page_urls'])} trang · chạy ngầm)"
+                if run_bg
+                else "Kiểm tra lại vấn đề này"
+            )
+            if a_col1.button(btn_rc_lbl, type="primary", width="stretch", key=f"dlg-rc-{t['loai']}",
+                             help=f"Chỉ {plan_rc['mo_ta']}. Cập nhật trực tiếp vào bản quét #{run_id}, không tạo bản ghi mới."):
+                if run_bg:
+                    chay_tac_vu_nen(
+                        "quet_van_de",
+                        f"Kiểm tra lại: {t['ten']} (#{run_id})",
+                        {
+                            "run_id": run_id,
+                            "loai_van_de": t["loai"],
+                            "ten_van_de": t["ten"],
+                            "urls": pick_recheck_urls,
+                            "extra_urls": extra_recheck_urls,
+                        },
+                    )
+                else:
+                    bar_rc = st.progress(0.0, text=f"Đang {plan_rc['mo_ta']}…")
+
+                    def _rc_prog(done, total, msg):
+                        bar_rc.progress(min(done / max(total, 1), 1.0), text=msg)
+
+                    try:
+                        res_rc = kiem_tra_lai_van_de(
+                            run_id,
+                            t["loai"],
+                            urls=pick_recheck_urls,
+                            extra_urls=extra_recheck_urls,
+                            progress=_rc_prog,
+                        )
+                    except BusyError as e:
+                        bar_rc.empty()
+                        st.warning(str(e))
+                        st.stop()
+                    except Exception as e:
+                        bar_rc.empty()
+                        st.error(f"Không kiểm tra lại được: {e}")
+                        st.stop()
+                    bar_rc.empty()
+                    cached_run.clear()
+                    run_counts.clear()
+                    cached_decay.clear()
+                    cached_phan_tich_cum.clear()
+                    n_het = len(res_rc["da_het"])
+                    n_con = res_rc["sau"]
+                    if n_con == 0:
+                        st.toast(f"Đã hết hoàn toàn '{t['ten']}' trên bản #{run_id} (trước {res_rc['truoc']} → 0 URL).")
+                    else:
+                        st.toast(f"Đã kiểm tra lại '{t['ten']}' trên bản #{run_id}: Hết {n_het} · Còn {n_con} URL.")
+                    st.rerun()
+        a_col2.download_button("Tải danh sách (Excel)", buf.getvalue(), f"van-de-{t['loai'].split(':')[0]}.xlsx",
+                               width="stretch", key=f"dlg-x-{t['loai']}")
+        if dlg_run and plan_rc:
+            st.caption(f"Phạm vi kiểm tra lại: **{plan_rc['mo_ta']}** · Cập nhật tại chỗ vào bản quét `#{run_id}` (không tạo bản quét mới).")
     if t["het"]:
         st.success("Đã hết ở lần quét này: " + ", ".join(t["het"][:30]) + (" …" if len(t["het"]) > 30 else ""))
     if t["items"]:
@@ -2340,7 +2433,7 @@ def issue_dialog(t, nguon=""):
                 st.rerun()
 
 
-def render_types(types, key, nguon="", groups=None):
+def render_types(types, key, nguon="", groups=None, run_id=None):
     """Danh sách loại vấn đề, chia theo nhóm lớn → nhóm con. Bấm tên loại → báo cáo nhanh."""
     shown_any = False
     for nhom in vd.NHOM_LON:
@@ -2363,7 +2456,7 @@ def render_types(types, key, nguon="", groups=None):
                     c = st.columns([7.2, 1.3, 1.5], vertical_alignment="center")
                     lab = (f"{MUC_ICON[t['muc_do']]} {t['ten']}" if t["so_url"] else f"✅ {t['ten']} – đã hết")
                     if c[0].button(lab, key=f"bt-{key}-{t['loai']}", type="tertiary"):
-                        issue_dialog(t, nguon)
+                        issue_dialog(t, nguon, run_id=run_id)
                     c[1].html(f'<div class="hdr-num">{t["so_url"]} <small>URL</small></div>')
                     c[2].html(f'<div class="hdr-delta">{delta_html(t)}</div>')
     if not shown_any:

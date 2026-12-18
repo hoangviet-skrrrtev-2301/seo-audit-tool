@@ -305,6 +305,22 @@ def _run_worker(job_file: str) -> int:
             )
             st["ket_qua"] = f"Đã quét bổ sung xong cho bản quét #{run_id}."
 
+        elif loai == "quet_van_de":
+            res_vd = core.kiem_tra_lai_van_de(
+                run_id=int(params["run_id"]),
+                loai_van_de=params["loai_van_de"],
+                urls=params.get("urls"),
+                extra_urls=params.get("extra_urls"),
+                progress=_prog,
+            )
+            n_het = len(res_vd.get("da_het") or [])
+            n_con = int(res_vd.get("sau") or 0)
+            ten_vd = params.get("ten_van_de") or res_vd.get("loai") or ""
+            if n_con == 0:
+                st["ket_qua"] = f"Đã kiểm tra lại '{ten_vd}' trên bản #{res_vd['run_id']}: Đã hết hoàn toàn (trước {res_vd['truoc']} → 0 URL)."
+            else:
+                st["ket_qua"] = f"Đã kiểm tra lại '{ten_vd}' trên bản #{res_vd['run_id']}: Đã hết {n_het} · Còn {n_con} URL."
+
         elif loai == "cwv":
             _, cwv_run, _ = core.measure_cwv(
                 site=params.get("site", "live"),
