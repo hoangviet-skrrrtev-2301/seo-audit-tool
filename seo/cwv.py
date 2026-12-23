@@ -10,6 +10,7 @@ from pathlib import Path
 
 import requests
 
+from . import net
 from .config import ROOT, load_env, site_base
 
 PSI_URL = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
@@ -175,6 +176,7 @@ def _field(exp):
 
 # ---------------------------------------------------------------- hai nguồn đo
 def measure_pagespeed(url, strategy, key, timeout=(15, 90)):
+    net.ensure_network_ready()
     params = {"url": url, "strategy": strategy, "category": "performance", "locale": "vi", "key": key}
     try:
         r = requests.get(PSI_URL, params=params, timeout=timeout)

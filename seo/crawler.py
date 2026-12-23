@@ -13,7 +13,7 @@ import urllib3
 from bs4 import BeautifulSoup
 from lxml import etree
 
-from . import js_renderer
+from . import js_renderer, net
 from .config import site_base
 
 NON_HTML_EXT = re.compile(
@@ -112,26 +112,29 @@ class Crawler:
             time.sleep(self.delay - gap)
         self._last_request = time.time()
 
-    def _request(self, method, url):
+    def _request(self, method, url, timeout=None):
+        if urlparse(url).hostname not in ("localhost", "127.0.0.1", "::1"):
+            net.ensure_network_ready()
         self._wait()
+        req_timeout = self.timeout if timeout is None else timeout
         for attempt in (1, 2):
             try:
                 return self.session.request(
-                    method, url, allow_redirects=False, timeout=self.timeout, verify=self.verify
+                    method, url, allow_redirects=False, timeout=req_timeout, verify=self.verify
                 )
             except requests.RequestException as e:
                 if attempt == 2:
                     return e
                 time.sleep(2)
 
-    def fetch(self, url, method="GET", max_hops=5):
+    def fetch(self, url, method="GET", max_hops=5, timeout=None):
         """Tải URL, tự đi theo chuyển hướng và ghi lại từng bước."""
         chain = []
         current = url
         resp = None
         start = time.time()
         for _ in range(max_hops + 1):
-            resp = self._request(method, current)
+            resp = self._request(method, current, timeout=timeout)
             if isinstance(resp, Exception):
                 return {"url": url, "status": 0, "error": str(resp), "chain": chain,
                         "final_url": current, "ms": int((time.time() - start) * 1000), "resp": None}
@@ -560,9 +563,10 @@ class Crawler:
         """Link ra ngoài: chỉ cần mã trạng thái cuối (mạng xã hội hay chặn bot → 403/429, không tính lỗi)."""
         out = {}
         total = len(urls)
+        ext_timeout = (5, min(15, self.timeout))
         for i, u in enumerate(urls, 1):
             self.progress(i, total, f"Kiểm tra link ra ngoài {i}/{total}")
-            r = self.fetch(u)
+            r = self.fetch(u, timeout=ext_timeout)
             out[u] = {"status": r["status"], "final_url": r["final_url"], "loi": r["error"]}
         return out
 

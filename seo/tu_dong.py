@@ -465,7 +465,7 @@ def run(jobs=None, today=None, log=print, cfg=None):
             elif job == "cwv":
                 from .cwv import worst_rating
                 from .excel import export_cwv
-                run_id, crun, ci = _retry_busy(lambda: measure_cwv("live"), log)
+                run_id, crun, ci = _retry_busy(lambda: measure_cwv("live", nguon="tu_dong"), log)
                 ok = [r for r in crun["results"] if "loi" not in r]
                 kem = [r for r in ok if worst_rating(r) == "kem"]
                 rec.update(ma=f"cwv #{run_id}", loi=sum(i["muc_do"] == "loi" for i in ci),
@@ -481,7 +481,7 @@ def run(jobs=None, today=None, log=print, cfg=None):
                 if not pages:
                     rec.update(ma="cwv mới", loi=0, canh_bao=0, tom_tat="Tất cả trang index được đã có số đo tốc độ")
                 else:
-                    run_id, crun, ci = _retry_busy(lambda: measure_cwv("live", pages=pages), log)
+                    run_id, crun, ci = _retry_busy(lambda: measure_cwv("live", pages=pages, nguon="tu_dong"), log)
                     ok = [r for r in crun["results"] if "loi" not in r]
                     rec.update(ma=f"cwv #{run_id}", loi=sum(i["muc_do"] == "loi" for i in ci),
                                canh_bao=sum(i["muc_do"] == "canh_bao" for i in ci),
@@ -493,7 +493,7 @@ def run(jobs=None, today=None, log=print, cfg=None):
                 from .core import cwv_all_pages
                 from .cwv import worst_rating
                 pages = cwv_all_pages("live")
-                run_id, crun, ci = _retry_busy(lambda: measure_cwv("live", pages=pages), log)
+                run_id, crun, ci = _retry_busy(lambda: measure_cwv("live", pages=pages, nguon="tu_dong"), log)
                 ok = [r for r in crun["results"] if "loi" not in r]
                 rec.update(ma=f"cwv #{run_id}", loi=sum(i["muc_do"] == "loi" for i in ci),
                            canh_bao=sum(i["muc_do"] == "canh_bao" for i in ci),

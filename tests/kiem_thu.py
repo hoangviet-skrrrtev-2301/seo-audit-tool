@@ -1936,6 +1936,112 @@ with tempfile.TemporaryDirectory(prefix="seo-recheck-issue-") as _tmp_rc:
         _core_rc.dong_bo_bao_cao_sau_quet = _old_sync_bc_rc
 
 
+# ── Kiểm thử tự động phát hiện nghẽn IPv6 & fallback IPv4 (seo/net.py), timeout link ngoài & doc_khoa_dang_chay
+import importlib as _imp_net  # noqa: E402
+import socket as _sock_net  # noqa: E402
+import urllib3.util.connection as _u3_net  # noqa: E402
+from seo import net as _net_mod  # noqa: E402
+from seo import core as _core_lock_mod  # noqa: E402
+from seo.crawler import Crawler as _Crawler_ext  # noqa: E402
+
+_old_net_env = os.environ.get("SEO_NET_FAMILY")
+try:
+    os.environ.pop("SEO_NET_FAMILY", None)
+    _net_mod.reset_cache()
+    _calls_net = []
+
+    def _fake_probe_fail():
+        _calls_net.append(1)
+        return False
+
+    _st_fail = _net_mod.ensure_network_ready(force=True, probe_fn=_fake_probe_fail)
+    expect(
+        _st_fail["family"] == "ipv4"
+        and _st_fail["ipv6_ok"] is False
+        and _net_mod.prefer_ipv4() is True
+        and _u3_net.allowed_gai_family() == _sock_net.AF_INET,
+        "seo/net: khi IPv6 nghẽn/lỗi → tự ép urllib3 dùng socket.AF_INET (IPv4)",
+    )
+    # Gọi lại lần 2 trong thời hạn cache → không gọi probe_fn nữa
+    _st_cached = _net_mod.ensure_network_ready(probe_fn=lambda: (_calls_net.append(2) or True))
+    expect(
+        _st_cached["cached"] is True and len(_calls_net) == 1,
+        "seo/net: cache kết quả dò mạng để không dò lặp lại trong phiên",
+    )
+    # Khi IPv6 thông suốt → giữ dual-stack
+    _st_ok = _net_mod.ensure_network_ready(force=True, probe_fn=lambda: True)
+    expect(
+        _st_ok["family"] == "dual"
+        and _st_ok["ipv6_ok"] is True
+        and _net_mod.prefer_ipv4() is False,
+        "seo/net: khi IPv6 thông suốt → giữ dual-stack mặc định",
+    )
+    # Biến môi trường SEO_NET_FAMILY=ipv4 ép IPv4 không cần dò
+    os.environ["SEO_NET_FAMILY"] = "ipv4"
+    _st_env = _net_mod.ensure_network_ready(probe_fn=lambda: True)
+    expect(
+        _st_env["mode"] == "ipv4" and _u3_net.allowed_gai_family() == _sock_net.AF_INET,
+        "seo/net: SEO_NET_FAMILY=ipv4 ép thẳng sang IPv4",
+    )
+    # Reload module không bị đệ quy vô hạn trên allowed_gai_family
+    os.environ.pop("SEO_NET_FAMILY", None)
+    _net_mod = _imp_net.reload(_net_mod)
+    _net_mod.ensure_network_ready(force=True, probe_fn=lambda: True)
+    _fam_after_reload = _u3_net.allowed_gai_family()
+    expect(
+        _fam_after_reload in (_sock_net.AF_INET, _sock_net.AF_UNSPEC),
+        "seo/net: reload module nhiều lần không gây đệ quy allowed_gai_family",
+    )
+finally:
+    if _old_net_env is None:
+        os.environ.pop("SEO_NET_FAMILY", None)
+    else:
+        os.environ["SEO_NET_FAMILY"] = _old_net_env
+    _net_mod.reset_cache()
+
+# Kiểm tra Crawler.check_external dùng connect timeout ngắn (5s)
+_cr_ext = _Crawler_ext(cfg, "live")
+_ext_timeouts = []
+_orig_fetch_ext = _cr_ext.fetch
+def _spy_fetch_ext(url, method="GET", max_hops=5, timeout=None):
+    _ext_timeouts.append(timeout)
+    return {"url": url, "status": 200, "error": None, "chain": [], "final_url": url, "ms": 10, "resp": None}
+_cr_ext.fetch = _spy_fetch_ext
+_cr_ext.check_external(["https://example.org/test"])
+expect(
+    len(_ext_timeouts) == 1 and isinstance(_ext_timeouts[0], tuple) and _ext_timeouts[0][0] == 5 and _ext_timeouts[0][1] <= 15,
+    "Crawler.check_external tách connect timeout = 5s và read timeout ≤ 15s",
+)
+
+# Kiểm tra core.doc_khoa_dang_chay() đọc đúng dang-chay.lock (PID sống vs PID chết)
+with tempfile.TemporaryDirectory() as _td_lk:
+    _old_lk = _core_lock_mod.LOCK_PATH
+    _old_dd_lk = _core_lock_mod.DATA_DIR
+    try:
+        _core_lock_mod.DATA_DIR = Path(_td_lk)
+        _core_lock_mod.LOCK_PATH = Path(_td_lk) / "dang-chay.lock"
+        expect(_core_lock_mod.doc_khoa_dang_chay() is None, "doc_khoa_dang_chay trả None khi chưa có lock")
+        with _core_lock_mod.busy_lock("quet", nguon="tu_dong"):
+            _lk_info = _core_lock_mod.doc_khoa_dang_chay()
+            expect(
+                bool(_lk_info)
+                and _lk_info["kind"] == "quet"
+                and _lk_info["nguon"] == "tu_dong"
+                and _lk_info["pid"] == os.getpid(),
+                "doc_khoa_dang_chay đọc đúng loại việc, nguồn tu_dong và PID khi lock còn sống",
+            )
+        # Ghi lock giả với PID đã chết
+        import json as _json_lk
+        _core_lock_mod.LOCK_PATH.write_text(
+            _json_lk.dumps({"kind": "quet", "pid": 999999, "started": "2026-12-23T08:30:00", "nguon": "tu_dong"}),
+            encoding="utf-8",
+        )
+        expect(_core_lock_mod.doc_khoa_dang_chay() is None, "doc_khoa_dang_chay bỏ qua lock treo có PID đã tắt")
+    finally:
+        _core_lock_mod.LOCK_PATH = _old_lk
+        _core_lock_mod.DATA_DIR = _old_dd_lk
+
+
 import subprocess  # noqa: E402
 
 failures += subprocess.run([sys.executable, str(Path(__file__).with_name("kiem_thu_google.py"))]).returncode

@@ -39,8 +39,35 @@ def _pid_alive(pid):
         return False
 
 
+def doc_khoa_dang_chay():
+    """Kiểm tra file `dang-chay.lock` xem có tiến trình ngoài giao diện (lịch tự động / CLI) đang chạy không."""
+    if not LOCK_PATH.exists():
+        return None
+    try:
+        info = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    pid = info.get("pid")
+    try:
+        pid_i = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid_i <= 0 or not _pid_alive(pid_i):
+        return None
+    kind = str(info.get("kind") or "")
+    started = str(info.get("started") or "")
+    return {
+        "kind": kind,
+        "ten": TEN_VIEC.get(kind, "chạy tác vụ"),
+        "pid": pid_i,
+        "started": started,
+        "bat_dau_gio": started[11:16] if len(started) >= 16 else "",
+        "nguon": str(info.get("nguon") or ""),
+    }
+
+
 @contextmanager
-def busy_lock(kind):
+def busy_lock(kind, nguon=""):
     """Chỉ cho một lượt quét / đo chạy một lúc – hai lượt chồng nhau làm lệch số đo tốc độ và nặng server."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     for _ in range(2):
@@ -59,7 +86,15 @@ def busy_lock(kind):
     else:
         raise BusyError("Không tạo được khoá chạy – thử lại sau ít giây.")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"kind": kind, "pid": os.getpid(), "started": datetime.now().isoformat(timespec="seconds")}, f)
+        json.dump(
+            {
+                "kind": kind,
+                "pid": os.getpid(),
+                "started": datetime.now().isoformat(timespec="seconds"),
+                "nguon": nguon or "",
+            },
+            f,
+        )
     try:
         yield
     finally:
@@ -77,7 +112,7 @@ def scan(site="live", mode="full", urls=None, progress=None, save=True, nguon="t
     if not save:
         run = crawler.run(mode=mode, urls=urls, tuy_chon=tuy_chon)
         return None, run, run_checks(run, cfg)
-    with busy_lock("quet"):
+    with busy_lock("quet", nguon=nguon):
         run = crawler.run(mode=mode, urls=urls, tuy_chon=tuy_chon)
         issues = run_checks(run, cfg)
         run["nguon"], run["ghi_chu"] = nguon, ghi_chu
@@ -758,10 +793,10 @@ def kiem_tra_lai_van_de(run_id, loai_van_de, urls=None, extra_urls=None, progres
     }
 
 
-def measure_cwv(site="live", progress=None, pages=None):
+def measure_cwv(site="live", progress=None, pages=None, nguon=""):
     """Đo CWV các trang trong cau-hinh.yaml và lưu. Trả về (run_id, run, issues)."""
     cfg = load_config()
-    with busy_lock("cwv"):
+    with busy_lock("cwv", nguon=nguon):
         run = run_cwv(cfg, site, progress=progress, pages=pages)
         runs = store.list_cwv_runs(site, limit=1)
         previous = store.get_cwv_run(runs[0]["id"]) if runs else None

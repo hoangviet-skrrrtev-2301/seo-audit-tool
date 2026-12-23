@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
+from . import net
 from .config import ROOT, load_config, load_env, site_base
 
 SCOPES = ["https://www.googleapis.com/auth/webmasters.readonly",
@@ -81,6 +82,7 @@ def session(s=None):
     s = s or settings()
     if not s["file"] or not s["email"]:
         raise GoogleError("Chưa kết nối Google: " + "; ".join(s["thieu"]))
+    net.ensure_network_ready()
     from google.auth.transport.requests import AuthorizedSession
     from google.oauth2 import service_account
     creds = service_account.Credentials.from_service_account_file(str(s["file"]), scopes=SCOPES)

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import requests
 
+from . import net
 from .config import load_config, load_env, save_env_vars
 
 CHE_DO_GUI = {
@@ -161,7 +162,7 @@ def gui_email(subject, html_body, text_body="", recipients=None, attachments=Non
             msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=fname)
 
     try:
-        with smtplib.SMTP(host, port, timeout=25) as server:
+        with net.FastSMTP(host, port, timeout=25) as server:
             server.ehlo()
             server.starttls()
             server.ehlo()
@@ -187,6 +188,7 @@ def gui_telegram(text_msg, cfg=None):
     if not token or not chat_id:
         return False, "Chưa điền TELEGRAM_BOT_TOKEN (trong .env) hoặc Chat ID."
     try:
+        net.ensure_network_ready()
         resp = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
             json={"chat_id": chat_id, "text": text_msg, "parse_mode": "HTML", "disable_web_page_preview": True},

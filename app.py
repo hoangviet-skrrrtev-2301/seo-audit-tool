@@ -24,7 +24,7 @@ if _MODULE_MTIMES is None:
     setattr(st, "_hdr_mod_mtimes", _MODULE_MTIMES)
 
 _SEO_RELOAD_ORDER = (
-    "seo.config", "seo.store", "seo.phan_loai", "seo.thi_truong", "seo.van_de",
+    "seo.config", "seo.net", "seo.store", "seo.phan_loai", "seo.thi_truong", "seo.van_de",
     "seo.schema_check", "seo.cau_truc", "seo.vi_en", "seo.crawler", "seo.checks",
     "seo.diff", "seo.cwv", "seo.charts", "seo.google_api", "seo.google_data",
     "seo.google_sync", "seo.ai_tao_sinh", "seo.url_moi", "seo.ghi_chu_thay_doi", "seo.lien_ket",
@@ -53,9 +53,9 @@ from seo.checks import MUC_DO_TEN  # noqa: E402
 from seo.config import CONFIG_PATH, REPORT_DIR, ROOT, load_config, site_base  # noqa: E402
 from seo.charts import daily_chart, history_chart  # noqa: E402
 from seo.core import (BusyError, cap_nhat_url_vao_ban_quet_full, compare_runs, cwv_all_pages, cwv_latest,  # noqa: E402
-                      dong_bo_bao_cao_sau_quet, google_index, google_index_one, google_index_paths, google_search,
-                      ke_hoach_kiem_tra_van_de, kiem_tra_lai_van_de, latest_full_crawl, measure_cwv, parse_url_list,
-                      scan, scan_bo_sung, trang_thai_phan_quet)
+                      doc_khoa_dang_chay, dong_bo_bao_cao_sau_quet, google_index, google_index_one, google_index_paths,
+                      google_search, ke_hoach_kiem_tra_van_de, kiem_tra_lai_van_de, latest_full_crawl, measure_cwv,
+                      parse_url_list, scan, scan_bo_sung, trang_thai_phan_quet)
 from seo import url_moi  # noqa: E402
 from seo import van_de as vd  # noqa: E402
 from seo import thi_truong as tt  # noqa: E402
@@ -2905,10 +2905,31 @@ with st.sidebar:
 
     def _render_sidebar_bg_body(in_fragment=False):
         st_bg = tvn.doc_trang_thai()
+        _rerun_all = (lambda: st.rerun(scope="app")) if in_fragment else st.rerun
         if not st_bg:
+            lock_info = doc_khoa_dang_chay()
+            if not lock_info:
+                if st.session_state.pop("_sb_lock_seen_pid", None):
+                    st.cache_data.clear()
+                    _rerun_all()
+                return
+            st.session_state["_sb_lock_seen_pid"] = lock_info.get("pid")
+            tieu_de_lock = (
+                "🔵 Lịch tự động đang chạy"
+                if lock_info.get("nguon") == "tu_dong"
+                else "🔵 Đang chạy ngầm (Lịch tự động / CLI)"
+            )
+            ten_viec = (lock_info.get("ten") or "chạy tác vụ").capitalize()
+            gio_bd = lock_info.get("bat_dau_gio") or ""
+            mo_ta_lock = f"{ten_viec} (bắt đầu {gio_bd})…" if gio_bd else f"{ten_viec}…"
+            with st.container(border=True, key="card-sb-bg-task"):
+                st.markdown(f"**{tieu_de_lock}**  \n{md_escape(mo_ta_lock)}")
+                st.caption("Số liệu sẽ tự cập nhật khi chạy xong.")
+                if st.button("Tải lại ngay", width="stretch", key="sb-lock-refresh"):
+                    st.cache_data.clear()
+                    _rerun_all()
             return
         tt_bg = st_bg.get("trang_thai")
-        _rerun_all = (lambda: st.rerun(scope="app")) if in_fragment else st.rerun
         if tt_bg == "done" and st.session_state.get("_tvn_auto_refreshed") != st_bg.get("id"):
             st.session_state["_tvn_auto_refreshed"] = st_bg.get("id")
             st.cache_data.clear()
@@ -2949,11 +2970,14 @@ with st.sidebar:
         _render_sidebar_bg_body(in_fragment=True)
 
     _cur_bg = tvn.doc_trang_thai()
+    _cur_lock = None if _cur_bg else doc_khoa_dang_chay()
     if _cur_bg:
         if _cur_bg.get("trang_thai") in ("starting", "running"):
             _sidebar_bg_polling()
         else:
             _render_sidebar_bg_body(in_fragment=False)
+    elif _cur_lock:
+        _sidebar_bg_polling()
 
     st.markdown("---")
     st.html('<div class="hdr-side-note">Công cụ chỉ <b>đọc</b> website, không sửa gì trên server.</div>')

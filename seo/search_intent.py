@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 
 import requests
 
+from . import net
 from .config import load_config, load_env, site_base
 from .phan_loai import che_do_ngon_ngu, loai_trang, ngon_ngu
 from .store import connect
@@ -357,6 +358,8 @@ def _extract_json_array(text: str) -> list:
 
 def _goi_gemini_raw(prompt: str, api_key: str, model: str, timeout: int = 45, session=None):
     """Gọi REST API Gemini (truyền key qua HTTP Header x-goog-api-key). Trả (text, status_code, err_msg)."""
+    if session is None:
+        net.ensure_network_ready()
     http = session or requests
     url = GEMINI_ENDPOINT.format(model=model)
     headers = {
