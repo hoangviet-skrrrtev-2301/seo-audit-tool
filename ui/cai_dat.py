@@ -413,6 +413,13 @@ def render_cai_dat(ctx):
             key=f"cd-g-tgen-{cd_ver}",
             help="Khi BẬT: vẫn thu thập đầy đủ số liệu Search Console, GA4 & quét lỗi cho /en/, nhưng tạm ẩn cảnh báo Google / Suy giảm / GEO của /en/ khỏi Việc cần làm & Báo cáo. Khi bắt đầu triển khai SEO bản EN, bạn chỉ cần TẮT công tắc này.",
         )
+        tl_ng = st.toggle(
+            "Tách 2 luồng thị trường độc lập VN (/) và Global (/en/)",
+            value=bool(cfg.get("tach_luong_vi_en", False)),
+            disabled=(not DA_NGON_NGU),
+            key=f"cd-g-tl-{cd_ver}",
+            help="Dành cho website tách riêng 2 luồng (ẩn nút chuyển ngôn ngữ VI/EN ở Header/Mobile, giữ hreflang & Sitemap riêng). Khi BẬT: độ sâu nhấp chuột (click depth) và kiểm tra 'Không đi tới được từ trang chủ' chạy độc lập từ / và /en/, đồng thời cảnh báo link nội bộ rò chéo giữa 2 luồng.",
+        )
         st.markdown("**Tên thương hiệu trong schema**")
         s1, s2 = st.columns(2)
         org = s1.text_input("Organization", sc.get("Organization", ""), key=f"cd-s-org-{cd_ver}")
@@ -464,6 +471,7 @@ def render_cai_dat(ctx):
                 st.toast("Đã lưu GEMINI_API_KEY vào file .env.")
             if DA_NGON_NGU:
                 ch[("tam_gac_en",)] = (tam_gac_en(cfg), bool(tgen_ng))
+                ch[("tach_luong_vi_en",)] = (bool(cfg.get("tach_luong_vi_en", False)), bool(tl_ng))
                 if not errs and tam_gac_en(cfg) != bool(tgen_ng):
                     _reg_ng = du_an._read_registry()
                     if _reg_ng.get("danh_sach") and (cur_p_ng := du_an.dang_chon()):
