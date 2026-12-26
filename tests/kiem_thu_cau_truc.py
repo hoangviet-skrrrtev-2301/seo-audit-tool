@@ -93,6 +93,73 @@ expect(branch_of("/blog/a/") == "/blog/…" and branch_of("/bang-gia/") == "/ (t
 rows = {r["Nhánh"]: r for r in tree_rows(run)}
 expect(rows["/blog/…"]["Số URL"] == 4 and rows["/blog/…"]["Sâu nhất"] == 5, "bảng cây cấu trúc")
 
+# ---- Tách 2 luồng độc lập VN (/) và Global (/en/)
+print("Tách 2 luồng độc lập VN (/) & Global (/en/):")
+pages_dual = {B + p["path"]: p for p in [
+    page("/", ["/san-pham/", "/wp-content/uploads/guide.pdf"]),     # không link sang /en/; file media kỹ thuật không tính rò
+    page("/san-pham/", ["/blog/"]),
+    page("/blog/", []),
+    page("/le-vn/", [], link_tro_toi=1),                            # không đi tới được từ /
+    page("/en/", ["/en/products/", "/en/blog/"]),
+    page("/en/products/", ["/en/blog/p1/"]),
+    page("/en/blog/", ["/en/blog/p1/"]),
+    page("/en/blog/p1/", ["/en/blog/p2/"]),
+    page("/en/blog/p2/", ["/en/blog/p3/"]),
+    page("/en/blog/p3/", ["/en/blog/p4/"]),                         # cách /en/ 5 lần nhấp → quá sâu
+    page("/en/blog/p4/", []),
+    page("/en/orphan/", [], link_tro_toi=1),                        # không đi tới được từ /en/
+]}
+# Mặc định (tach_luong=False): /en/products/ không đi tới được từ /
+d_single = click_depth(pages_dual, B, tach_luong=False)
+expect(d_single[B + "/en/products/"] is None and d_single[B + "/en/"] is None,
+       "mặc định (tắt tach_luong_vi_en): giữ nguyên BFS 1 gốc /")
+
+# Khi bật tach_luong=True: VN từ /, EN từ /en/
+d_dual = click_depth(pages_dual, B, tach_luong=True)
+expect(d_dual[B + "/"] == 0 and d_dual[B + "/san-pham/"] == 1 and d_dual[B + "/blog/"] == 2
+       and d_dual[B + "/le-vn/"] is None,
+       "tách 2 luồng: nhánh VN tính độ sâu độc lập từ /")
+expect(d_dual[B + "/en/"] == 0 and d_dual[B + "/en/products/"] == 1 and d_dual[B + "/en/blog/p1/"] == 2
+       and d_dual[B + "/en/blog/p4/"] == 5 and d_dual[B + "/en/orphan/"] is None,
+       "tách 2 luồng: nhánh /en/ tính độ sâu độc lập từ /en/")
+
+# Thêm 1 link rò chéo: /blog/ -> /en/orphan/ và /en/blog/ -> /le-vn/
+# BFS tách luồng KHÔNG được đi qua link rò chéo đó, và structure_checks phải cảnh báo link-ro-cheo-luong
+pages_dual[B + "/blog/"]["internal_links"].append(B + "/en/orphan/")
+pages_dual[B + "/blog/"]["link_vi_tri"] = {B + "/en/orphan/": "noi_dung"}
+pages_dual[B + "/en/blog/"]["internal_links"].append(B + "/le-vn/")
+pages_dual[B + "/en/blog/"]["link_vi_tri"] = {B + "/le-vn/": "menu"}
+d_leak = click_depth(pages_dual, B, tach_luong=True)
+expect(d_leak[B + "/en/orphan/"] is None and d_leak[B + "/le-vn/"] is None,
+       "BFS tách luồng không đi qua link rò chéo giữa VN ↔ /en/")
+for u, v in d_leak.items():
+    pages_dual[u]["do_sau"] = v
+
+cfg_dual = dict(cfg, tach_luong_vi_en=True)
+run_dual = {"base": B, "mode": "full", "pages": pages_dual, "sitemap_urls": [],
+            "resources": {}, "external_status": {}, "robots_text": None}
+iss_dual = []
+structure_checks(run_dual, cfg_dual, lambda url, muc, nhom, ma, mo_ta, chi_tiet="": iss_dual.append(
+    {"url": url.replace(B, "") or "/", "muc_do": muc, "ma": ma, "mo_ta": mo_ta, "chi_tiet": chi_tiet}))
+got_dual = {(i["url"], i["ma"]): i for i in iss_dual}
+expect(("/en/products/", "khong-toi-tu-trang-chu") not in got_dual
+       and ("/en/blog/", "khong-toi-tu-trang-chu") not in got_dual,
+       "tách 2 luồng: trang /en/ nối từ /en/ không bị báo 'Không đi tới được từ trang chủ'")
+expect(("/en/orphan/", "khong-toi-tu-trang-chu") in got_dual
+       and "/en/" in got_dual[("/en/orphan/", "khong-toi-tu-trang-chu")]["mo_ta"],
+       "tách 2 luồng: trang /en/ thật sự cô lập vẫn báo 'Không đi tới được từ trang chủ /en/'")
+expect(("/en/blog/p4/", "trang-qua-sau") in got_dual
+       and "/en/" in got_dual[("/en/blog/p4/", "trang-qua-sau")]["mo_ta"],
+       "tách 2 luồng: trang /en/ quá sâu > 3 nhấp từ /en/ vẫn được phát hiện")
+expect(got_dual.get(("/blog/", "link-ro-cheo-luong"), {}).get("muc_do") == "canh_bao"
+       and "/en/orphan/" in got_dual[("/blog/", "link-ro-cheo-luong")]["chi_tiet"],
+       "phát hiện link rò chéo từ VN → /en/ (cảnh báo)")
+expect(got_dual.get(("/en/blog/", "link-ro-cheo-luong"), {}).get("muc_do") == "canh_bao"
+       and "/le-vn/" in got_dual[("/en/blog/", "link-ro-cheo-luong")]["chi_tiet"],
+       "phát hiện link rò chéo từ /en/ → VN (cảnh báo)")
+expect(("/", "link-ro-cheo-luong") not in got_dual,
+       "link file /wp-content/... không bị báo nhầm là link rò chéo")
+
 print("VI ↔ EN:")
 from seo.vi_en import pairs, vi_en_checks  # noqa: E402
 

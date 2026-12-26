@@ -224,6 +224,9 @@ _KB = {
     "khong-toi-tu-trang-chu": ("Liên kết", "Cấu trúc & độ sâu", "Không đi tới được từ trang chủ",
                                "Không có chuỗi link nào từ trang chủ dẫn tới trang (chỉ tìm thấy qua sitemap).",
                                "Thêm link từ một trang đang được link tới."),
+    "link-ro-cheo-luong": ("Liên kết", "Cấu trúc & độ sâu", "Link nội bộ rò chéo giữa 2 luồng VN ↔ EN",
+                           "Trang thuộc luồng VN (/) chứa link nội bộ sang /en/ hoặc ngược lại khi website đang tách 2 luồng thị trường độc lập.",
+                           "Gỡ link rò chéo hoặc đổi sang URL đúng ngôn ngữ của luồng đó (chỉ giữ hreflang và Sitemap riêng)."),
     # ---------- Đa ngôn ngữ
     "lang-sai": ("Đa ngôn ngữ", "Ngôn ngữ trang", "Khai báo lang sai",
                  "Trang /en/ nhưng thẻ html lang không phải tiếng Anh (hoặc ngược lại).",

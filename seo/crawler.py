@@ -688,7 +688,8 @@ class Crawler:
         # Độ sâu nhấp chuột từ trang chủ
         if mode == "full":
             from .cau_truc import click_depth
-            for u, d in click_depth(run["pages"], self.base).items():
+            tach_luong = bool(cfg.get("tach_luong_vi_en", False))
+            for u, d in click_depth(run["pages"], self.base, tach_luong=tach_luong).items():
                 run["pages"][u]["do_sau"] = d
 
         # URL cũ phải 301

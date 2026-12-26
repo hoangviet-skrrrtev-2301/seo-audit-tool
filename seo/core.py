@@ -234,7 +234,8 @@ def cap_nhat_url_vao_ban_quet_full(site="live", partial_run=None, target_run_id=
 
     base = old_run.get("base") or partial_run.get("base") or ""
     if base:
-        for u, d in click_depth(pages, base).items():
+        tach_luong = bool(cfg.get("tach_luong_vi_en", False))
+        for u, d in click_depth(pages, base, tach_luong=tach_luong).items():
             if u in pages:
                 pages[u]["do_sau"] = d
 
@@ -739,7 +740,8 @@ def kiem_tra_lai_van_de(run_id, loai_van_de, urls=None, extra_urls=None, progres
 
         # 11. Tính lại độ sâu nhấp chuột nếu bản full có cập nhật trang
         if mode == "full" and base and (crawled_pages or plan["check_sitemap"]):
-            for u, d in click_depth(pages, base).items():
+            tach_luong = bool(cfg.get("tach_luong_vi_en", False))
+            for u, d in click_depth(pages, base, tach_luong=tach_luong).items():
                 if u in pages:
                     pages[u]["do_sau"] = d
 

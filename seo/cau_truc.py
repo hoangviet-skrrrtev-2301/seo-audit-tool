@@ -21,23 +21,47 @@ def _indexable(rec):
     return _ok(rec) and not rec.get("noindex")
 
 
+def _is_en_url(u):
+    p = (urlparse(u).path or "/").lower()
+    return p == "/en" or p.startswith("/en/")
+
+
 # ---------------------------------------------------------------- độ sâu
-def click_depth(pages, base):
-    """Số lần nhấp tối thiểu từ trang chủ (/) tới mỗi trang, đi theo link nội bộ. Không tới được → None."""
-    start = base.rstrip("/") + "/"
+def click_depth(pages, base, tach_luong=False):
+    """Số lần nhấp tối thiểu từ trang chủ (/) tới mỗi trang, đi theo link nội bộ. Không tới được → None.
+
+    Khi `tach_luong=True` (dự án tách 2 luồng thị trường độc lập VN `/` và Global `/en/`):
+    - Nhánh VN (`/`): BFS từ `/`, chỉ đi qua các trang thuộc nhánh VN (không đi qua link rò sang `/en/`).
+    - Nhánh Global (`/en/`): BFS từ `/en/`, chỉ đi qua các trang thuộc nhánh `/en/` (không đi qua link rò sang VN).
+    """
+    base_clean = base.rstrip("/")
     final = {u: (r.get("final_url") or u) for u, r in pages.items()}
-    depth = {start: 0}
-    q = deque([start])
-    while q:
-        u = q.popleft()
-        rec = pages.get(u)
-        if not rec:
-            continue
-        for t in rec.get("internal_links", []):
-            t = final.get(t, t)
-            if t not in depth and t in pages:
-                depth[t] = depth[u] + 1
-                q.append(t)
+
+    def _bfs(start_url, same_stream=None):
+        start_url = final.get(start_url, start_url)
+        if start_url not in pages:
+            return {}
+        if same_stream is not None and not same_stream(start_url):
+            return {}
+        d = {start_url: 0}
+        q = deque([start_url])
+        while q:
+            u = q.popleft()
+            rec = pages.get(u)
+            if not rec:
+                continue
+            for t in rec.get("internal_links", []):
+                t = final.get(t, t)
+                if t not in d and t in pages and (same_stream is None or same_stream(t)):
+                    d[t] = d[u] + 1
+                    q.append(t)
+        return d
+
+    if not tach_luong:
+        depth = _bfs(base_clean + "/")
+    else:
+        depth = _bfs(base_clean + "/", lambda u: not _is_en_url(u))
+        depth.update(_bfs(base_clean + "/en/", _is_en_url))
     return {u: depth.get(u) for u in pages}
 
 
@@ -151,20 +175,54 @@ def structure_checks(run, cfg, add):
                     f"Link ra ngoài hỏng ({st or 'tên miền không tồn tại'})", e)
 
     # ---- độ sâu nhấp chuột
+    tach_luong = bool(cfg.get("tach_luong_vi_en", False))
     if full:
         limit = int(ng.get("do_sau_toi_da", 3))
         for u, r in pages.items():
             if not _indexable(r) or r["path"] in ("/", "/en/"):
                 continue
             d = r.get("do_sau")
+            goc = "trang chủ /en/" if (tach_luong and _is_en_url(u)) else "trang chủ"
             if d is None:
                 if r.get("link_tro_toi"):          # có link tới nhưng không đi từ trang chủ tới được
                     add(u, THONG_TIN, "Cấu trúc", "khong-toi-tu-trang-chu",
-                        "Không đi tới được từ trang chủ bằng link (chỉ tìm thấy qua sitemap / trang lẻ)")
+                        f"Không đi tới được từ {goc} bằng link (chỉ tìm thấy qua sitemap / trang lẻ)")
             elif d > limit:
                 add(u, CANH_BAO if r["path"] in main_list else THONG_TIN, "Cấu trúc", "trang-qua-sau",
-                    f"Cách trang chủ {d} lần nhấp (nên ≤ {limit})",
+                    f"Cách {goc} {d} lần nhấp (nên ≤ {limit})",
                     "Thêm link tới trang này từ menu, trang chủ hoặc trang danh mục để Google và khách dễ tới.")
+
+    # ---- kiểm tra không có link rò chéo giữa 2 luồng độc lập VN (/) ↔ Global (/en/)
+    if tach_luong:
+        final = {pu: (pr.get("final_url") or pu) for pu, pr in pages.items()}
+        skip_tech = ("/wp-content", "/wp-admin", "/wp-json", "/wp-login.php", "/cdn-cgi/", "/feed", "/xmlrpc.php")
+        media_ext = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".avif", ".pdf", ".zip")
+        zone_lbl = {"menu": "menu/chân trang", "phu": "khối phụ", "noi_dung": "nội dung"}
+        for u, r in pages.items():
+            if not _ok(r):
+                continue
+            u_en = _is_en_url(u)
+            vi_tri = r.get("link_vi_tri") or {}
+            leaks = []
+            seen_leaks = set()
+            for t in r.get("internal_links", []):
+                tf = final.get(t, t)
+                tp = (urlparse(tf).path or "/").lower()
+                if tp.startswith(skip_tech) or tp.endswith(media_ext):
+                    continue
+                if _is_en_url(tf) != u_en:
+                    p_show = _path(tf)
+                    if p_show in seen_leaks:
+                        continue
+                    seen_leaks.add(p_show)
+                    z = zone_lbl.get(vi_tri.get(t) or vi_tri.get(tf) or "", "")
+                    leaks.append(f"{p_show} ({z})" if z else p_show)
+            if leaks:
+                huong = "luồng tiếng Việt (/)" if u_en else "luồng /en/"
+                extra = f"\n(+{len(leaks) - 15} link nữa)" if len(leaks) > 15 else ""
+                add(u, CANH_BAO, "Link", "link-ro-cheo-luong",
+                    f"{len(leaks)} link nội bộ rò chéo sang {huong}",
+                    "\n".join(leaks[:15]) + extra)
 
     # ---- H1 trùng
     h1s = defaultdict(list)
